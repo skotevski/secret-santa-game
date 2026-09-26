@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TEAM_DEFS } from '../shared/config';
+import { startProblem } from '../shared/lobby';
 import type { HostCommand, PublicState } from '../shared/types';
 import { Board } from './Board';
 import { errorText, useGameConnection } from './connection';
@@ -51,6 +52,11 @@ export function HostApp() {
       <header className="topbar">
         <div>
           <b>Room {s.roomCode}</b>
+          {s.debug && (
+            <span className="debug-badge" data-testid="debug-badge">
+              DEBUG
+            </span>
+          )}
           {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
             <span data-testid="round">
               {' '}
@@ -113,7 +119,8 @@ function Lobby({
   disabled: boolean;
 }) {
   const teamCount = (id: string) => s.players.filter((p) => p.teamId === id).length;
-  const problem = startProblem(s);
+  const problemCode = startProblem(s.players, s.rules, s.debug);
+  const problem = problemCode && errorText(problemCode);
   return (
     <div className="lobby">
       <div className="join-card">
@@ -158,21 +165,27 @@ function Lobby({
           <button className="btn primary" disabled={disabled || !!problem} onClick={() => run({ type: 'startMatch' })} data-testid="start-match">
             Start match
           </button>
+          {s.debug && (
+            <button
+              className="btn"
+              disabled={disabled || s.players.length >= s.rules.maxPlayers}
+              onClick={() => run({ type: 'addTestPlayer' })}
+              data-testid="add-test-player"
+            >
+              Add test player
+            </button>
+          )}
         </div>
+        {s.debug && (
+          <p className="muted small">
+            Debug mode: any player count, teams of one and offline players are allowed. Test players have no phone; play
+            their turns from this screen.
+          </p>
+        )}
         {problem && <p className="muted">{problem}</p>}
       </div>
     </div>
   );
-}
-
-function startProblem(s: PublicState): string | null {
-  if (!s.rules.allowedPlayerCounts.includes(s.players.length)) return errorText('bad_player_count');
-  if (s.players.some((p) => !p.teamId)) return errorText('unassigned_players');
-  const counts = new Map<string, number>();
-  s.players.forEach((p) => counts.set(p.teamId!, (counts.get(p.teamId!) ?? 0) + 1));
-  if ([...counts.values()].some((c) => c !== s.rules.teamSize)) return errorText('incomplete_team');
-  if (s.players.some((p) => !p.connected)) return errorText('players_disconnected');
-  return null;
 }
 
 function Teams({ s }: { s: PublicState }) {
@@ -222,6 +235,7 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
           <button className="btn" disabled={disabled} onClick={() => run({ type: 'skipTurn', turnId: s.turn!.turnId })} data-testid="skip-turn">
             Skip {s.phase === 'starDecision' ? 'decision (pass)' : 'turn'}
           </button>
+          {s.debug && active && <DebugActAs s={s} playerId={active.id} run={run} disabled={disabled} />}
         </div>
       );
     }
@@ -289,4 +303,39 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
     default:
       return null;
   }
+}
+
+/** Debug only: take the active player's turn from the shared screen. */
+function DebugActAs({
+  s,
+  playerId,
+  run,
+  disabled,
+}: {
+  s: PublicState;
+  playerId: string;
+  run: (c: HostCommand) => void;
+  disabled: boolean;
+}) {
+  const turnId = s.turn!.turnId;
+  const act = (type: 'roll' | 'buyStar' | 'passStar') => run({ type: 'actAs', playerId, command: { type, turnId } });
+  return (
+    <div className="row debug-tools" data-testid="debug-act-as">
+      <span className="muted small">Debug, play for them:</span>
+      {s.phase === 'awaitRoll' ? (
+        <button className="btn small" disabled={disabled} onClick={() => act('roll')} data-testid="debug-roll">
+          Roll
+        </button>
+      ) : (
+        <>
+          <button className="btn small" disabled={disabled} onClick={() => act('buyStar')} data-testid="debug-buy">
+            Buy star
+          </button>
+          <button className="btn small" disabled={disabled} onClick={() => act('passStar')} data-testid="debug-pass">
+            Pass
+          </button>
+        </>
+      )}
+    </div>
+  );
 }

@@ -82,6 +82,63 @@ describe('lobby', () => {
   });
 });
 
+describe('debug mode', () => {
+  const debugEngine = (rolls: number[] = []) => {
+    const g = new GameEngine({ roomCode: 'DBG', rng: scriptedRng(rolls), debug: true });
+    g.setHostConnected(true);
+    const host = (c: HostCommand) => g.hostCommand(env(c));
+    return { g, host };
+  };
+
+  it('is off by default and rejects debug-only commands', () => {
+    const g = new GameEngine({ roomCode: 'X' });
+    g.setHostConnected(true);
+    expect(g.publicState().debug).toBe(false);
+    expect(g.hostCommand(env({ type: 'addTestPlayer' }))).toEqual({ ok: false, error: 'debug_only' });
+    expect(g.hostCommand(env({ type: 'actAs', playerId: 'p1', command: { type: 'roll', turnId: 1 } }))).toEqual({
+      ok: false,
+      error: 'debug_only',
+    });
+  });
+
+  it('starts with one player on a team of one', () => {
+    const { g, host } = debugEngine();
+    expect(g.publicState().debug).toBe(true);
+    expect(host({ type: 'startMatch' })).toEqual({ ok: false, error: 'no_players' });
+    g.addPlayer('Solo');
+    expect(host({ type: 'startMatch' })).toEqual({ ok: false, error: 'unassigned_players' });
+    host({ type: 'autoAssign' });
+    expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+    expect(g.publicState().teams.map((t) => t.id)).toEqual(['red']);
+  });
+
+  it('allows uneven teams and offline test players, and the host can play their turns', () => {
+    const { g, host } = debugEngine([4]);
+    const me = (g.addPlayer('Me') as { playerId: string }).playerId;
+    expect(host({ type: 'addTestPlayer' })).toEqual({ ok: true });
+    expect(host({ type: 'addTestPlayer' })).toEqual({ ok: true });
+    const players = g.publicState().players;
+    expect(players.map((p) => [p.name, p.connected])).toEqual([
+      ['Me', true],
+      ['Test 1', false],
+      ['Test 2', false],
+    ]);
+    host({ type: 'autoAssign' });
+    expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+    expect(g.publicState().teams.map((t) => t.id)).toEqual(['red', 'blue']);
+    // Me's turn, played by the host.
+    const turnId = g.publicState().turn!.turnId;
+    expect(host({ type: 'actAs', playerId: me, command: { type: 'roll', turnId } })).toEqual({ ok: true });
+    expect(g.publicState().players.find((p) => p.id === me)!.position).toBe(4);
+    // Normal turn rules still apply to actAs.
+    const next = g.publicState().turn!;
+    expect(host({ type: 'actAs', playerId: me, command: { type: 'roll', turnId: next.turnId } })).toEqual({
+      ok: false,
+      error: 'not_your_turn',
+    });
+  });
+});
+
 describe('board turns', () => {
   it('gives each player one turn per round in joining order, then a minigame', () => {
     const t = setup(4, [1, 1, 1, 1]);

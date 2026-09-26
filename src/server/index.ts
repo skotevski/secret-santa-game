@@ -14,6 +14,7 @@ const lanAddress = arg('address') ?? process.env.HOST_ADDRESS ?? pickLanAddress(
 const hostKey = process.env.HOST_KEY ?? randomBytes(12).toString('base64url');
 const seed = process.env.GAME_SEED ? Number(process.env.GAME_SEED) : undefined;
 const dev = process.argv.includes('--dev');
+const debug = process.argv.includes('--debug') || process.env.DEBUG_MODE === '1';
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 const server = await startGameServer({
@@ -25,11 +26,12 @@ const server = await startGameServer({
   dev,
   staticDir: path.resolve(here, 'public'),
   enableTestApi: process.env.ENABLE_TEST_API === '1',
+  debug,
 });
 
 const others = listLanAddresses();
 console.log(`
-  Team Board Game is running.
+  Team Board Game is running.${debug ? '  [DEBUG MODE: relaxed lobby rules, host test tools]' : ''}
 
   Shared screen (open on this laptop):  http://localhost:${server.port}/host?key=${hostKey}
   Phones join at:                       ${server.rooms.hostJoinUrl}

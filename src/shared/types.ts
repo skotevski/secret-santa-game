@@ -69,6 +69,8 @@ export interface Standing {
 export interface PublicState {
   roomCode: string;
   version: number;
+  /** Server started with --debug: relaxed lobby rules and host test helpers. */
+  debug: boolean;
   phase: Phase;
   paused: boolean;
   pauseReason: PauseReason | null;
@@ -124,6 +126,10 @@ export type HostCommand =
   | { type: 'startMinigame'; instanceId: number }
   | { type: 'closeSubmissions'; instanceId: number }
   | { type: 'continue'; instanceId: number }
+  /** Debug only: add a seat nobody holds, for testing with fewer phones. */
+  | { type: 'addTestPlayer' }
+  /** Debug only: perform a player command on that player's behalf. */
+  | { type: 'actAs'; playerId: PlayerId; command: PlayerCommand }
   | { type: 'newRoom' };
 
 export interface CommandEnvelope<C = PlayerCommand | HostCommand> {

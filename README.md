@@ -30,6 +30,22 @@ Example: `npm start -- --address 192.168.1.42 --port 8080`.
 
 Development with hot reload: `npm run dev` (same server, Vite serves the client).
 
+### Debug mode (playtesting)
+
+Start the server with `--debug` (or `DEBUG_MODE=1`) to test with fewer phones:
+
+```sh
+npm run build && npm run start:debug   # or: npm run dev:debug
+```
+
+The shared screen shows a **DEBUG** badge, and:
+
+- Any number of players (1 to 10) can start; teams of one and disconnected players are allowed.
+- **Add test player** adds a seat with no phone (Test 1, Test 2, …).
+- During board turns, **Debug, play for them** lets the shared screen Roll / Buy star / Pass for the active player. Test players' minigame answers count as missing when you **Close submissions**.
+
+Normal rules apply without the flag.
+
 ### Network checklist
 
 - Phones must be on the same Wi-Fi as the laptop. Guest networks with "client isolation" block phone-to-laptop traffic.

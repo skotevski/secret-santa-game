@@ -26,6 +26,7 @@ export interface RoomManagerOptions {
   /** Fixed room code (tests). Otherwise random. */
   roomCode?: string;
   seed?: number;
+  debug?: boolean;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -68,7 +69,7 @@ export class RoomManager {
     }
     this.tokens.clear();
     this.seatSockets.clear();
-    this.engine = new GameEngine({ roomCode: code, rng });
+    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
     this.engine.setHostConnected(hostWasConnected);
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });

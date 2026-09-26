@@ -136,6 +136,8 @@ export const ERROR_TEXT: Record<string, string> = {
   unassigned_players: 'Every player needs a team.',
   incomplete_team: 'Every team needs exactly two players.',
   players_disconnected: 'Everyone must be connected to start.',
+  no_players: 'Add at least one player.',
+  debug_only: 'Only available when the server runs with --debug.',
 };
 
 export const errorText = (code: string) => ERROR_TEXT[code] ?? `Not allowed (${code}).`;

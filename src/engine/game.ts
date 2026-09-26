@@ -12,6 +12,7 @@ import type {
   Standing,
   TeamId,
 } from '../shared/types';
+import { startProblem } from '../shared/lobby';
 import { defaultRegistry, type MinigameRegistry } from './minigames/registry';
 import type { MinigameContext, MinigameDefinition } from './minigames/types';
 import { mathRng, type Rng } from './rng';
@@ -56,6 +57,8 @@ export interface EngineOptions {
   rng?: Rng;
   rules?: Rules;
   registry?: MinigameRegistry;
+  /** Playtest mode: relaxed lobby rules and host-only test helpers. */
+  debug?: boolean;
 }
 
 const LOG_LIMIT = 8;
@@ -71,6 +74,7 @@ const OK: CommandResult = { ok: true };
 export class GameEngine {
   readonly roomCode: string;
   readonly rules: Rules;
+  readonly debug: boolean;
   private rng: Rng;
   private registry: MinigameRegistry;
 
@@ -94,6 +98,7 @@ export class GameEngine {
   constructor(opts: EngineOptions) {
     this.roomCode = opts.roomCode;
     this.rules = opts.rules ?? RULES;
+    this.debug = opts.debug ?? false;
     this.rng = opts.rng ?? mathRng;
     this.registry = opts.registry ?? defaultRegistry();
   }
@@ -321,6 +326,20 @@ export class GameEngine {
         this.addLog('Host closed submissions');
         this.finishMinigame();
         return OK;
+      case 'addTestPlayer': {
+        if (!this.debug) return fail('debug_only');
+        let n = 1;
+        while (this.players.some((p) => p.name.toLowerCase() === `test ${n}`)) n++;
+        const res = this.addPlayer(`Test ${n}`);
+        if (!res.ok) return fail(res.error);
+        // Nobody holds this seat; the host plays it with actAs or skips its turns.
+        this.player(res.playerId)!.connected = false;
+        return OK;
+      }
+      case 'actAs':
+        if (!this.debug) return fail('debug_only');
+        if (!cmd.command || typeof cmd.command !== 'object') return fail('malformed');
+        return this.applyPlayer(cmd.playerId, cmd.command);
       case 'continue':
         if (this.isPaused) return fail('paused');
         if (this.phase !== 'minigameResults') return fail('wrong_phase');
@@ -340,13 +359,7 @@ export class GameEngine {
 
   /** Why the host cannot start yet, or null if they can. */
   startProblem(): string | null {
-    if (!this.rules.allowedPlayerCounts.includes(this.players.length)) return 'bad_player_count';
-    if (this.players.some((p) => !p.teamId)) return 'unassigned_players';
-    const counts = new Map<TeamId, number>();
-    for (const p of this.players) counts.set(p.teamId!, (counts.get(p.teamId!) ?? 0) + 1);
-    if ([...counts.values()].some((c) => c !== this.rules.teamSize)) return 'incomplete_team';
-    if (this.players.some((p) => !p.connected)) return 'players_disconnected';
-    return null;
+    return startProblem(this.players, this.rules, this.debug);
   }
 
   // ---------- board flow ----------
@@ -444,6 +457,7 @@ export class GameEngine {
     return {
       roomCode: this.roomCode,
       version: this.version,
+      debug: this.debug,
       phase: this.phase,
       paused: this.isPaused,
       pauseReason: !this.isPaused ? null : this.hostConnected ? 'host' : 'hostDisconnected',

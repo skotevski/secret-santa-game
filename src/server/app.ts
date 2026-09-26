@@ -17,6 +17,8 @@ export interface GameServerOptions {
   dev?: boolean;
   /** Expose POST /__test/reset for automated tests. */
   enableTestApi?: boolean;
+  /** Playtest mode: relaxed lobby rules and host test helpers. */
+  debug?: boolean;
 }
 
 export async function startGameServer(opts: GameServerOptions) {
@@ -32,6 +34,7 @@ export async function startGameServer(opts: GameServerOptions) {
     joinBaseUrl: `http://${opts.lanAddress}:${opts.port}`,
     roomCode: opts.roomCode,
     seed: opts.seed,
+    debug: opts.debug,
   });
   await rooms.newRoom();
 
