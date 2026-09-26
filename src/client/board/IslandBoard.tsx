@@ -3,7 +3,7 @@ import type { PublicState } from '../../shared/types';
 import { CoinShower } from './CoinShower';
 import { DiceBlock } from './DiceBlock';
 import { Pawn } from './Pawn';
-import { SPACE_R, VIEW_H, VIEW_W, spacePoints, trailPathD } from './path';
+import { SPACE_R, VIEW_H, VIEW_W, spacePoints, trailPathD, type Point } from './path';
 import { Scenery } from './Scenery';
 import { useBoardAnimation, useReducedMotion } from './useBoardAnimation';
 import './board.css';
@@ -13,10 +13,37 @@ type SpaceKind = 'start' | 'coin' | 'star' | 'plain';
 /** Keeps the dice block clear of the team cards across the top of the screen. */
 const DICE_MIN_Y = 200;
 
+/**
+ * Anchor for the price sign beside the star space: out from the trail (so it clears the space
+ * disc and the pawn/name-tag column above it) and biased along the loop (so it lands to the side
+ * of the star-space lighthouse Scenery plants straight outward, rather than through it).
+ */
+function priceSignAnchor(spaces: Point[], starSpace: number): Point {
+  const n = spaces.length;
+  const i = ((starSpace % n) + n) % n;
+  const star = spaces[i];
+  const prev = spaces[(i - 1 + n) % n];
+  const next = spaces[(i + 1) % n];
+  const cx = spaces.reduce((a, p) => a + p.x, 0) / n;
+  const cy = spaces.reduce((a, p) => a + p.y, 0) / n;
+  const tangent = { x: next.x - prev.x, y: next.y - prev.y };
+  const tLen = Math.hypot(tangent.x, tangent.y) || 1;
+  const tHat = { x: tangent.x / tLen, y: tangent.y / tLen };
+  let normal = { x: -tHat.y, y: tHat.x };
+  if (normal.x * (cx - star.x) + normal.y * (cy - star.y) > 0) normal = { x: -normal.x, y: -normal.y };
+  // Mostly along the loop, with enough outward lean to clear the trail and the space itself.
+  let dir = { x: tHat.x * 0.65 + normal.x * 0.35, y: tHat.y * 0.65 + normal.y * 0.35 };
+  const dLen = Math.hypot(dir.x, dir.y) || 1;
+  dir = { x: dir.x / dLen, y: dir.y / dLen };
+  const DIST = 220;
+  return { x: star.x + dir.x * DIST, y: star.y + dir.y * DIST };
+}
+
 export function IslandBoard({ state }: { state: PublicState }) {
   const { rules } = state;
   const spaces = useMemo(() => spacePoints(rules.boardSize), [rules.boardSize]);
   const trailD = useMemo(() => trailPathD(), []);
+  const signAt = useMemo(() => priceSignAnchor(spaces, rules.starSpace), [spaces, rules.starSpace]);
   const reduced = useReducedMotion();
   const { shownPos, hopCount, dice, coinShowers } = useBoardAnimation(state, reduced);
 
@@ -93,7 +120,37 @@ export function IslandBoard({ state }: { state: PublicState }) {
         )}
       </g>
       {dice && diceAt && <DiceBlock key={dice.key} x={diceAt.x} y={diceAt.y} value={dice.value} spinning={dice.spinning} sides={rules.dieSides} />}
+      <PriceSign x={signAt.x} y={signAt.y} cost={rules.starCost} />
     </svg>
+  );
+}
+
+/** Signboard beside the star space's lighthouse: the one place the cost of a star is spelled out on the board itself. */
+function PriceSign({ x, y, cost }: { x: number; y: number; cost: number }) {
+  return (
+    <g className="bs-sign" transform={`translate(${x} ${y})`} data-testid="star-price-sign">
+      <rect className="bs-sign-post" x={-6} y={0} width={12} height={58} rx={3} />
+      <ellipse className="bs-sign-post-shadow" cx={0} cy={58} rx={16} ry={5} />
+      <g transform="translate(0 -6)">
+        <rect className="bs-sign-board" x={-66} y={-72} width={132} height={72} rx={16} />
+        <text className="bs-sign-title" x={0} y={-52}>
+          STAR SHOP
+        </text>
+        <g transform="translate(0 -24)">
+          <path className="bs-sign-star" d={starPath(14, 6)} transform="translate(-40 2) scale(1 0.85)" />
+          <text className="bs-sign-eq" x={-16} y={8}>
+            =
+          </text>
+          <g className="bs-sign-coin" transform="translate(14 -2)">
+            <ellipse rx={14} ry={12} />
+            <text y={5}>¢</text>
+          </g>
+          <text className="bs-sign-cost" x={38} y={8}>
+            {cost}
+          </text>
+        </g>
+      </g>
+    </g>
   );
 }
 

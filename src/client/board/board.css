@@ -42,6 +42,17 @@
 .pawn.active .pawn-tag rect { fill: #ffc53d; }
 .pawn-arrow path { fill: #ffc53d; stroke: #2b3a4a; stroke-width: 3; stroke-linejoin: round; }
 
+/* star price sign */
+.bs-sign-post { fill: #8a5a2b; stroke: #2b3a4a; stroke-width: 2.5; }
+.bs-sign-post-shadow { fill: rgba(20, 30, 40, 0.25); }
+.bs-sign-board { fill: #fff6c9; stroke: #2b3a4a; stroke-width: 4.5; }
+.bs-sign-title { font-size: 15px; font-weight: 900; letter-spacing: 0.03em; text-anchor: middle; fill: #2b3a4a; }
+.bs-sign-star { fill: #ffc53d; stroke: #8a5a00; stroke-width: 2.5; stroke-linejoin: round; }
+.bs-sign-eq { font-size: 24px; font-weight: 900; text-anchor: middle; fill: #2b3a4a; }
+.bs-sign-coin ellipse { fill: #ffc53d; stroke: #8a5a00; stroke-width: 2.5; }
+.bs-sign-coin text { font-size: 13px; font-weight: 900; text-anchor: middle; fill: #8a5a00; }
+.bs-sign-cost { font-size: 28px; font-weight: 900; text-anchor: middle; fill: #2b3a4a; }
+
 /* dice block */
 .dice-body { fill: #ffc53d; stroke: #2b3a4a; stroke-width: 4; }
 .dice-shine { fill: rgba(255, 255, 255, 0.5); }

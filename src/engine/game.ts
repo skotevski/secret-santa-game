@@ -406,7 +406,7 @@ export class GameEngine {
           this.phase = 'starDecision';
           return;
         }
-        this.addLog(`${team.name} can't afford a star yet`);
+        this.addLog(`${team.name} needs ${this.rules.starCost} coins for a star (has ${team.coins})`);
       }
     }
     if (this.rules.coinSpaces.includes(p.position)) {
