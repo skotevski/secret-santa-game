@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { PublicState } from '../../shared/types';
+import { CoinShower } from './CoinShower';
 import { DiceBlock } from './DiceBlock';
 import { Pawn } from './Pawn';
 import { SPACE_R, VIEW_H, VIEW_W, spacePoints, trailPathD } from './path';
@@ -17,7 +18,7 @@ export function IslandBoard({ state }: { state: PublicState }) {
   const spaces = useMemo(() => spacePoints(rules.boardSize), [rules.boardSize]);
   const trailD = useMemo(() => trailPathD(), []);
   const reduced = useReducedMotion();
-  const { shownPos, hopCount, dice } = useBoardAnimation(state, reduced);
+  const { shownPos, hopCount, dice, coinShowers } = useBoardAnimation(state, reduced);
 
   const kindOf = (i: number): SpaceKind =>
     i === rules.starSpace ? 'star' : rules.coinSpaces.includes(i) ? 'coin' : i === 0 ? 'start' : 'plain';
@@ -82,6 +83,14 @@ export function IslandBoard({ state }: { state: PublicState }) {
             showName={alone || p.id === focusId}
           />
         ))}
+      </g>
+      <g className="bs-coins">
+        {coinShowers.flatMap((c) =>
+          c.playerIds.map((id) => {
+            const w = pawns.find((pw) => pw.p.id === id);
+            return w && <CoinShower key={`${c.key}-${id}`} x={w.x} y={w.y} amount={c.amount} />;
+          }),
+        )}
       </g>
       {dice && diceAt && <DiceBlock key={dice.key} x={diceAt.x} y={diceAt.y} value={dice.value} spinning={dice.spinning} sides={rules.dieSides} />}
     </svg>
