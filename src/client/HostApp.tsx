@@ -47,60 +47,91 @@ export function HostApp() {
   };
   const disabled = busy || offline;
 
+  if (s.phase !== 'lobby') {
+    const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision';
+    return (
+      <div className="stage">
+        <Board state={s} />
+        <header className="hud-top">
+          <div className="hud-pill">
+            <b>Room {s.roomCode}</b>
+            {s.debug && (
+              <span className="debug-badge" data-testid="debug-badge">
+                DEBUG
+              </span>
+            )}
+            {s.phase !== 'matchEnd' && (
+              <span data-testid="round">
+                {' '}
+                · Round {s.round} of {s.totalRounds}
+              </span>
+            )}
+          </div>
+          <Teams s={s} />
+          <div className="hud-pill hud-controls">
+            {s.phase !== 'matchEnd' && (
+              <button
+                className="btn small"
+                disabled={disabled}
+                onClick={() => run({ type: s.paused ? 'resume' : 'pause' })}
+                data-testid="pause-toggle"
+              >
+                {s.paused ? 'Resume' : 'Pause'}
+              </button>
+            )}
+            <StatusPill status={status} />
+          </div>
+        </header>
+        <div className="hud-toasts">
+          {error && (
+            <div className="error" onClick={() => setError(null)}>
+              {error}
+            </div>
+          )}
+          {s.paused && <div className="banner">Game paused</div>}
+        </div>
+        {boardPhase ? (
+          <div className="hud-bottom">
+            <HostPhasePanel s={s} run={run} disabled={disabled} />
+          </div>
+        ) : (
+          <div className="modal-backdrop">
+            <div className="modal">
+              <HostPhasePanel s={s} run={run} disabled={disabled} />
+            </div>
+          </div>
+        )}
+        <div className="ticker">
+          <ul className="log" data-testid="log">
+            {s.log.slice(-3).map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+          <p className="small">Rejoin: {snapshot.host.joinUrl}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="host">
+    <div className="host lobby-screen">
       <header className="topbar">
-        <div>
+        <div className="hud-pill">
           <b>Room {s.roomCode}</b>
           {s.debug && (
             <span className="debug-badge" data-testid="debug-badge">
               DEBUG
             </span>
           )}
-          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
-            <span data-testid="round">
-              {' '}
-              · Round {s.round} of {s.totalRounds}
-            </span>
-          )}
         </div>
-        <div className="row">
-          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
-            <button
-              className="btn"
-              disabled={disabled}
-              onClick={() => run({ type: s.paused ? 'resume' : 'pause' })}
-              data-testid="pause-toggle"
-            >
-              {s.paused ? 'Resume' : 'Pause'}
-            </button>
-          )}
-          <StatusPill status={status} />
-        </div>
+        <StatusPill status={status} />
       </header>
       {error && (
         <div className="error" onClick={() => setError(null)}>
           {error}
         </div>
       )}
-      {s.paused && <div className="banner">Game paused</div>}
-      {s.phase === 'lobby' ? (
-        <Lobby s={s} joinUrl={snapshot.host.joinUrl} qr={snapshot.host.qrDataUrl} run={run} disabled={disabled} />
-      ) : (
-        <div className="game-layout">
-          <Board state={s} />
-          <aside className="side">
-            <Teams s={s} />
-            <HostPhasePanel s={s} run={run} disabled={disabled} />
-            <ul className="log" data-testid="log">
-              {s.log.map((l, i) => (
-                <li key={i}>{l}</li>
-              ))}
-            </ul>
-            <p className="muted small">Rejoin link: {snapshot.host.joinUrl}</p>
-          </aside>
-        </div>
-      )}
+      <Lobby s={s} joinUrl={snapshot.host.joinUrl} qr={snapshot.host.qrDataUrl} run={run} disabled={disabled} />
     </div>
   );
 }
@@ -192,12 +223,18 @@ function Teams({ s }: { s: PublicState }) {
   return (
     <div className="teams" data-testid="teams">
       {s.teams.map((t) => (
-        <div key={t.id} className="team" style={{ borderColor: t.color }} data-testid={`team-${t.id}`}>
+        <div key={t.id} className="team" style={{ ['--team' as string]: t.color }} data-testid={`team-${t.id}`}>
           <div className="team-head">
-            <span className="swatch" style={{ background: t.color }} />
             <b>{t.name}</b>
             <span className="score">
-              ★ <span data-testid={`stars-${t.id}`}>{t.stars}</span> · <span data-testid={`coins-${t.id}`}>{t.coins}</span>c
+              <span className="stat">
+                <span className="icon star">★</span>
+                <Counter value={t.stars} testId={`stars-${t.id}`} />
+              </span>
+              <span className="stat">
+                <span className="icon coin">c</span>
+                <Counter value={t.coins} testId={`coins-${t.id}`} />
+              </span>
             </span>
           </div>
           <div className="members">
@@ -213,6 +250,15 @@ function Teams({ s }: { s: PublicState }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** A number that pops briefly whenever it changes. */
+function Counter({ value, testId }: { value: number; testId: string }) {
+  return (
+    <span key={value} className="counter" data-testid={testId}>
+      {value}
+    </span>
   );
 }
 

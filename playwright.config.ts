@@ -16,6 +16,8 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     launchOptions: fs.existsSync(localChromium) && process.env.PW_USE_BUNDLED !== '1' ? { executablePath: localChromium } : {},
     trace: 'retain-on-failure',
+    // Board hops and dice spins are display-only; skip them so tests don't wait on animations.
+    reducedMotion: 'reduce',
   },
   webServer: {
     command: `npm run build && node dist/server.js --port ${PORT} --address 127.0.0.1`,

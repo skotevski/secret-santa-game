@@ -85,7 +85,9 @@ src/shared/     config.ts (rules), types.ts (state, commands, events shared by c
 src/engine/     game.ts: authoritative GameEngine, no networking
                 minigames/: registry + number guessing
 src/server/     app.ts (Express + Socket.IO), room.ts (seats, tokens, host key, snapshots), lan.ts
-src/client/     React UI: HostApp (shared screen), PhoneApp, Board, minigames/
+src/client/     React UI: HostApp (shared screen + HUD), PhoneApp, minigames/
+                board/: the island world (SVG): path.ts (trail + space layout), Scenery, Pawn, DiceBlock,
+                useBoardAnimation (display-only hops and dice spin)
 tests/          Vitest: engine rules, socket-level server tests
 e2e/            Playwright: 10-phone full match, recovery and host controls
 ```
@@ -94,6 +96,7 @@ e2e/            Playwright: 10-phone full match, recovery and host controls
 - **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
 - **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
 - **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.
+- **Board animation**: the server moves a piece in one step. The shared screen replays it: a dice block spins, then the piece hops space by space. This is display only; reconnect snapshots, a new room and `prefers-reduced-motion` (used by the e2e tests) snap straight to the server position.
 
 ## Adding a minigame
 

@@ -1,0 +1,100 @@
+/* Tropical island background scenery. All classes prefixed sc- to stay clear of board.css. */
+
+.sc-scenery { pointer-events: none; }
+
+/* sea */
+.sc-shallow { stroke-linecap: round; }
+.sc-wave {
+  fill: none;
+  stroke: #eaf7fc;
+  stroke-width: 5;
+  stroke-linecap: round;
+  opacity: 0.5;
+}
+
+/* island */
+.sc-island-shadow path { stroke-linecap: round; }
+.sc-sand { stroke-linecap: round; }
+.sc-grass { stroke-linecap: round; }
+.sc-grass-texture { stroke: none; }
+
+/* trail */
+.sc-trail-center { stroke-linecap: round; }
+
+/* props */
+.sc-shadow { fill: rgba(20, 40, 30, 0.25); }
+.sc-lighthouse-glow { filter: blur(1px); }
+.sc-pond-shine { stroke: none; }
+.sc-smoke ellipse { filter: blur(0.5px); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sc-wave {
+    animation: sc-wave-drift 5s ease-in-out infinite alternate;
+  }
+  .sc-wave:nth-child(2n) { animation-duration: 6.5s; animation-delay: -1.5s; }
+  .sc-wave:nth-child(3n) { animation-duration: 4.2s; animation-delay: -2.7s; }
+
+  .sc-cloud {
+    animation: sc-cloud-drift 60s linear infinite;
+  }
+  .sc-cloud-b { animation-duration: 80s; animation-delay: -20s; }
+  .sc-cloud-c { animation-duration: 70s; animation-delay: -40s; }
+
+  .sc-lighthouse-glow {
+    animation: sc-glow-pulse 2.2s ease-in-out infinite alternate;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .sc-waterfall {
+    animation: sc-waterfall-flow 1.1s linear infinite;
+  }
+
+  .sc-pond-shine {
+    animation: sc-pond-shimmer 4s ease-in-out infinite alternate;
+  }
+
+  .sc-boat {
+    animation: sc-boat-bob 3s ease-in-out infinite alternate;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  .sc-smoke-a, .sc-smoke-b, .sc-smoke-c {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: sc-smoke-rise 4s ease-in infinite;
+  }
+  .sc-smoke-b { animation-delay: -1.3s; }
+  .sc-smoke-c { animation-delay: -2.6s; }
+}
+
+@keyframes sc-wave-drift {
+  from { transform: translateX(-14px); opacity: 0.35; }
+  to { transform: translateX(14px); opacity: 0.6; }
+}
+@keyframes sc-cloud-drift {
+  from { transform: translateX(-40px); }
+  to { transform: translateX(40px); }
+}
+@keyframes sc-glow-pulse {
+  from { opacity: 0.4; r: 15; }
+  to { opacity: 0.8; r: 19; }
+}
+@keyframes sc-waterfall-flow {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -16; }
+}
+@keyframes sc-pond-shimmer {
+  from { opacity: 0.45; transform: translateX(-3px); }
+  to { opacity: 0.75; transform: translateX(3px); }
+}
+@keyframes sc-boat-bob {
+  from { transform: translateY(-3px) rotate(-2deg); }
+  to { transform: translateY(3px) rotate(2deg); }
+}
+@keyframes sc-smoke-rise {
+  0% { transform: translateY(0) scale(0.8); opacity: 0.55; }
+  70% { opacity: 0.3; }
+  100% { transform: translateY(-26px) scale(1.3); opacity: 0; }
+}

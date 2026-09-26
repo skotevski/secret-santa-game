@@ -1,0 +1,80 @@
+/* Island board: full-bleed SVG world behind the host HUD. Scenery styles live in scenery.css. */
+.board {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #0b6fa8;
+}
+.board .island {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui, sans-serif;
+}
+
+/* spaces */
+.bs-side { fill: #2b3a4a; }
+.bs-top { stroke: #2b3a4a; stroke-width: 4; }
+.bs-inner { fill: none; stroke: rgba(255, 255, 255, 0.45); stroke-width: 3; }
+.bs-plain .bs-top { fill: #f6ecd0; }
+.bs-plain .bs-inner { stroke: rgba(180, 150, 90, 0.45); }
+.bs-coin .bs-top { fill: #2f7ff0; }
+.bs-coin-icon ellipse { fill: #ffc53d; stroke: #8a5a00; stroke-width: 2.5; }
+.bs-coin-icon text { font-size: 15px; font-weight: 900; text-anchor: middle; fill: #5a3a00; }
+.bs-star .bs-top { fill: #ffc53d; }
+.bs-star-icon { fill: #fff6c9; stroke: #b07800; stroke-width: 2.5; stroke-linejoin: round; }
+.bs-start .bs-top { fill: #e5484d; }
+.bs-start-label { font-size: 17px; font-weight: 900; letter-spacing: 0.04em; text-anchor: middle; fill: #fff; paint-order: stroke; stroke: #7a1d20; stroke-width: 3; }
+
+/* pawns */
+.pawn { transition-property: transform; transition-timing-function: ease-in-out; }
+.pawn-shadow { fill: rgba(20, 30, 40, 0.35); }
+.pawn-ring { fill: none; stroke: #fff; stroke-width: 4; opacity: 0.9; }
+.pawn-outline { stroke: #2b3a4a; stroke-width: 3; stroke-linejoin: round; }
+.pawn-shine { fill: rgba(255, 255, 255, 0.35); }
+.pawn-face { fill: #ffe3c4; }
+.pawn-eye { fill: #2b3a4a; }
+.pawn-initial { font-size: 17px; font-weight: 900; text-anchor: middle; fill: #fff; paint-order: stroke; stroke: rgba(0, 0, 0, 0.35); stroke-width: 3; }
+.pawn.offline .pawn-figure { opacity: 0.45; }
+.pawn-zz { font-size: 16px; font-weight: 900; fill: #fff; paint-order: stroke; stroke: #2b3a4a; stroke-width: 3; }
+.pawn-tag rect { fill: rgba(255, 255, 255, 0.95); stroke: #2b3a4a; stroke-width: 2.5; }
+.pawn-tag text { font-size: 15px; font-weight: 800; text-anchor: middle; fill: #2b3a4a; }
+.pawn.active .pawn-tag rect { fill: #ffc53d; }
+.pawn-arrow path { fill: #ffc53d; stroke: #2b3a4a; stroke-width: 3; stroke-linejoin: round; }
+
+/* dice block */
+.dice-body { fill: #ffc53d; stroke: #2b3a4a; stroke-width: 4; }
+.dice-shine { fill: rgba(255, 255, 255, 0.5); }
+.dice-face { font-size: 44px; font-weight: 900; text-anchor: middle; fill: #2b3a4a; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .pawn-hop { animation-name: pawn-hop; animation-timing-function: ease-out; }
+  .pawn.active .pawn-arrow path { animation: pawn-arrow 0.8s ease-in-out infinite alternate; }
+  .pawn.active .pawn-ring { animation: pawn-ring 1.2s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+  .dice-bob { animation: dice-bob 0.25s ease-in-out infinite alternate; }
+  .dice-pop { animation: dice-pop 0.35s cubic-bezier(0.3, 1.8, 0.5, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pawn { transition: none; }
+}
+@keyframes pawn-hop {
+  0% { transform: translateY(0); }
+  45% { transform: translateY(-34px); }
+  100% { transform: translateY(0); }
+}
+@keyframes pawn-arrow {
+  from { transform: translateY(-4px); }
+  to { transform: translateY(4px); }
+}
+@keyframes pawn-ring {
+  from { transform: scale(0.9); opacity: 0.5; }
+  to { transform: scale(1.1); opacity: 1; }
+}
+@keyframes dice-bob {
+  from { transform: translateY(-5px) rotate(-6deg); }
+  to { transform: translateY(5px) rotate(6deg); }
+}
+@keyframes dice-pop {
+  0% { transform: scale(0.6); }
+  100% { transform: scale(1); }
+}
