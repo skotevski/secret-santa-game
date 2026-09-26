@@ -37,7 +37,7 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
 
   // Locking the phone (page closed) and reopening restores the seat.
   await cai.page.close();
-  await expect(host.locator('.piece.offline', { hasText: 'Cai' })).toBeVisible();
+  await expect(host.getByTestId('pawn-Cai')).toHaveAttribute('data-connected', 'false');
   cai.page = await cai.ctx.newPage();
   await cai.page.goto('/join/RECO');
   await expect(cai.page.getByTestId('me-name')).toHaveText('Cai');
