@@ -210,6 +210,13 @@ export class GameEngine {
         this.continueMove();
         return OK;
       }
+      case 'endTurn': {
+        if (this.phase !== 'turnEnd') return fail('wrong_phase');
+        if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
+        if (this.turn!.activePlayerId !== playerId) return fail('not_your_turn');
+        this.advanceTurn();
+        return OK;
+      }
       case 'minigameReady': {
         if (this.phase !== 'minigameInstructions') return fail('wrong_phase');
         if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
@@ -292,16 +299,21 @@ export class GameEngine {
         return OK;
       case 'skipTurn': {
         if (this.isPaused) return fail('paused');
-        if (this.phase !== 'awaitRoll' && this.phase !== 'starDecision') return fail('wrong_phase');
+        if (this.phase !== 'awaitRoll' && this.phase !== 'starDecision' && this.phase !== 'turnEnd') return fail('wrong_phase');
         if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
         const p = this.player(this.turn!.activePlayerId)!;
         if (this.phase === 'awaitRoll') {
           this.addLog(`${p.name}'s turn was skipped`);
-          this.advanceTurn();
-        } else {
+        } else if (this.phase === 'starDecision') {
           this.addLog(`${p.name}'s star decision was skipped (pass)`);
+          // Finish the move; skipping means nobody is there to end the turn either.
           this.continueMove();
+          // continueMove changes the phase, which TypeScript's narrowing can't see.
+          if ((this.phase as Phase) !== 'turnEnd') return OK;
+        } else {
+          this.addLog(`${p.name}'s turn was ended by the host`);
         }
+        this.advanceTurn();
         return OK;
       }
       case 'startMinigame': {
@@ -377,7 +389,10 @@ export class GameEngine {
     this.phase = 'awaitRoll';
   }
 
-  /** Moves the active piece one space at a time, pausing at the star space if a purchase is possible. */
+  /**
+   * Moves the active piece one space at a time, pausing at the star space if a purchase is possible.
+   * Once the move is done the turn waits in `turnEnd` for the player (or the host) to end it.
+   */
   private continueMove(): void {
     const turn = this.turn!;
     const p = this.player(turn.activePlayerId)!;
@@ -398,7 +413,7 @@ export class GameEngine {
       team.coins += this.rules.coinSpaceReward;
       this.addLog(`${p.name} landed on ${p.position}: +${this.rules.coinSpaceReward} coins for ${team.name}`);
     }
-    this.advanceTurn();
+    this.phase = 'turnEnd';
   }
 
   private advanceTurn(): void {
@@ -510,6 +525,8 @@ export class GameEngine {
         return mine ? ['roll'] : [];
       case 'starDecision':
         return mine ? ['buyStar', 'passStar'] : [];
+      case 'turnEnd':
+        return mine ? ['endTurn'] : [];
       case 'minigameInstructions':
         return this.minigame!.ready.has(p.id) ? [] : ['minigameReady'];
       case 'minigameSubmissions':

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { joinPhones, openHost, resetRoom, rollFor, startMatch, teamNumbers } from './helpers';
+import { endTurnFor, joinPhones, openHost, resetRoom, rollFor, startMatch, teamNumbers } from './helpers';
 
 const NAMES = ['Ana', 'Ben', 'Cai', 'Dee']; // Ana+Ben are Red, Cai+Dee are Blue
 
@@ -23,6 +23,10 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
   await ana.page.reload();
   await expect(ana.page.getByTestId('me-name')).toHaveText('Ana');
   if (await ana.page.getByTestId('roll').isVisible()) await ana.page.getByTestId('roll').click();
+  // Refresh while waiting to end the turn: End turn is still there.
+  await expect(ana.page.getByTestId('end-turn')).toBeVisible();
+  await ana.page.reload();
+  await endTurnFor(host, ana);
   await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
   await expect(host.getByTestId('space-6')).toContainText('Ana');
   expect(await teamNumbers(host, 'red')).toEqual({ coins: 13, stars: 0 });
@@ -78,6 +82,7 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
   await ana.page.reload();
   await expect(ana.page.getByTestId('buy-star')).toBeVisible();
   await ana.page.getByTestId('buy-star').dblclick({ force: true }).catch(() => {});
+  await endTurnFor(host, ana);
   await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
   expect(await teamNumbers(host, 'red')).toEqual({ coins: 8, stars: 1 });
   await expect(host.getByTestId('space-8')).toContainText('Ana');

@@ -179,6 +179,21 @@ function PlayerView({
         <p className="center muted">{activeName} is deciding whether to buy a star…</p>
       );
       break;
+    case 'turnEnd':
+      body = can('endTurn') ? (
+        <div className="center">
+          <p className="big">
+            You rolled {s.turn!.lastRoll} and moved to space {myPos}.
+          </p>
+          <p className="muted">Watch the board, then end your turn.</p>
+          <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'endTurn', turnId: s.turn!.turnId })} data-testid="end-turn">
+            End turn
+          </button>
+        </div>
+      ) : (
+        <p className="center muted">Waiting for {activeName} to end their turn…</p>
+      );
+      break;
     case 'minigameInstructions':
       body = (
         <div>

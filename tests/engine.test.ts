@@ -26,8 +26,14 @@ function setup(n = 4, rolls: number[] = []) {
   const team = (tid: string) => s().teams.find((t) => t.id === tid)!;
   const pos = (pid: string) => s().players.find((p) => p.id === pid)!.position;
   const turnId = () => s().turn!.turnId;
-  const roll = (pid: string) => player(pid, { type: 'roll', turnId: turnId() });
-  return { g, rng, ids, host, player, s, team, pos, turnId, roll };
+  const endTurn = (pid: string) => player(pid, { type: 'endTurn', turnId: turnId() });
+  /** Takes a whole turn: rolls, then ends the turn unless the move stopped for a star decision. */
+  const roll = (pid: string) => {
+    const res = player(pid, { type: 'roll', turnId: turnId() });
+    if (res.ok && s().phase === 'turnEnd') endTurn(pid);
+    return res;
+  };
+  return { g, rng, ids, host, player, s, team, pos, turnId, roll, endTurn };
 }
 
 /** Plays the board part of a round where nobody lands near the star, then finishes the minigame. */
@@ -130,6 +136,7 @@ describe('debug mode', () => {
     const turnId = g.publicState().turn!.turnId;
     expect(host({ type: 'actAs', playerId: me, command: { type: 'roll', turnId } })).toEqual({ ok: true });
     expect(g.publicState().players.find((p) => p.id === me)!.position).toBe(4);
+    expect(host({ type: 'actAs', playerId: me, command: { type: 'endTurn', turnId } })).toEqual({ ok: true });
     // Normal turn rules still apply to actAs.
     const next = g.publicState().turn!;
     expect(host({ type: 'actAs', playerId: me, command: { type: 'roll', turnId: next.turnId } })).toEqual({
@@ -140,6 +147,46 @@ describe('debug mode', () => {
 });
 
 describe('board turns', () => {
+  it('waits for the player to end their turn after moving', () => {
+    const t = setup(4, [2]);
+    const [p1, p2] = t.ids;
+    const tid = t.turnId();
+    expect(t.player(p1, { type: 'roll', turnId: tid })).toEqual({ ok: true });
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+    expect(t.g.privateState(p1)!.actions).toEqual(['endTurn']);
+    expect(t.g.privateState(p2)!.actions).toEqual([]);
+    expect(t.player(p1, { type: 'roll', turnId: tid })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.player(p2, { type: 'endTurn', turnId: tid })).toEqual({ ok: false, error: 'not_your_turn' });
+    expect(t.player(p1, { type: 'endTurn', turnId: tid + 1 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.player(p1, { type: 'endTurn', turnId: tid }, 'end')).toEqual({ ok: true });
+    expect(t.player(p1, { type: 'endTurn', turnId: tid }, 'end')).toEqual({ ok: true, duplicate: true });
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+  });
+
+  it('starts the minigame only once the last player ends their turn', () => {
+    const t = setup(4, [1]);
+    for (const id of t.ids.slice(0, 3)) t.roll(id);
+    const last = t.ids[3];
+    expect(t.player(last, { type: 'roll', turnId: t.turnId() }).ok).toBe(true);
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().minigame).toBeNull();
+    expect(t.endTurn(last).ok).toBe(true);
+    expect(t.s().phase).toBe('minigameInstructions');
+  });
+
+  it('lets the host end a waiting turn, and skipping a star decision finishes the whole turn', () => {
+    const t = setup(4, [1]);
+    t.player(t.ids[0], { type: 'roll', turnId: t.turnId() });
+    t.host({ type: 'pause' });
+    expect(t.endTurn(t.ids[0])).toEqual({ ok: false, error: 'paused' });
+    t.host({ type: 'resume' });
+    expect(t.host({ type: 'skipTurn', turnId: t.turnId() })).toEqual({ ok: true });
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+    expect(t.s().log.at(-1)).toBe("P1's turn was ended by the host");
+  });
+
   it('gives each player one turn per round in joining order, then a minigame', () => {
     const t = setup(4, [1, 1, 1, 1]);
     const order: string[] = [];
@@ -182,6 +229,8 @@ describe('board turns', () => {
     expect(t.team('red').stars).toBe(1);
     expect(t.team('red').coins).toBe(3);
     expect(t.pos(t.ids[0])).toBe(11);
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.endTurn(t.ids[0]).ok).toBe(true);
     expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
   });
 
@@ -197,7 +246,7 @@ describe('board turns', () => {
     expect(t.team('red').stars).toBe(0);
     expect(t.team('red').coins).toBe(10);
     expect(t.pos(t.ids[0])).toBe(8);
-    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().phase).toBe('turnEnd');
   });
 
   it('does not stop at the star when the team cannot afford it', () => {
@@ -212,6 +261,7 @@ describe('board turns', () => {
     t.rng.push(2, 4); // P1 lands on 8, buys (3 left). P2 from 1 → 5.
     t.roll(t.ids[0]);
     t.player(t.ids[0], { type: 'buyStar', turnId: t.turnId() });
+    t.endTurn(t.ids[0]);
     expect(t.team('red').coins).toBe(3);
     t.roll(t.ids[1]);
     t.roll(t.ids[2]);
@@ -330,6 +380,7 @@ describe('command safety', () => {
   it('keeps command ids separate per actor', () => {
     const t = setup(4, [1, 1]);
     expect(t.player(t.ids[0], { type: 'roll', turnId: t.turnId() }, 'x')).toEqual({ ok: true });
+    expect(t.endTurn(t.ids[0]).ok).toBe(true);
     expect(t.player(t.ids[1], { type: 'roll', turnId: t.turnId() }, 'x')).toEqual({ ok: true });
   });
 });

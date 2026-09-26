@@ -13,7 +13,7 @@ export const COIN_SHOWER_MS = 1500;
 /** When the catcher does a happy hop, as the coins land. */
 const COIN_CATCH_MS = 650;
 /** Phases where the board is visible (no minigame or standings card over it). */
-const BOARD_PHASES: ReadonlySet<Phase> = new Set(['awaitRoll', 'starDecision']);
+const BOARD_PHASES: ReadonlySet<Phase> = new Set(['awaitRoll', 'starDecision', 'turnEnd']);
 
 export interface DiceShow {
   key: number;

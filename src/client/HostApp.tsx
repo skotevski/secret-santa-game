@@ -48,7 +48,7 @@ export function HostApp() {
   const disabled = busy || offline;
 
   if (s.phase !== 'lobby') {
-    const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision';
+    const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision' || s.phase === 'turnEnd';
     return (
       <div className="stage">
         <Board state={s} />
@@ -267,19 +267,24 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
   const mg = s.minigame;
   switch (s.phase) {
     case 'awaitRoll':
-    case 'starDecision': {
+    case 'starDecision':
+    case 'turnEnd': {
       const active = s.players.find((p) => p.id === s.turn?.activePlayerId);
+      const heading = {
+        awaitRoll: `${name(active?.id)} to roll`,
+        starDecision: `${name(active?.id)} is deciding on a star`,
+        turnEnd: `${name(active?.id)} to end turn`,
+      }[s.phase];
+      const skipLabel = { awaitRoll: 'Skip turn', starDecision: 'Skip decision (pass)', turnEnd: 'End turn for them' }[s.phase];
       return (
         <div className="panel" data-testid="phase-panel">
-          <h2 data-testid="active-player">
-            {s.phase === 'awaitRoll' ? `${name(active?.id)} to roll` : `${name(active?.id)} is deciding on a star`}
-          </h2>
+          <h2 data-testid="active-player">{heading}</h2>
           <p className="muted">
             Turn {s.turn!.index + 1} of {s.players.length}
             {active && !active.connected && ' · player disconnected'}
           </p>
           <button className="btn" disabled={disabled} onClick={() => run({ type: 'skipTurn', turnId: s.turn!.turnId })} data-testid="skip-turn">
-            Skip {s.phase === 'starDecision' ? 'decision (pass)' : 'turn'}
+            {skipLabel}
           </button>
           {s.debug && active && <DebugActAs s={s} playerId={active.id} run={run} disabled={disabled} />}
         </div>
@@ -364,13 +369,17 @@ function DebugActAs({
   disabled: boolean;
 }) {
   const turnId = s.turn!.turnId;
-  const act = (type: 'roll' | 'buyStar' | 'passStar') => run({ type: 'actAs', playerId, command: { type, turnId } });
+  const act = (type: 'roll' | 'buyStar' | 'passStar' | 'endTurn') => run({ type: 'actAs', playerId, command: { type, turnId } });
   return (
     <div className="row debug-tools" data-testid="debug-act-as">
       <span className="muted small">Debug, play for them:</span>
       {s.phase === 'awaitRoll' ? (
         <button className="btn small" disabled={disabled} onClick={() => act('roll')} data-testid="debug-roll">
           Roll
+        </button>
+      ) : s.phase === 'turnEnd' ? (
+        <button className="btn small" disabled={disabled} onClick={() => act('endTurn')} data-testid="debug-end-turn">
+          End turn
         </button>
       ) : (
         <>

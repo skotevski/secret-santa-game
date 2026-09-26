@@ -42,7 +42,7 @@ The shared screen shows a **DEBUG** badge, and:
 
 - Any number of players (1 to 10) can start; teams of one and disconnected players are allowed.
 - **Add test player** adds a seat with no phone (Test 1, Test 2, …).
-- During board turns, **Debug, play for them** lets the shared screen Roll / Buy star / Pass for the active player. Test players' minigame answers count as missing when you **Close submissions**.
+- During board turns, **Debug, play for them** lets the shared screen Roll / Buy star / Pass / End turn for the active player. Test players' minigame answers count as missing when you **Close submissions**.
 
 Normal rules apply without the flag.
 
@@ -59,7 +59,8 @@ Normal rules apply without the flag.
 3. Each round, every player takes one turn in joining order: tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
    - Spaces 3, 6, 9: +3 team coins on landing.
    - Space 8: when passing or landing, the team may buy one star for 10 coins (**Buy**/**Pass**); movement then finishes.
-4. After everyone's turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
+   - Once the piece has moved, the player taps **End turn** to hand over to the next player.
+4. After the last player ends their turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
 5. After round 3's minigame, teams are ranked by stars, then coins. Exact ties share a place.
 
 All numbers are in `src/shared/config.ts`.
@@ -67,7 +68,7 @@ All numbers are in `src/shared/config.ts`.
 ### Host controls
 
 - **Pause/Resume**: blocks gameplay actions; phones can still reconnect.
-- **Skip turn**: for a player who is away. Before a roll it forfeits the turn; during a star decision it passes and finishes the move.
+- **Skip turn**: for a player who is away. Before a roll it forfeits the turn; during a star decision it passes, finishes the move and ends the turn; after moving (**End turn for them**) it ends the turn.
 - **Close submissions**: reveals the minigame early. Missing answers count as 10.
 - If the shared screen disconnects or refreshes, the match pauses until it's back. Re-open `http://localhost:3000/host` in the same browser.
 - **New game (new room)** after the final standings creates a new room code; phones from the old room see "Session ended".
@@ -92,7 +93,7 @@ tests/          Vitest: engine rules, socket-level server tests
 e2e/            Playwright: 10-phone full match, recovery and host controls
 ```
 
-- **Phases**: `lobby → awaitRoll ⇄ starDecision → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
+- **Phases**: `lobby → awaitRoll → (starDecision →) turnEnd → awaitRoll … → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
 - **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
 - **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
 - **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.
