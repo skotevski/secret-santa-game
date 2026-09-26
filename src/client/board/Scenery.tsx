@@ -67,11 +67,23 @@ function nearestLoopIndex(loop: Point[], target: Point): number {
 // visual bulk, and an enclosing radius around that centre. Clearance is checked against that
 // circle, not the anchor.
 
-interface Footprint {
-  /** Vertical offset (screen space, so negative = up) from the ground anchor to the visual centre. */
+interface FootprintCircle {
+  /** Vertical offset (screen space, so negative = up) from the ground anchor to this circle's centre. */
   offsetY: number;
-  /** Radius of a circle around that visual centre that encloses the prop's drawn art. */
+  /** Radius of a circle around that centre that encloses the art nearby. */
   radius: number;
+}
+
+/**
+ * One or more circles (screen-space, relative to the ground anchor) that between them enclose a
+ * prop's drawn art. A palm's crown sits ~130px above its trunk's base and is much wider than the
+ * trunk — bounding the whole thing in a single circle would have to reach from the ground up past
+ * the crown, big enough that it also (wrongly) claims a huge disc of empty air on every side. A
+ * few smaller circles stacked along the prop's height track the actual silhouette far more
+ * tightly, which is what keeps clearance checks from rejecting spots that are genuinely clear.
+ */
+interface Footprint {
+  circles: readonly FootprintCircle[];
 }
 
 /** Trail band half-width props must stay clear of, beyond their own footprint radius. */
@@ -79,8 +91,8 @@ const TRAIL_CLEARANCE = 45;
 /** Minimum gap from a space's centre to a prop's footprint circle. */
 const SPACE_CLEARANCE = 70;
 /** A standing pawn (~70px) plus its name tag (~90px above that) reserve this column above every space. */
-const PAWN_ZONE_UP = 100;
-const PAWN_ZONE_HALF_W = 46;
+const PAWN_ZONE_UP = 160;
+const PAWN_ZONE_HALF_W = 55;
 
 /** HUD safe-zone bounds, in the 1600x900 viewBox (matches the on-screen layout 1:1 by aspect ratio). */
 const HUD_TOP_Y = 112;
@@ -88,22 +100,34 @@ const HUD_BOTTOM_Y = 818;
 const HUD_BOTTOM_X0 = 452;
 const HUD_BOTTOM_X1 = 1148;
 
-function footprintCenter(anchor: Point, fp: Footprint): Point {
-  return { x: anchor.x, y: anchor.y + fp.offsetY };
+function circleCenter(anchor: Point, c: FootprintCircle): Point {
+  return { x: anchor.x, y: anchor.y + c.offsetY };
 }
 
+/** Distance from a point to the nearest point of an axis-aligned rectangle (0 if inside). */
+function distToRect(p: Point, left: number, right: number, top: number, bottom: number): number {
+  const nx = Math.min(Math.max(p.x, left), right);
+  const ny = Math.min(Math.max(p.y, top), bottom);
+  return dist(p, { x: nx, y: ny });
+}
+
+// Both zones below are checked as an exact circle-vs-rectangle distance rather than inflating the
+// rectangle by the circle's radius on every side and testing containment: for a small prop the two
+// are nearly the same, but a big one (the volcano's ~115px radius, say) makes the inflated-box
+// version balloon out past the rectangle's corners by a lot more than the true clearance it's
+// meant to enforce, rejecting spots that are, in fact, clear.
+
 function overlapsPawnZone(fc: Point, r: number, space: Point): boolean {
-  const left = space.x - PAWN_ZONE_HALF_W - r;
-  const right = space.x + PAWN_ZONE_HALF_W + r;
-  const top = space.y - PAWN_ZONE_UP - r;
-  const bottom = space.y + r;
-  return fc.x >= left && fc.x <= right && fc.y >= top && fc.y <= bottom;
+  const left = space.x - PAWN_ZONE_HALF_W;
+  const right = space.x + PAWN_ZONE_HALF_W;
+  const top = space.y - PAWN_ZONE_UP;
+  const bottom = space.y;
+  return distToRect(fc, left, right, top, bottom) < r;
 }
 
 function overlapsHud(fc: Point, r: number): boolean {
   if (fc.y - r < HUD_TOP_Y) return true;
-  const withinX = fc.x + r > HUD_BOTTOM_X0 && fc.x - r < HUD_BOTTOM_X1;
-  return withinX && fc.y + r > HUD_BOTTOM_Y;
+  return distToRect(fc, HUD_BOTTOM_X0, HUD_BOTTOM_X1, HUD_BOTTOM_Y, Infinity) < r;
 }
 
 /** A previously-placed prop's footprint circle, so a later prop can steer clear of it too. */
@@ -126,7 +150,7 @@ function isClear(fc: Point, r: number, spaces: Point[], loop: Point[], obstacles
 }
 
 function isClearAnchor(anchor: Point, fp: Footprint, spaces: Point[], loop: Point[], obstacles: readonly Obstacle[]): boolean {
-  return isClear(footprintCenter(anchor, fp), fp.radius, spaces, loop, obstacles);
+  return fp.circles.every((c) => isClear(circleCenter(anchor, c), c.radius, spaces, loop, obstacles));
 }
 
 interface Prop {
@@ -135,9 +159,9 @@ interface Prop {
   angle: number;
 }
 
-/** Builds this batch's placed props into obstacles for whatever gets placed after it. */
+/** Builds this batch's placed props into obstacles (one per footprint circle) for whatever gets placed after it. */
 function asObstacles(props: readonly Prop[], fp: Footprint): Obstacle[] {
-  return props.map((pr) => ({ p: footprintCenter(pr.p, fp), r: fp.radius }));
+  return props.flatMap((pr) => fp.circles.map((c) => ({ p: circleCenter(pr.p, c), r: c.radius })));
 }
 
 /**
@@ -158,7 +182,10 @@ function pickSpots(
   obstacles: readonly Obstacle[] = [],
 ): Prop[] {
   const out: Prop[] = [];
-  const STEP = 3;
+  // Every index is tried (not just a stride of them): spaces sit at regular intervals along the
+  // loop, so a coarser stride can land on the same "phase" relative to them for every step and
+  // systematically miss the gaps between spaces where a prop actually fits.
+  const STEP = 1;
   const tries = Math.ceil(loop.length / STEP);
   for (let k = 0; k < tries && out.length < count; k++) {
     const i = (startIdx + k * STEP) % loop.length;
@@ -221,12 +248,12 @@ function pickInterior(
   phaseDeg: number,
   minSep = 130,
   obstacles: readonly Obstacle[] = [],
-  rings: number[] = [0, 45, 90, 135, 180, 230],
+  rings: number[] = [0, 45, 90, 135, 180, 210, 230, 260, 290],
 ): Prop[] {
   const out: Prop[] = [];
   for (const r of rings) {
     if (out.length >= count) break;
-    const steps = r === 0 ? 1 : 10;
+    const steps = r === 0 ? 1 : 14;
     for (let k = 0; k < steps && out.length < count; k++) {
       const a = ((phaseDeg + (k * 360) / steps) * Math.PI) / 180;
       const p = r === 0 ? center : { x: center.x + Math.cos(a) * r, y: center.y + Math.sin(a) * r };
@@ -253,21 +280,45 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
   // both are evenly spaced by arc length along the same curve).
   const loop = spacePoints(spaces.length * 20, spaces);
 
-  // Footprints: offset from ground anchor to visual centre, and an enclosing radius, read off
-  // each symbol's viewBox below (see the `sc-*` defs) so clearance checks see the drawn art, not
-  // just where a prop's feet touch the ground.
+  // Footprints, read off each symbol's viewBox below (see the `sc-*` defs) so clearance checks
+  // see the drawn art, not just where a prop's feet touch the ground.
   const FP = {
-    palm: { offsetY: -72, radius: 92 } satisfies Footprint,
-    hut: { offsetY: -45, radius: 78 } satisfies Footprint,
-    rock: { offsetY: -10, radius: 36 } satisfies Footprint,
-    bush: { offsetY: -10, radius: 32 } satisfies Footprint,
-    bushBig: { offsetY: -16, radius: 48 } satisfies Footprint,
-    flower: { offsetY: -8, radius: 20 } satisfies Footprint,
-    lighthouse: { offsetY: -68, radius: 86 } satisfies Footprint,
-    volcano: { offsetY: -55, radius: 118 } satisfies Footprint,
-    pond: { offsetY: -3, radius: 62 } satisfies Footprint,
-    dock: { offsetY: 0, radius: 55 } satisfies Footprint,
-    flag: { offsetY: -48, radius: 58 } satisfies Footprint,
+    // A palm's crown is much wider than its trunk and sits far above the ground — three circles
+    // (base, mid-trunk, crown) track that tall, top-heavy silhouette; one circle big enough to
+    // reach the crown would also claim a huge disc of empty air around the trunk that nothing is
+    // actually standing in.
+    palm: {
+      circles: [
+        { offsetY: -8, radius: 30 },
+        { offsetY: -60, radius: 27 },
+        { offsetY: -134, radius: 83 },
+      ],
+    } satisfies Footprint,
+    hut: { circles: [{ offsetY: -32, radius: 67 }] } satisfies Footprint,
+    rock: { circles: [{ offsetY: -5, radius: 31 }] } satisfies Footprint,
+    bush: { circles: [{ offsetY: -7, radius: 29 }] } satisfies Footprint,
+    bushBig: { circles: [{ offsetY: -11, radius: 45 }] } satisfies Footprint,
+    flower: { circles: [{ offsetY: -7, radius: 17 }] } satisfies Footprint,
+    lighthouse: { circles: [{ offsetY: -61, radius: 77 }] } satisfies Footprint,
+    // Drawn at 0.7 scale (see the render below) and split into the wide-but-short mound and the
+    // narrow smoke wisp above it, rather than one circle big enough to reach the smoke — that
+    // would also have to be wide enough to cover the mound, claiming a lot of empty air to the
+    // sides of the crater that the art doesn't actually use.
+    volcano: {
+      circles: [
+        { offsetY: -21, radius: 63 },
+        { offsetY: -84, radius: 18 },
+      ],
+    } satisfies Footprint,
+    pond: { circles: [{ offsetY: 3, radius: 60 }] } satisfies Footprint,
+    // Centred on the anchor (its rotation pivot): the dock's art actually reaches out from there
+    // in whatever direction it's rotated to face, so a circle centred anywhere else would need to
+    // rotate with it.
+    dock: { circles: [{ offsetY: 0, radius: 55 }] } satisfies Footprint,
+    // Small and low: space 0 sits close to the bottom control bar, so there's only a narrow gap
+    // between "far enough from the space" and "into the HUD" — a tall pennant-on-a-mast doesn't
+    // fit there, a low beach marker does.
+    flag: { circles: [{ offsetY: -16, radius: 28 }] } satisfies Footprint,
   };
 
   // The named landmarks (volcano, pond, lighthouse, start flag, dock) are placed one at a time,
@@ -296,7 +347,7 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
   );
   const start = spaces[0];
   const flag = placeLandmark(
-    pickNear(nearestLoopIndex(loop, start), FP.flag, 120, false, center, spaces, loop, landmarks),
+    pickNear(nearestLoopIndex(loop, start), FP.flag, 100, false, center, spaces, loop, landmarks),
     FP.flag,
   );
   // Dock reaches into open water off the island's east edge — nearest space to that edge anchors the search.
@@ -310,7 +361,9 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
   // Beach ring props: palms, huts, rocks, bushes, flowers, sitting on the sand just outside the trail.
   // Distances stay under ~165 (half the sand stroke width) so props don't stray into open water.
   const palms = pickSpots(9, FP.palm, 140, false, center, spaces, loop, 7, 95, landmarks);
-  const huts = pickSpots(3, FP.hut, 145, false, center, spaces, loop, 40, 220, landmarks);
+  // Huts steer clear of the palms too (not just the landmarks) — a palm leaning into a hut's roof
+  // reads as a messy overlap, not the little village the two are meant to suggest together.
+  const huts = pickSpots(3, FP.hut, 145, false, center, spaces, loop, 40, 220, [...landmarks, ...asObstacles(palms, FP.palm)]);
   const rocks = pickSpots(5, FP.rock, 150, false, center, spaces, loop, 73, 110, landmarks);
   const bushes = pickSpots(4, FP.bush, 125, false, center, spaces, loop, 106, 100, landmarks);
   const flowers = pickSpots(5, FP.flower, 115, false, center, spaces, loop, 20, 80, landmarks);
@@ -318,6 +371,26 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
   // Interior clumps fill in the clearing, steering clear of the volcano/pond and each other.
   const clumps = pickInterior(7, FP.bushBig, center, spaces, loop, 95, 115, landmarks);
   const flowerClumps = pickInterior(4, FP.flower, center, spaces, loop, 260, 90, landmarks);
+
+  // A <symbol> referenced by <use> maps its own (0,0) to the *use* element's (x,y) minus the
+  // viewBox's own (min-x, min-y) — so a symbol whose viewBox starts at a negative origin (every
+  // one below does, since their art is drawn around a ground anchor at (0,0)) renders shifted
+  // away from that anchor unless the <use> is given x/y equal to the viewBox's min corner, which
+  // cancels the shift and makes (0,0) land exactly on the anchor regardless of any outer
+  // translate/scale/rotate. Every placement below passes its symbol's VB_MIN as that offset.
+  const VB_MIN = {
+    palm: { x: -40, y: -150 },
+    hut: { x: -55, y: -95 },
+    rock: { x: -30, y: -26 },
+    bush: { x: -26, y: -24 },
+    bushBig: { x: -40, y: -46 },
+    flower: { x: -14, y: -18 },
+    dock: { x: -20, y: -70 },
+    lighthouse: { x: -30, y: -140 },
+    volcano: { x: -95, y: -135 },
+    pond: { x: -55, y: -34 },
+    flag: { x: -10, y: -42 },
+  };
 
   return (
     <g className="sc-scenery">
@@ -436,12 +509,14 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
           <path d="M40 12 C 44 4 44 -6 40 -14" stroke="#3f9e3a" strokeWidth="5" fill="none" strokeLinecap="round" />
         </symbol>
 
-        <symbol id="sc-flag" viewBox="-8 -90 40 94" width="40" height="94">
-          <ellipse className="sc-shadow" cx="6" cy="4" rx="20" ry="6" />
-          <rect x="0" y="-84" width="6" height="88" rx="2" fill="#8a5e2c" />
-          <path d="M6 -84 L38 -74 L6 -60 Z" fill="#d6402e" stroke="#3a3a3a" strokeWidth="2.5" strokeLinejoin="round" />
-          <path d="M6 -68 L20 -73 L6 -78 Z" fill="#f4f1e6" opacity="0.85" />
-          <circle cx="6" cy="-84" r="4.5" fill="#ffd23f" stroke="#3a3a3a" strokeWidth="2" />
+        {/* A small, low beach marker rather than a tall mast: space 0 sits close to the bottom
+            control bar, leaving little headroom for anything taller. */}
+        <symbol id="sc-flag" viewBox="-10 -42 34 46" width="34" height="46">
+          <ellipse className="sc-shadow" cx="4" cy="4" rx="9" ry="3" />
+          <rect x="0" y="-36" width="3" height="39" fill="#8a5e2c" />
+          <path d="M3 -36 L15 -31 L3 -26 Z" fill="#d6402e" stroke="#2b3a4a" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M3 -33 L9 -31 L3 -29 Z" fill="#f4f1e6" opacity="0.85" />
+          <circle cx="1.5" cy="-37" r="3" fill="#ffd23f" stroke="#2b3a4a" strokeWidth="1.5" />
         </symbol>
 
         <symbol id="sc-cloud" viewBox="-60 -22 120 44" width="120" height="44">
@@ -495,58 +570,71 @@ export function Scenery({ spaces, starSpace, trailD: trailDProp }: SceneryProps)
       />
 
       {/* ---------------- interior ---------------- */}
-      {volcano && <use href="#sc-volcano" x={volcano.p.x} y={volcano.p.y} />}
-      {pond && <use href="#sc-pond" x={pond.p.x} y={pond.p.y} />}
+      {volcano && (
+        <g transform={`translate(${volcano.p.x} ${volcano.p.y}) scale(0.7)`}>
+          <use href="#sc-volcano" x={VB_MIN.volcano.x} y={VB_MIN.volcano.y} />
+        </g>
+      )}
+      {pond && <use href="#sc-pond" x={pond.p.x + VB_MIN.pond.x} y={pond.p.y + VB_MIN.pond.y} />}
       {clumps.map((c, i) => (
-        <use key={`clump-${i}`} href="#sc-bush-big" x={c.p.x} y={c.p.y} />
+        <use key={`clump-${i}`} href="#sc-bush-big" x={c.p.x + VB_MIN.bushBig.x} y={c.p.y + VB_MIN.bushBig.y} />
       ))}
       {flowerClumps.map((f, i) => (
-        <use key={`iflower-${i}`} href="#sc-flower" x={f.p.x} y={f.p.y} />
+        <use key={`iflower-${i}`} href="#sc-flower" x={f.p.x + VB_MIN.flower.x} y={f.p.y + VB_MIN.flower.y} />
       ))}
 
       {/* ---------------- beach + landmarks ---------------- */}
       {dock && (
         <g transform={`translate(${dock.p.x} ${dock.p.y}) rotate(${(dock.angle * 180) / Math.PI})`}>
-          <use href="#sc-dock" />
+          <use href="#sc-dock" x={VB_MIN.dock.x} y={VB_MIN.dock.y} />
         </g>
       )}
 
       {huts.map((h, i) => (
-        <use key={`hut-${i}`} href="#sc-hut" x={h.p.x} y={h.p.y} />
+        <use key={`hut-${i}`} href="#sc-hut" x={h.p.x + VB_MIN.hut.x} y={h.p.y + VB_MIN.hut.y} />
       ))}
       {palms.map((p, i) => (
         <g key={`palm-${i}`} transform={`translate(${p.p.x} ${p.p.y}) scale(${i % 2 ? -0.85 : 1}, ${0.85 + (i % 3) * 0.12})`}>
-          <use href="#sc-palm" />
+          <use href="#sc-palm" x={VB_MIN.palm.x} y={VB_MIN.palm.y} />
         </g>
       ))}
       {rocks.map((r, i) => (
-        <use key={`rock-${i}`} href="#sc-rock" x={r.p.x} y={r.p.y} />
+        <use key={`rock-${i}`} href="#sc-rock" x={r.p.x + VB_MIN.rock.x} y={r.p.y + VB_MIN.rock.y} />
       ))}
       {bushes.map((b, i) => (
-        <use key={`bush-${i}`} href="#sc-bush" x={b.p.x} y={b.p.y} />
+        <use key={`bush-${i}`} href="#sc-bush" x={b.p.x + VB_MIN.bush.x} y={b.p.y + VB_MIN.bush.y} />
       ))}
       {flowers.map((f, i) => (
-        <use key={`flower-${i}`} href="#sc-flower" x={f.p.x} y={f.p.y} />
+        <use key={`flower-${i}`} href="#sc-flower" x={f.p.x + VB_MIN.flower.x} y={f.p.y + VB_MIN.flower.y} />
       ))}
 
       {/* start flag: beside space 0 so it reads as "this is where you begin" without covering it */}
       {flag && (
         <g transform={`translate(${flag.p.x} ${flag.p.y})`}>
-          <use href="#sc-flag" />
+          <use href="#sc-flag" x={VB_MIN.flag.x} y={VB_MIN.flag.y} />
         </g>
       )}
 
       {/* star shop: lighthouse right beside the star space, on the beach */}
       {lighthouse && (
         <g transform={`translate(${lighthouse.p.x} ${lighthouse.p.y})`}>
-          <use href="#sc-lighthouse" />
+          <use href="#sc-lighthouse" x={VB_MIN.lighthouse.x} y={VB_MIN.lighthouse.y} />
         </g>
       )}
 
       {/* ---------------- sky ---------------- */}
-      <use href="#sc-cloud" className="sc-cloud sc-cloud-a" x="150" y="150" width="150" height="55" />
-      <use href="#sc-cloud" className="sc-cloud sc-cloud-b" x="820" y="130" width="190" height="70" />
-      <use href="#sc-cloud" className="sc-cloud sc-cloud-c" x="1350" y="165" width="140" height="50" />
+      {/* Nudged off whichever side the lighthouse landed on, so a cloud never drifts in front of it. */}
+      {(() => {
+        const clouds = [
+          { cls: 'sc-cloud-a', x: 150, y: 150, w: 150, h: 55 },
+          { cls: 'sc-cloud-b', x: 820, y: 130, w: 190, h: 70 },
+          { cls: 'sc-cloud-c', x: 1350, y: 165, w: 140, h: 50 },
+        ];
+        return clouds.map((c) => {
+          const x = lighthouse && Math.abs(c.x - lighthouse.p.x) < 200 ? (c.x < lighthouse.p.x ? c.x - 160 : c.x + 160) : c.x;
+          return <use key={c.cls} href="#sc-cloud" className={`sc-cloud ${c.cls}`} x={x} y={c.y} width={c.w} height={c.h} />;
+        });
+      })()}
     </g>
   );
 }
