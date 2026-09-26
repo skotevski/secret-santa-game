@@ -27,6 +27,10 @@ test('ten isolated phones in five teams finish a three-round match', async ({ br
         await phone.page.getByTestId(i % 2 === 0 ? 'buy-star' : 'pass-star').click();
         await expect(phone.page.getByTestId('buy-star')).toBeHidden();
       }
+      // The turn waits for the player to end it.
+      await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to end turn`);
+      await phone.page.getByTestId('end-turn').click();
+      await expect(phone.page.getByTestId('end-turn')).toBeHidden();
     }
     // Every round ends with a minigame.
     await playNumberGuess(host, phones, phones.map((_, i) => (i % 10) + 1));

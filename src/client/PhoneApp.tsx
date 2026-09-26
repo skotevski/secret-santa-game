@@ -162,13 +162,15 @@ function PlayerView({
     case 'starDecision':
       body = can('buyStar') ? (
         <div className="center">
-          <p className="big">Buy a star for {s.rules.starCost} coins?</p>
+          <p className="big">Buy a ★ for {s.rules.starCost} coins?</p>
+          <p className="muted">You rolled {s.turn!.lastRoll}.</p>
           <p className="muted">
-            You rolled {s.turn!.lastRoll}. Team {team?.name} has {team?.coins} coins.
+            Team {team?.name}: {team?.coins} coins
+            {team && team.coins >= s.rules.starCost && ` → ${team.coins - s.rules.starCost} after buying`}
           </p>
           <div className="row">
             <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'buyStar', turnId: s.turn!.turnId })} data-testid="buy-star">
-              Buy
+              Buy ★ for {s.rules.starCost}
             </button>
             <button className="btn huge" disabled={disabled} onClick={() => act({ type: 'passStar', turnId: s.turn!.turnId })} data-testid="pass-star">
               Pass
@@ -177,6 +179,21 @@ function PlayerView({
         </div>
       ) : (
         <p className="center muted">{activeName} is deciding whether to buy a star…</p>
+      );
+      break;
+    case 'turnEnd':
+      body = can('endTurn') ? (
+        <div className="center">
+          <p className="big">
+            You rolled {s.turn!.lastRoll} and moved to space {myPos}.
+          </p>
+          <p className="muted">Watch the board, then end your turn.</p>
+          <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'endTurn', turnId: s.turn!.turnId })} data-testid="end-turn">
+            End turn
+          </button>
+        </div>
+      ) : (
+        <p className="center muted">Waiting for {activeName} to end their turn…</p>
       );
       break;
     case 'minigameInstructions':
@@ -250,7 +267,8 @@ function PlayerView({
       {team && (
         <div className="phone-stats">
           <span>
-            ★ {team.stars} · {team.coins} coins
+            ★ {team.stars} · {team.coins} coins <span className="muted">(★ costs {s.rules.starCost})</span>
+            {team.coins >= s.rules.starCost && <span className="afford-badge">can buy</span>}
           </span>
           {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
             <span>

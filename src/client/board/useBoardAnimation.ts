@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Phase, PublicState } from '../../shared/types';
+import { coinGains, type CoinGain } from './coins';
 import { hopPath } from './path';
 
 /** Time per space when a piece hops along the trail. */
@@ -7,12 +8,22 @@ export const HOP_MS = 320;
 const DICE_SPIN_MS = 750;
 const DICE_REVEAL_MS = 350;
 const DICE_LINGER_MS = 1100;
+/** How long a coin shower stays on screen. */
+export const COIN_SHOWER_MS = 1500;
+/** When the catcher does a happy hop, as the coins land. */
+const COIN_CATCH_MS = 650;
+/** Phases where the board is visible (no minigame or standings card over it). */
+const BOARD_PHASES: ReadonlySet<Phase> = new Set(['awaitRoll', 'starDecision', 'turnEnd']);
 
 export interface DiceShow {
   key: number;
   playerId: string;
   value: number;
   spinning: boolean;
+}
+
+export interface CoinShower extends CoinGain {
+  key: number;
 }
 
 export function useReducedMotion(): boolean {
@@ -33,6 +44,8 @@ export function useReducedMotion(): boolean {
  * The server moves a piece and starts the next turn in one step, so the roll is detected here from the
  * previous active player's position change: show a spinning dice block, reveal the number, then hop space by space.
  * Anything that isn't a normal forward move (reconnect snapshot, new room, reduced motion) snaps instantly.
+ * Coin gains rain onto whoever earned them: after the mover's last hop for a coin space, or on the whole team
+ * once the board is visible again for minigame rewards.
  */
 export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -44,7 +57,43 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
   const holdUntil = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerKind = useRef<'step' | 'linger' | null>(null);
-  const prev = useRef<{ room: string; phase: Phase; activeId: string | undefined } | null>(null);
+  const prev = useRef<{ room: string; phase: Phase; activeId: string | undefined; coins: Record<string, number> } | null>(null);
+  const pendingCoins = useRef<CoinShower[]>([]);
+  const coinShowers = useRef<CoinShower[]>([]);
+  const coinKey = useRef(0);
+  const coinTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+
+  const later = (ms: number, fn: () => void) => {
+    const id = setTimeout(() => {
+      coinTimers.current.delete(id);
+      fn();
+    }, ms);
+    coinTimers.current.add(id);
+  };
+
+  /** Starts the coin showers whose moment has come; the rest wait for the next check. */
+  const startCoins = () => {
+    const boardVisible = prev.current !== null && BOARD_PHASES.has(prev.current.phase);
+    const ready = (c: CoinShower) =>
+      c.afterMove ? !dice.current?.spinning && c.playerIds.every((id) => !queues.current[id]?.length) : boardVisible;
+    const now = pendingCoins.current.filter(ready);
+    if (now.length === 0) return;
+    pendingCoins.current = pendingCoins.current.filter((c) => !ready(c));
+    for (const c of now) {
+      coinShowers.current = [...coinShowers.current, c];
+      // The dice block has done its job; clear it so the payout has the stage.
+      if (dice.current && c.playerIds.includes(dice.current.playerId)) dice.current = null;
+      later(COIN_CATCH_MS, () => {
+        for (const id of c.playerIds) hopCount.current[id] = (hopCount.current[id] ?? 0) + 1;
+        rerender();
+      });
+      later(COIN_SHOWER_MS, () => {
+        coinShowers.current = coinShowers.current.filter((x) => x !== c);
+        rerender();
+      });
+    }
+    rerender();
+  };
 
   const setTimer = (kind: 'step' | 'linger', ms: number, fn: () => void) => {
     if (timer.current) clearTimeout(timer.current);
@@ -75,6 +124,7 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
       rerender();
       return setTimer('step', HOP_MS, step);
     }
+    startCoins();
     const d = dice.current;
     if (d)
       setTimer('linger', DICE_LINGER_MS, () => {
@@ -86,17 +136,20 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
   };
 
   const positions = state.players.map((p) => `${p.id}:${p.position}`).join(',');
+  const teamCoins = state.teams.map((t) => `${t.id}:${t.coins}`).join(',');
   useEffect(() => {
     const p = prev.current;
     const fresh = !p || p.room !== state.roomCode;
     const present = new Set<string>();
     let started = false;
+    let moverId: string | null = null;
     for (const pl of state.players) {
       present.add(pl.id);
       const q = queues.current[pl.id] ?? [];
       const last = q.length > 0 ? q[q.length - 1] : shown.current[pl.id];
       if (last === pl.position) continue;
       const path = fresh || last === undefined ? null : hopPath(last, pl.position, state.rules.boardSize, state.rules.dieSides);
+      if (path && p && pl.id === p.activeId) moverId = pl.id;
       // A roll: the player who was about to roll has moved. A move resumed after a star decision is not a new roll.
       if (path && p && pl.id === p.activeId && p.phase === 'awaitRoll') {
         const sameTurn = state.turn?.activePlayerId === pl.id && state.turn.lastRoll;
@@ -117,20 +170,27 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
       delete shown.current[id];
       delete queues.current[id];
     }
-    prev.current = { room: state.roomCode, phase: state.phase, activeId: state.turn?.activePlayerId };
+    const coins = Object.fromEntries(state.teams.map((t) => [t.id, t.coins]));
+    if (fresh) pendingCoins.current = [];
+    else
+      for (const gain of coinGains(p.coins, state.teams, state.players, moverId))
+        pendingCoins.current.push({ ...gain, key: ++coinKey.current });
+    prev.current = { room: state.roomCode, phase: state.phase, activeId: state.turn?.activePlayerId, coins };
     rerender();
     if (started && timerKind.current !== 'step') setTimer('step', 0, step);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `positions` summarises state.players
-  }, [positions, state.roomCode, state.phase, state.turn?.turnId, reducedMotion]);
+    else if (timerKind.current !== 'step') startCoins();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `positions` and `teamCoins` summarise state
+  }, [positions, teamCoins, state.roomCode, state.phase, state.turn?.turnId, reducedMotion]);
 
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      for (const id of coinTimers.current) clearTimeout(id);
     },
     [],
   );
 
   const shownPos = (id: string, fallback: number) => shown.current[id] ?? fallback;
   const hopping = Object.values(queues.current).some((q) => q.length > 0);
-  return { shownPos, hopCount: hopCount.current, dice: dice.current, hopping };
+  return { shownPos, hopCount: hopCount.current, dice: dice.current, hopping, coinShowers: coinShowers.current };
 }

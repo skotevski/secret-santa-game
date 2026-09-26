@@ -110,6 +110,7 @@ describe('server', () => {
     const p0 = players[0];
     const turnId = p0.c.last().public.turn!.turnId;
     expect(await command(p0.c.socket, { type: 'roll', turnId }, 'roll-1')).toEqual({ ok: true });
+    expect(await command(p0.c.socket, { type: 'endTurn', turnId }, 'end-1')).toEqual({ ok: true });
     await host.next((s) => s.public.turn?.activePlayerId !== p0.id);
     const posAfter = host.last().public.players.find((p) => p.id === p0.id)!.position;
     p0.c.socket.close();

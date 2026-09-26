@@ -7,6 +7,8 @@ export type Phase =
   | 'lobby'
   | 'awaitRoll'
   | 'starDecision'
+  /** The active player has moved and must end their turn (or the host ends it for them). */
+  | 'turnEnd'
   | 'minigameInstructions'
   | 'minigameSubmissions'
   | 'minigameResults'
@@ -86,7 +88,7 @@ export interface PublicState {
   log: string[];
 }
 
-export type PlayerAction = 'roll' | 'buyStar' | 'passStar' | 'minigameReady' | 'minigameInput';
+export type PlayerAction = 'roll' | 'buyStar' | 'passStar' | 'endTurn' | 'minigameReady' | 'minigameInput';
 
 export interface PlayerPrivateState {
   playerId: PlayerId;
@@ -112,6 +114,7 @@ export type PlayerCommand =
   | { type: 'roll'; turnId: number }
   | { type: 'buyStar'; turnId: number }
   | { type: 'passStar'; turnId: number }
+  | { type: 'endTurn'; turnId: number }
   | { type: 'minigameReady'; instanceId: number }
   | { type: 'minigameInput'; instanceId: number; input: unknown };
 

@@ -47,11 +47,24 @@ export async function phase(page: Page) {
   return page.getByTestId('phase').getAttribute('data-phase');
 }
 
-/** Waits until the host shows `name` as the active player, then rolls from that phone. */
+/**
+ * Waits until the host shows `name` as the active player, then rolls from that phone and ends the turn.
+ * If the move stops for a star decision, returns there instead so the caller can decide.
+ */
 export async function rollFor(host: Page, phone: Phone) {
   await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to roll`);
   await phone.page.getByTestId('roll').click();
   await expect(phone.page.getByTestId('roll')).toBeHidden();
+  const endTurn = phone.page.getByTestId('end-turn');
+  await expect(endTurn.or(phone.page.getByTestId('buy-star'))).toBeVisible();
+  if (await endTurn.isVisible()) await endTurnFor(host, phone);
+}
+
+/** Ends the phone's turn once the host shows it waiting to end. */
+export async function endTurnFor(host: Page, phone: Phone) {
+  await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to end turn`);
+  await phone.page.getByTestId('end-turn').click();
+  await expect(phone.page.getByTestId('end-turn')).toBeHidden();
 }
 
 /** Readies everyone, starts, submits guesses (null = no answer), and waits for results. */

@@ -162,6 +162,19 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 .icon.star { background: var(--accent); color: #fff; text-shadow: 0 0 2px var(--accent-dark), 0 1px 0 var(--accent-dark); }
 .icon.coin { background: var(--accent); color: #7a4c00; }
 .counter { display: inline-block; min-width: 1.2em; text-align: center; }
+.stat.can-afford .icon.coin { background: var(--ok); color: #fff; }
+.afford-badge {
+  font-size: 0.62em;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  background: var(--ok);
+  color: #fff;
+  border-radius: 999px;
+  padding: 0.15em 0.5em;
+  margin-left: 0.3em;
+  white-space: nowrap;
+}
 .members { display: flex; flex-wrap: wrap; gap: 0.15em 0.7em; margin-top: 0.25em; font-size: 0.9em; font-weight: 700; }
 .member { display: inline-flex; align-items: center; border-radius: 999px; padding: 0 0.4em; }
 .member.active { background: var(--accent); border: 2px solid var(--ink); }
