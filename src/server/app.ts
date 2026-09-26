@@ -54,8 +54,11 @@ export async function startGameServer(opts: GameServerOptions) {
   } else if (opts.staticDir) {
     const dir = opts.staticDir;
     app.use(express.static(dir));
-    app.get(/^\/(host|join)(\/.*)?$/, (_req, res) => res.sendFile(path.join(dir, 'index.html')));
-    app.get('/', (_req, res) => res.sendFile(path.join(dir, 'index.html')));
+    // `root` matters beyond security here: without it, express's `send` treats every segment of
+    // the absolute path as part of the URL it's serving, so a checkout under a dotfile directory
+    // (e.g. a `.claude/worktrees/...` sandbox) gets rejected as a "dotfile" and 404s.
+    app.get(/^\/(host|join)(\/.*)?$/, (_req, res) => res.sendFile('index.html', { root: dir }));
+    app.get('/', (_req, res) => res.sendFile('index.html', { root: dir }));
   }
 
   await new Promise<void>((resolve) => server.listen(opts.port, '0.0.0.0', resolve));
