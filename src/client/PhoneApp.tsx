@@ -3,6 +3,7 @@ import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/t
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
 import { CLIENT_MINIGAMES } from './minigames';
+import { useSpinReveal } from './wheel/useSpinReveal';
 
 const tokenKey = (room: string) => `seat:${room}`;
 
@@ -121,9 +122,14 @@ function PlayerView({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const team = s.teams.find((t) => t.id === me.teamId);
-  const teamColor = team?.color ?? '#666';
-  const mate = s.players.find((p) => p.teamId && p.teamId === me.teamId && p.id !== me.playerId);
+  const { spin, landed } = useSpinReveal(s.lastSpin);
+  // Keep a fresh wheel result hidden until the shared screen's wheel stops on it.
+  const hidden = (id: string) => !!spin && !landed && spin.playerId === id;
+  const myTeamId = hidden(me.playerId) ? null : me.teamId;
+  const team = s.phase === 'lobby' ? undefined : s.teams.find((t) => t.id === myTeamId);
+  const lobbyTeam = s.lobbyTeams.find((t) => t.id === myTeamId);
+  const teamColor = (team ?? lobbyTeam)?.color ?? '#666';
+  const mate = s.players.find((p) => myTeamId && p.teamId === myTeamId && p.id !== me.playerId && !hidden(p.id));
   const disabled = busy || !online;
   const can = (a: string) => me.actions.includes(a as never);
 
@@ -146,7 +152,13 @@ function PlayerView({
       body = (
         <div className="center">
           <p className="big">You're in!</p>
-          <p className="muted">{team ? `Team ${team.name}` : 'Waiting for the host to assign teams…'}</p>
+          <p className="muted" data-testid="lobby-team">
+            {lobbyTeam
+              ? `You're on Team ${lobbyTeam.name}${mate ? ` with ${mate.name}` : ''}!`
+              : spin && !landed
+                ? 'The wheel is spinning…'
+                : 'Waiting for the team wheel…'}
+          </p>
         </div>
       );
       break;
@@ -259,7 +271,7 @@ function PlayerView({
             {me.name}
           </div>
           <div className="muted small">
-            {team ? `Team ${team.name}${mate ? ` with ${mate.name}` : ''}` : 'No team yet'}
+            {(team ?? lobbyTeam) ? `Team ${(team ?? lobbyTeam)!.name}${mate ? ` with ${mate.name}` : ''}` : 'No team yet'}
           </div>
         </div>
         <StatusPill status={status} />

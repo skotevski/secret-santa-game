@@ -1,6 +1,6 @@
 # Team Board Game (PoC)
 
-A party board game hosted on a laptop. The laptop's browser is the shared screen (board, scores, host controls); up to 10 phones on the same Wi-Fi are controllers. Teams of two share coins and stars. Three rounds of board turns, each followed by a minigame.
+A party board game hosted on a laptop. The laptop's browser is the shared screen (board, scores, host controls); any number of phones on the same Wi-Fi are controllers. Teams of up to two share coins and stars. Three rounds of board turns, each followed by a minigame.
 
 ## Run it on the laptop
 
@@ -40,7 +40,7 @@ npm run build && npm run start:debug   # or: npm run dev:debug
 
 The shared screen shows a **DEBUG** badge, and:
 
-- Any number of players (1 to 10) can start; teams of one and disconnected players are allowed.
+- A single player, a single team and disconnected players can start.
 - **Add test player** adds a seat with no phone (Test 1, Test 2, …).
 - During board turns, **Debug, play for them** lets the shared screen Roll / Buy star / Pass / End turn for the active player. Test players' minigame answers count as missing when you **Close submissions**.
 
@@ -54,8 +54,8 @@ Normal rules apply without the flag.
 
 ## How to play
 
-1. Players scan the QR and enter a name (4, 6, 8 or 10 players).
-2. The host assigns teams on the shared screen ("Pair in join order" does it automatically) and presses **Start match** once every team has exactly two connected players. The roster is then locked.
+1. Players scan the QR and enter a name. There's no player limit; a match needs at least 3.
+2. Everyone starts without a team. N players make ceil(N / 2) teams of at most two. The host presses **Spin the wheel**: the wheel picks a random waiting player for Team 1, the next spin fills Team 2, and so on round-robin until every team has its second player. With an odd count, the last team has one player. **Skip the wheel (join order)** pairs players in joining order instead, **Reset teams** starts over, and each player's team can also be changed by hand. The host presses **Start match** once everyone has a team and is connected. The roster is then locked.
 3. Each round, every player takes one turn in joining order: tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
    - Spaces 3, 6, 9: +3 team coins on landing.
    - Space 8: when passing or landing, the team may buy one star for 10 coins (**Buy**/**Pass**); movement then finishes.

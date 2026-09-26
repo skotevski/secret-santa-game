@@ -51,40 +51,95 @@ function playMinigame(t: ReturnType<typeof setup>, guesses: Record<string, numbe
 }
 
 describe('lobby', () => {
-  it('validates names and capacity', () => {
+  const lobby = (rolls: number[] = []) => {
+    const g = new GameEngine({ roomCode: 'X', rng: scriptedRng(rolls) });
+    g.setHostConnected(true);
+    const host = (c: HostCommand) => g.hostCommand(env(c));
+    const add = (...names: string[]) => names.map((n) => (g.addPlayer(n) as { playerId: string }).playerId);
+    const teamOf = (id: string) => g.publicState().players.find((p) => p.id === id)!.teamId;
+    return { g, host, add, teamOf };
+  };
+
+  it('validates names and has no player limit', () => {
     const g = new GameEngine({ roomCode: 'X' });
     expect(g.addPlayer('  ')).toEqual({ ok: false, error: 'name_required' });
     expect(g.addPlayer('x'.repeat(17))).toEqual({ ok: false, error: 'name_too_long' });
     expect(g.addPlayer('Ann').ok).toBe(true);
     expect(g.addPlayer('ann')).toEqual({ ok: false, error: 'name_taken' });
-    for (let i = 0; i < 9; i++) g.addPlayer(`P${i}`);
-    expect(g.addPlayer('Late')).toEqual({ ok: false, error: 'room_full' });
+    for (let i = 0; i < 24; i++) expect(g.addPlayer(`P${i}`).ok).toBe(true);
+    // 25 players make 13 teams: the 12 named ones, then numbered teams.
+    const teams = g.publicState().lobbyTeams;
+    expect(teams).toHaveLength(13);
+    expect(teams[0]).toMatchObject({ id: 'red', name: 'Red' });
+    expect(teams[12]).toMatchObject({ id: 'team-13', name: 'Team 13' });
   });
 
-  it('only starts with 4/6/8/10 connected players in complete pairs', () => {
-    const g = new GameEngine({ roomCode: 'X' });
-    g.setHostConnected(true);
-    const start = () => g.hostCommand(env({ type: 'startMatch' }));
-    const ids = ['A', 'B', 'C'].map((n) => (g.addPlayer(n) as { playerId: string }).playerId);
-    expect(start()).toEqual({ ok: false, error: 'bad_player_count' });
-    ids.push((g.addPlayer('D') as { playerId: string }).playerId);
+  it('starts with 3+ connected players, at most two per team', () => {
+    const { g, host, add } = lobby();
+    const start = () => host({ type: 'startMatch' });
+    const ids = add('A', 'B');
+    expect(start()).toEqual({ ok: false, error: 'not_enough_players' });
+    ids.push(...add('C'));
+    expect(g.publicState().lobbyTeams.map((t) => t.id)).toEqual(['red', 'blue']);
     expect(start()).toEqual({ ok: false, error: 'unassigned_players' });
-    g.hostCommand(env({ type: 'assignTeam', playerId: ids[0], teamId: 'red' }));
-    g.hostCommand(env({ type: 'assignTeam', playerId: ids[1], teamId: 'red' }));
-    expect(g.hostCommand(env({ type: 'assignTeam', playerId: ids[2], teamId: 'red' }))).toEqual({ ok: false, error: 'team_full' });
-    g.hostCommand(env({ type: 'assignTeam', playerId: ids[2], teamId: 'blue' }));
-    g.hostCommand(env({ type: 'assignTeam', playerId: ids[3], teamId: 'green' }));
-    expect(start()).toEqual({ ok: false, error: 'incomplete_team' });
-    g.hostCommand(env({ type: 'assignTeam', playerId: ids[3], teamId: 'blue' }));
-    g.setPlayerConnected(ids[3], false);
+    host({ type: 'assignTeam', playerId: ids[0], teamId: 'red' });
+    host({ type: 'assignTeam', playerId: ids[1], teamId: 'red' });
+    expect(host({ type: 'assignTeam', playerId: ids[2], teamId: 'red' })).toEqual({ ok: false, error: 'team_full' });
+    // Three players only make two teams.
+    expect(host({ type: 'assignTeam', playerId: ids[2], teamId: 'green' })).toEqual({ ok: false, error: 'unknown_team' });
+    host({ type: 'assignTeam', playerId: ids[2], teamId: 'blue' });
+    g.setPlayerConnected(ids[2], false);
     expect(start()).toEqual({ ok: false, error: 'players_disconnected' });
-    g.setPlayerConnected(ids[3], true);
+    g.setPlayerConnected(ids[2], true);
     expect(start()).toEqual({ ok: true });
     expect(g.publicState().teams.map((t) => [t.id, t.coins, t.stars])).toEqual([
       ['red', 10, 0],
       ['blue', 10, 0],
     ]);
+    expect(g.publicState().lobbyTeams).toEqual([]);
     expect(g.addPlayer('Late')).toEqual({ ok: false, error: 'match_started' });
+  });
+
+  it('spins a random unassigned player onto each team in turn, leaving a team of one for odd counts', () => {
+    // Each spin draws an index into the unassigned players (in joining order).
+    const { g, host, add, teamOf } = lobby([2, 0, 2, 1, 0]);
+    const [a, b, c, d, e] = add('A', 'B', 'C', 'D', 'E');
+    expect(g.publicState().lobbyTeams.map((t) => t.id)).toEqual(['red', 'blue', 'green']);
+    expect(host({ type: 'spinTeam' })).toEqual({ ok: true });
+    expect(g.publicState().lastSpin).toEqual({ spinId: 1, candidates: [a, b, c, d, e], playerId: c, teamId: 'red' });
+    host({ type: 'spinTeam' }); // A → blue
+    host({ type: 'spinTeam' }); // from B, D, E: E → green
+    host({ type: 'spinTeam' }); // from B, D: D → red (second seat)
+    host({ type: 'spinTeam' }); // B → blue
+    expect(g.publicState().lastSpin).toMatchObject({ spinId: 5, candidates: [b], playerId: b, teamId: 'blue' });
+    expect([a, b, c, d, e].map(teamOf)).toEqual(['blue', 'blue', 'red', 'red', 'green']);
+    expect(host({ type: 'spinTeam' })).toEqual({ ok: false, error: 'everyone_assigned' });
+    expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+    expect(g.publicState().teams.map((t) => t.id)).toEqual(['red', 'blue', 'green']);
+    expect(g.publicState().lastSpin).toBeNull();
+  });
+
+  it('resets teams so the wheel can start over', () => {
+    const { g, host, add, teamOf } = lobby([0]);
+    const ids = add('A', 'B', 'C', 'D');
+    host({ type: 'spinTeam' });
+    host({ type: 'spinTeam' });
+    expect(host({ type: 'resetTeams' })).toEqual({ ok: true });
+    expect(ids.map(teamOf)).toEqual([null, null, null, null]);
+    expect(g.publicState().lastSpin).toBeNull();
+    host({ type: 'spinTeam' });
+    expect(g.publicState().lastSpin).toMatchObject({ spinId: 3, teamId: 'red' });
+  });
+
+  it('quick-assigns in joining order into numbered teams beyond the named ones', () => {
+    const { g, host, add } = lobby();
+    add(...Array.from({ length: 25 }, (_, i) => `P${i}`));
+    expect(host({ type: 'autoAssign' })).toEqual({ ok: true });
+    expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+    const teams = g.publicState().teams;
+    expect(teams).toHaveLength(13);
+    expect(teams.at(-1)).toMatchObject({ id: 'team-13', name: 'Team 13' });
+    expect(g.publicState().players.filter((p) => p.teamId === 'team-13')).toHaveLength(1);
   });
 });
 
@@ -298,10 +353,10 @@ describe('number guessing', () => {
     const t = setup(6, [1, 1, 1, 1, 1, 1]);
     for (const id of t.ids) t.roll(id);
     const [a1, a2, b1, b2, c1, c2] = t.ids;
-    // target 6: red 5+7 → 1+1=2; blue 6+8 → 0+2=2; green 6 + missing → 0+10=10
+    // target 6, averaged per team: red 5,7 → (1+1)/2 = 1; blue 6,8 → (0+2)/2 = 1; green 6 + missing → (0+10)/2 = 5
     const res = playMinigame(t, { [a1]: 5, [a2]: 7, [b1]: 6, [b2]: 8, [c1]: 6 }, 6);
     const d = res.details as { teamScores: Record<string, number>; winners: string[]; guesses: Record<string, number | null> };
-    expect(d.teamScores).toEqual({ red: 2, blue: 2, green: 10 });
+    expect(d.teamScores).toEqual({ red: 1, blue: 1, green: 5 });
     expect(d.winners).toEqual(['red', 'blue']);
     expect(d.guesses[c2]).toBeNull();
     // Everyone is on space 1, so only the minigame reward counts.
@@ -442,7 +497,7 @@ describe('host controls', () => {
     for (const id of t.ids) t.roll(id);
     const res = playMinigame(t, { [t.ids[0]]: 5 }, 5);
     const d = res.details as { teamScores: Record<string, number>; winners: string[] };
-    expect(d.teamScores).toEqual({ red: 10, blue: 20 });
+    expect(d.teamScores).toEqual({ red: 5, blue: 10 });
     expect(d.winners).toEqual(['red']);
   });
 

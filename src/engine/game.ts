@@ -1,4 +1,4 @@
-import { RULES, TEAM_DEFS, type Rules } from '../shared/config';
+import { RULES, TEAM_DEFS, lobbyTeams, teamDef, teamDefById, type Rules } from '../shared/config';
 import type {
   CommandEnvelope,
   CommandResult,
@@ -11,8 +11,9 @@ import type {
   PublicState,
   Standing,
   TeamId,
+  WheelSpin,
 } from '../shared/types';
-import { startProblem } from '../shared/lobby';
+import { nextSpinTeam, startProblem } from '../shared/lobby';
 import { defaultRegistry, type MinigameRegistry } from './minigames/registry';
 import type { MinigameContext, MinigameDefinition } from './minigames/types';
 import { mathRng, type Rng } from './rng';
@@ -61,6 +62,7 @@ export interface EngineOptions {
   debug?: boolean;
 }
 
+const TEAM_ORDER = TEAM_DEFS.map((t) => t.id);
 const LOG_LIMIT = 8;
 const MAX_COMMAND_ID = 64;
 
@@ -92,6 +94,8 @@ export class GameEngine {
   private minigameCounter = 0;
   private standings: Standing[] | null = null;
   private log: string[] = [];
+  private lastSpin: WheelSpin | null = null;
+  private spinCounter = 0;
   private processed = new Map<string, CommandResult>();
   version = 0;
 
@@ -110,7 +114,6 @@ export class GameEngine {
     const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
     if (!clean) return { ok: false, error: 'name_required' };
     if (clean.length > this.rules.maxNameLength) return { ok: false, error: 'name_too_long' };
-    if (this.players.length >= this.rules.maxPlayers) return { ok: false, error: 'room_full' };
     if (this.players.some((p) => p.name.toLowerCase() === clean.toLowerCase()))
       return { ok: false, error: 'name_taken' };
     const player: Player = {
@@ -245,7 +248,8 @@ export class GameEngine {
         if (this.phase !== 'lobby') return fail('wrong_phase');
         const p = this.player(cmd.playerId);
         if (!p) return fail('unknown_player');
-        if (cmd.teamId !== null && !TEAM_DEFS.some((t) => t.id === cmd.teamId)) return fail('unknown_team');
+        if (cmd.teamId !== null && !lobbyTeams(this.players.length, this.rules.teamSize).some((t) => t.id === cmd.teamId))
+          return fail('unknown_team');
         if (cmd.teamId !== null && cmd.teamId !== p.teamId) {
           const count = this.players.filter((o) => o.teamId === cmd.teamId).length;
           if (count >= this.rules.teamSize) return fail('team_full');
@@ -256,8 +260,26 @@ export class GameEngine {
       case 'autoAssign': {
         if (this.phase !== 'lobby') return fail('wrong_phase');
         this.orderedPlayers().forEach((p, i) => {
-          p.teamId = TEAM_DEFS[Math.floor(i / this.rules.teamSize)]?.id ?? null;
+          p.teamId = teamDef(Math.floor(i / this.rules.teamSize)).id;
         });
+        this.lastSpin = null;
+        return OK;
+      }
+      case 'spinTeam': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        const candidates = this.orderedPlayers().filter((p) => !p.teamId);
+        if (candidates.length === 0) return fail('everyone_assigned');
+        const teamId = nextSpinTeam(this.players, this.rules);
+        if (!teamId) return fail('teams_full');
+        const picked = candidates[this.rng.int(0, candidates.length - 1)];
+        picked.teamId = teamId;
+        this.lastSpin = { spinId: ++this.spinCounter, candidates: candidates.map((p) => p.id), playerId: picked.id, teamId };
+        return OK;
+      }
+      case 'resetTeams': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        for (const p of this.players) p.teamId = null;
+        this.lastSpin = null;
         return OK;
       }
       case 'removePlayer': {
@@ -273,13 +295,13 @@ export class GameEngine {
         const problem = this.startProblem();
         if (problem) return fail(problem);
         const teamIds = new Set(this.players.map((p) => p.teamId!));
-        this.teams = TEAM_DEFS.filter((t) => teamIds.has(t.id)).map((t) => ({
-          id: t.id,
-          name: t.name,
-          color: t.color,
-          coins: this.rules.startingCoins,
-          stars: 0,
-        }));
+        this.teams = [...teamIds]
+          .map((id) => teamDefById(id)!)
+          .map((t) => ({ id: t.id, name: t.name, color: t.color, coins: this.rules.startingCoins, stars: 0 }));
+        // Keep the lobby's team order (Red, Blue, …) rather than the order teams were first used.
+        const order = (id: string) => this.teamOrder(id);
+        this.teams.sort((a, b) => order(a.id) - order(b.id));
+        this.lastSpin = null;
         this.players.forEach((p) => (p.position = 0));
         this.round = 1;
         this.addLog('Match started');
@@ -479,6 +501,8 @@ export class GameEngine {
       hostConnected: this.hostConnected,
       players: this.orderedPlayers().map((p) => ({ ...p })),
       teams: this.teams.map((t) => ({ ...t })),
+      lobbyTeams: this.phase === 'lobby' ? lobbyTeams(this.players.length, this.rules.teamSize) : [],
+      lastSpin: this.phase === 'lobby' && this.lastSpin ? { ...this.lastSpin, candidates: [...this.lastSpin.candidates] } : null,
       rules: this.rules,
       round: this.round,
       totalRounds: this.rules.rounds,
@@ -548,6 +572,12 @@ export class GameEngine {
 
   private team(id: TeamId | null): Team | undefined {
     return this.teams.find((t) => t.id === id);
+  }
+
+  /** Position of a team in the lobby's order (Red = 0, Blue = 1, …, Team 13 = 12). */
+  private teamOrder(id: string): number {
+    const n = /^team-(\d+)$/.exec(id)?.[1];
+    return n ? Number(n) - 1 : TEAM_ORDER.indexOf(id);
   }
 
   private isCurrentTurn(turnId: unknown): boolean {

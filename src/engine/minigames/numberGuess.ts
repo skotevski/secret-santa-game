@@ -24,7 +24,7 @@ export const numberGuess: MinigameDefinition<NumberGuessState> = {
   title: 'Number Guess',
   instructions: (r) => [
     `Secretly pick a whole number from ${r.guessMin} to ${r.guessMax}. Your answer is final.`,
-    `Your team scores the total distance of both guesses from a hidden target. Lower is better.`,
+    `Your team scores the average distance of its guesses from a hidden target. Lower is better.`,
     `No answer counts as ${r.missingGuessPenalty} points. The lowest team wins ${r.minigameWinReward} coins; tied teams all win.`,
   ],
   init: (ctx) => ({ target: ctx.rng.int(ctx.rules.guessMin, ctx.rules.guessMax), guesses: {} }),
@@ -45,12 +45,17 @@ export const numberGuess: MinigameDefinition<NumberGuessState> = {
   }),
   finish(state, ctx) {
     const guesses: Record<PlayerId, number | null> = {};
-    const teamScores: Record<TeamId, number> = Object.fromEntries(ctx.teamIds.map((t) => [t, 0]));
+    // Average per team, so a team of one (odd player counts) is scored on the same scale as a pair.
+    const totals: Record<TeamId, { sum: number; n: number }> = Object.fromEntries(ctx.teamIds.map((t) => [t, { sum: 0, n: 0 }]));
     for (const p of ctx.players) {
       const g = state.guesses[p.id];
       guesses[p.id] = g ?? null;
-      teamScores[p.teamId] += g === undefined ? ctx.rules.missingGuessPenalty : Math.abs(g - state.target);
+      totals[p.teamId].sum += g === undefined ? ctx.rules.missingGuessPenalty : Math.abs(g - state.target);
+      totals[p.teamId].n += 1;
     }
+    const teamScores: Record<TeamId, number> = Object.fromEntries(
+      ctx.teamIds.map((t) => [t, totals[t].n ? totals[t].sum / totals[t].n : ctx.rules.missingGuessPenalty]),
+    );
     let winners: TeamId[] = [];
     if (Object.keys(state.guesses).length > 0) {
       const best = Math.min(...ctx.teamIds.map((t) => teamScores[t]));

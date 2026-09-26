@@ -287,3 +287,54 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
   box-shadow: 0 4px 0 var(--ink);
 }
 .num.picked { background: var(--accent); }
+
+/* ---------- lobby: team wheel and team groups ---------- */
+.wheel-card {
+  background: var(--card);
+  border: 4px solid var(--ink);
+  border-radius: 22px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  padding: 1.2em;
+  width: 380px;
+  max-width: 100%;
+  text-align: center;
+}
+.wheel-card h2 { margin-bottom: 0.2em; }
+.wheel-next { margin: 0 0 0.6em; font-size: 1.15em; }
+.wheel { width: 100%; max-width: 320px; display: block; margin: 0 auto; }
+.wheel-rim { fill: var(--ink); }
+.wheel-empty { fill: var(--card-2); }
+.wheel-slice { stroke: var(--ink); stroke-width: 2; }
+.wheel-name { font-weight: 900; fill: #fff; paint-order: stroke; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; text-anchor: middle; }
+.wheel-hub { fill: #fff; stroke: var(--ink); stroke-width: 4; }
+.wheel-pointer { fill: var(--bad); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.wheel-result { min-height: 1.6em; margin: 0.6em 0 0; font-size: 1.35em; font-weight: 900; }
+
+.roster-team {
+  --team: var(--muted);
+  border: 3px solid var(--ink);
+  border-left: 12px solid var(--team);
+  border-radius: 14px;
+  padding: 0.35em 0.8em;
+  margin: 0.5em 0;
+  background: #fff;
+}
+.roster-team.waiting { --team: #9aa3b2; background: var(--card); }
+.roster-team-head { display: flex; justify-content: space-between; align-items: baseline; }
+.roster-team ul { margin: 0.2em 0 0; }
+.roster-team li { border-bottom: 0; padding: 0.25em 0; }
+
+/* Many teams: slimmer cards so the HUD doesn't swallow the board. */
+.teams.many { gap: 6px; }
+.teams.many .team { min-width: 0; padding: 0.2em 0.55em 0.3em; border-top-width: 8px; border-radius: 12px; }
+.teams.many .team-head { font-size: 0.9em; gap: 0.4em; }
+.teams.many .members { font-size: 0.75em; }
+.teams.many .afford-badge { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .wheel-result.show { animation: wheel-result 0.5s cubic-bezier(0.3, 1.8, 0.5, 1); }
+}
+@keyframes wheel-result {
+  from { transform: scale(0.5); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}

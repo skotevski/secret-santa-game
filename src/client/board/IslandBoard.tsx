@@ -53,7 +53,7 @@ export function IslandBoard({ state }: { state: PublicState }) {
   // While a roll plays out, the spotlight stays on the mover even though the server has moved on to the next turn.
   const focusId = dice?.playerId ?? state.turn?.activePlayerId;
 
-  // Fan out pieces that share a space: rows of up to 4, in joining order.
+  // Fan out pieces that share a space in joining order: rows of up to 4, or tighter rows of 6 for a crowd.
   const bySpace = new Map<number, string[]>();
   for (const p of state.players) {
     const at = shownPos(p.id, p.position);
@@ -63,13 +63,15 @@ export function IslandBoard({ state }: { state: PublicState }) {
     const at = shownPos(p.id, p.position);
     const group = bySpace.get(at)!;
     const k = group.indexOf(p.id);
-    const cols = Math.min(group.length, 4);
-    const rows = Math.ceil(group.length / 4);
-    const col = k % 4;
-    const row = Math.floor(k / 4);
-    const rowCols = row === rows - 1 ? group.length - row * 4 : cols;
-    const x = spaces[at].x + (col - (rowCols - 1) / 2) * 26;
-    const y = spaces[at].y + (row - (rows - 1) / 2) * 15 + 4;
+    const perRow = group.length > 8 ? 6 : 4;
+    const gap = group.length > 8 ? 17 : 26;
+    const cols = Math.min(group.length, perRow);
+    const rows = Math.ceil(group.length / perRow);
+    const col = k % perRow;
+    const row = Math.floor(k / perRow);
+    const rowCols = row === rows - 1 ? group.length - row * perRow : cols;
+    const x = spaces[at].x + (col - (rowCols - 1) / 2) * gap;
+    const y = spaces[at].y + (row - (rows - 1) / 2) * (group.length > 8 ? 11 : 15) + 4;
     return { p, x, y, alone: group.length === 1 };
   });
   // Paint back to front, with the spotlit piece on top.
