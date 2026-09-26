@@ -1,0 +1,538 @@
+import { RULES, TEAM_DEFS, type Rules } from '../shared/config';
+import type {
+  CommandEnvelope,
+  CommandResult,
+  HostCommand,
+  Phase,
+  PlayerAction,
+  PlayerCommand,
+  PlayerId,
+  PlayerPrivateState,
+  PublicState,
+  Standing,
+  TeamId,
+} from '../shared/types';
+import { defaultRegistry, type MinigameRegistry } from './minigames/registry';
+import type { MinigameContext, MinigameDefinition } from './minigames/types';
+import { mathRng, type Rng } from './rng';
+
+interface Player {
+  id: PlayerId;
+  name: string;
+  teamId: TeamId | null;
+  connected: boolean;
+  position: number;
+  order: number;
+}
+
+interface Team {
+  id: TeamId;
+  name: string;
+  color: string;
+  coins: number;
+  stars: number;
+}
+
+interface Turn {
+  turnId: number;
+  index: number;
+  activePlayerId: PlayerId;
+  lastRoll: number | null;
+  stepsRemaining: number | null;
+  starOffered: boolean;
+}
+
+interface MinigameRun {
+  instanceId: number;
+  def: MinigameDefinition;
+  ctx: MinigameContext | null;
+  state: unknown;
+  ready: Set<PlayerId>;
+  results: { rewards: Record<TeamId, number>; details: unknown } | null;
+}
+
+export interface EngineOptions {
+  roomCode: string;
+  rng?: Rng;
+  rules?: Rules;
+  registry?: MinigameRegistry;
+}
+
+const LOG_LIMIT = 8;
+const MAX_COMMAND_ID = 64;
+
+const fail = (error: string): CommandResult => ({ ok: false, error });
+const OK: CommandResult = { ok: true };
+
+/**
+ * Authoritative game engine. Pure in-memory logic; knows nothing about sockets or rendering.
+ * All mutations go through commands or connection updates, and every accepted change bumps `version`.
+ */
+export class GameEngine {
+  readonly roomCode: string;
+  readonly rules: Rules;
+  private rng: Rng;
+  private registry: MinigameRegistry;
+
+  private phase: Phase = 'lobby';
+  private players: Player[] = [];
+  private teams: Team[] = [];
+  private nextPlayerNum = 1;
+  private joinCounter = 0;
+  private hostConnected = false;
+  private pausedByHost = false;
+  private round = 0;
+  private turn: Turn | null = null;
+  private turnCounter = 0;
+  private minigame: MinigameRun | null = null;
+  private minigameCounter = 0;
+  private standings: Standing[] | null = null;
+  private log: string[] = [];
+  private processed = new Map<string, CommandResult>();
+  version = 0;
+
+  constructor(opts: EngineOptions) {
+    this.roomCode = opts.roomCode;
+    this.rules = opts.rules ?? RULES;
+    this.rng = opts.rng ?? mathRng;
+    this.registry = opts.registry ?? defaultRegistry();
+  }
+
+  // ---------- lobby & connections ----------
+
+  addPlayer(name: string): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
+    if (this.phase !== 'lobby') return { ok: false, error: 'match_started' };
+    const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+    if (!clean) return { ok: false, error: 'name_required' };
+    if (clean.length > this.rules.maxNameLength) return { ok: false, error: 'name_too_long' };
+    if (this.players.length >= this.rules.maxPlayers) return { ok: false, error: 'room_full' };
+    if (this.players.some((p) => p.name.toLowerCase() === clean.toLowerCase()))
+      return { ok: false, error: 'name_taken' };
+    const player: Player = {
+      id: `p${this.nextPlayerNum++}`,
+      name: clean,
+      teamId: null,
+      connected: true,
+      position: 0,
+      order: this.joinCounter++,
+    };
+    this.players.push(player);
+    this.addLog(`${clean} joined`);
+    this.changed();
+    return { ok: true, playerId: player.id };
+  }
+
+  hasPlayer(id: PlayerId): boolean {
+    return this.players.some((p) => p.id === id);
+  }
+
+  setPlayerConnected(id: PlayerId, connected: boolean): void {
+    const p = this.player(id);
+    if (!p || p.connected === connected) return;
+    p.connected = connected;
+    this.changed();
+  }
+
+  setHostConnected(connected: boolean): void {
+    if (this.hostConnected === connected) return;
+    this.hostConnected = connected;
+    this.changed();
+  }
+
+  get isPaused(): boolean {
+    return this.matchActive && (this.pausedByHost || !this.hostConnected);
+  }
+
+  private get matchActive(): boolean {
+    return this.phase !== 'lobby' && this.phase !== 'matchEnd';
+  }
+
+  // ---------- commands ----------
+
+  playerCommand(playerId: PlayerId, env: CommandEnvelope<PlayerCommand>): CommandResult {
+    return this.dedupe(`player:${playerId}`, env, (cmd) => this.applyPlayer(playerId, cmd as PlayerCommand));
+  }
+
+  hostCommand(env: CommandEnvelope<HostCommand>): CommandResult {
+    return this.dedupe('host', env, (cmd) => this.applyHost(cmd as HostCommand));
+  }
+
+  private dedupe(actor: string, env: CommandEnvelope, apply: (cmd: unknown) => CommandResult): CommandResult {
+    if (!env || typeof env !== 'object') return fail('malformed');
+    const { commandId, command } = env;
+    if (typeof commandId !== 'string' || !commandId || commandId.length > MAX_COMMAND_ID) return fail('malformed');
+    if (!command || typeof command !== 'object' || typeof (command as { type?: unknown }).type !== 'string')
+      return fail('malformed');
+    const key = `${actor}|${commandId}`;
+    const prior = this.processed.get(key);
+    if (prior) return prior.ok ? { ok: true, duplicate: true } : prior;
+    const result = apply(command);
+    this.processed.set(key, result);
+    if (result.ok) this.changed();
+    return result;
+  }
+
+  private applyPlayer(playerId: PlayerId, cmd: PlayerCommand): CommandResult {
+    const me = this.player(playerId);
+    if (!me) return fail('unknown_player');
+    if (this.isPaused) return fail('paused');
+    switch (cmd.type) {
+      case 'roll': {
+        if (this.phase !== 'awaitRoll') return fail('wrong_phase');
+        if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
+        if (this.turn!.activePlayerId !== playerId) return fail('not_your_turn');
+        const roll = this.rng.int(1, this.rules.dieSides);
+        this.turn!.lastRoll = roll;
+        this.turn!.stepsRemaining = roll;
+        this.addLog(`${me.name} rolled ${roll}`);
+        this.continueMove();
+        return OK;
+      }
+      case 'buyStar':
+      case 'passStar': {
+        if (this.phase !== 'starDecision') return fail('wrong_phase');
+        if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
+        if (this.turn!.activePlayerId !== playerId) return fail('not_your_turn');
+        if (cmd.type === 'buyStar') {
+          const team = this.team(me.teamId)!;
+          if (team.coins < this.rules.starCost) return fail('cannot_afford');
+          team.coins -= this.rules.starCost;
+          team.stars += 1;
+          this.addLog(`${me.name} bought a star for ${team.name}`);
+        } else {
+          this.addLog(`${me.name} passed on the star`);
+        }
+        this.continueMove();
+        return OK;
+      }
+      case 'minigameReady': {
+        if (this.phase !== 'minigameInstructions') return fail('wrong_phase');
+        if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
+        if (this.minigame!.ready.has(playerId)) return fail('already_ready');
+        this.minigame!.ready.add(playerId);
+        return OK;
+      }
+      case 'minigameInput': {
+        if (this.phase !== 'minigameSubmissions') return fail('wrong_phase');
+        if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
+        const mg = this.minigame!;
+        const res = mg.def.handleInput(mg.state, playerId, cmd.input, mg.ctx!);
+        if (!res.ok) return res;
+        mg.state = res.state;
+        if (mg.def.isComplete(mg.state, mg.ctx!)) this.finishMinigame();
+        return OK;
+      }
+      default:
+        return fail('unknown_command');
+    }
+  }
+
+  private applyHost(cmd: HostCommand): CommandResult {
+    switch (cmd.type) {
+      case 'assignTeam': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        const p = this.player(cmd.playerId);
+        if (!p) return fail('unknown_player');
+        if (cmd.teamId !== null && !TEAM_DEFS.some((t) => t.id === cmd.teamId)) return fail('unknown_team');
+        if (cmd.teamId !== null && cmd.teamId !== p.teamId) {
+          const count = this.players.filter((o) => o.teamId === cmd.teamId).length;
+          if (count >= this.rules.teamSize) return fail('team_full');
+        }
+        p.teamId = cmd.teamId;
+        return OK;
+      }
+      case 'autoAssign': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        this.orderedPlayers().forEach((p, i) => {
+          p.teamId = TEAM_DEFS[Math.floor(i / this.rules.teamSize)]?.id ?? null;
+        });
+        return OK;
+      }
+      case 'removePlayer': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        const p = this.player(cmd.playerId);
+        if (!p) return fail('unknown_player');
+        this.players = this.players.filter((o) => o !== p);
+        this.addLog(`${p.name} was removed`);
+        return OK;
+      }
+      case 'startMatch': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        const problem = this.startProblem();
+        if (problem) return fail(problem);
+        const teamIds = new Set(this.players.map((p) => p.teamId!));
+        this.teams = TEAM_DEFS.filter((t) => teamIds.has(t.id)).map((t) => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          coins: this.rules.startingCoins,
+          stars: 0,
+        }));
+        this.players.forEach((p) => (p.position = 0));
+        this.round = 1;
+        this.addLog('Match started');
+        this.startTurn(0);
+        return OK;
+      }
+      case 'pause':
+        if (!this.matchActive) return fail('wrong_phase');
+        if (this.pausedByHost) return fail('already_paused');
+        this.pausedByHost = true;
+        this.addLog('Game paused');
+        return OK;
+      case 'resume':
+        if (!this.pausedByHost) return fail('not_paused');
+        this.pausedByHost = false;
+        this.addLog('Game resumed');
+        return OK;
+      case 'skipTurn': {
+        if (this.isPaused) return fail('paused');
+        if (this.phase !== 'awaitRoll' && this.phase !== 'starDecision') return fail('wrong_phase');
+        if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
+        const p = this.player(this.turn!.activePlayerId)!;
+        if (this.phase === 'awaitRoll') {
+          this.addLog(`${p.name}'s turn was skipped`);
+          this.advanceTurn();
+        } else {
+          this.addLog(`${p.name}'s star decision was skipped (pass)`);
+          this.continueMove();
+        }
+        return OK;
+      }
+      case 'startMinigame': {
+        if (this.isPaused) return fail('paused');
+        if (this.phase !== 'minigameInstructions') return fail('wrong_phase');
+        if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
+        const mg = this.minigame!;
+        mg.ctx = {
+          players: this.orderedPlayers().map((p) => ({ id: p.id, teamId: p.teamId! })),
+          teamIds: this.teams.map((t) => t.id),
+          rules: this.rules,
+          rng: this.rng,
+        };
+        mg.state = mg.def.init(mg.ctx);
+        this.phase = 'minigameSubmissions';
+        return OK;
+      }
+      case 'closeSubmissions':
+        if (this.isPaused) return fail('paused');
+        if (this.phase !== 'minigameSubmissions') return fail('wrong_phase');
+        if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
+        this.addLog('Host closed submissions');
+        this.finishMinigame();
+        return OK;
+      case 'continue':
+        if (this.isPaused) return fail('paused');
+        if (this.phase !== 'minigameResults') return fail('wrong_phase');
+        if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
+        if (this.round >= this.rules.rounds) {
+          this.endMatch();
+        } else {
+          this.round += 1;
+          this.minigame = null;
+          this.startTurn(0);
+        }
+        return OK;
+      default:
+        return fail('unknown_command');
+    }
+  }
+
+  /** Why the host cannot start yet, or null if they can. */
+  startProblem(): string | null {
+    if (!this.rules.allowedPlayerCounts.includes(this.players.length)) return 'bad_player_count';
+    if (this.players.some((p) => !p.teamId)) return 'unassigned_players';
+    const counts = new Map<TeamId, number>();
+    for (const p of this.players) counts.set(p.teamId!, (counts.get(p.teamId!) ?? 0) + 1);
+    if ([...counts.values()].some((c) => c !== this.rules.teamSize)) return 'incomplete_team';
+    if (this.players.some((p) => !p.connected)) return 'players_disconnected';
+    return null;
+  }
+
+  // ---------- board flow ----------
+
+  private startTurn(index: number): void {
+    const order = this.orderedPlayers();
+    this.turn = {
+      turnId: ++this.turnCounter,
+      index,
+      activePlayerId: order[index].id,
+      lastRoll: null,
+      stepsRemaining: null,
+      starOffered: false,
+    };
+    this.phase = 'awaitRoll';
+  }
+
+  /** Moves the active piece one space at a time, pausing at the star space if a purchase is possible. */
+  private continueMove(): void {
+    const turn = this.turn!;
+    const p = this.player(turn.activePlayerId)!;
+    const team = this.team(p.teamId)!;
+    while ((turn.stepsRemaining ?? 0) > 0) {
+      p.position = (p.position + 1) % this.rules.boardSize;
+      turn.stepsRemaining! -= 1;
+      if (p.position === this.rules.starSpace && !turn.starOffered) {
+        turn.starOffered = true;
+        if (team.coins >= this.rules.starCost) {
+          this.phase = 'starDecision';
+          return;
+        }
+        this.addLog(`${team.name} can't afford a star yet`);
+      }
+    }
+    if (this.rules.coinSpaces.includes(p.position)) {
+      team.coins += this.rules.coinSpaceReward;
+      this.addLog(`${p.name} landed on ${p.position}: +${this.rules.coinSpaceReward} coins for ${team.name}`);
+    }
+    this.advanceTurn();
+  }
+
+  private advanceTurn(): void {
+    const next = this.turn!.index + 1;
+    if (next < this.players.length) {
+      this.startTurn(next);
+    } else {
+      this.turn = null;
+      this.enterMinigame();
+    }
+  }
+
+  private enterMinigame(): void {
+    this.minigame = {
+      instanceId: ++this.minigameCounter,
+      def: this.registry.forRound(this.round),
+      ctx: null,
+      state: null,
+      ready: new Set(),
+      results: null,
+    };
+    this.phase = 'minigameInstructions';
+  }
+
+  private finishMinigame(): void {
+    const mg = this.minigame!;
+    const outcome = mg.def.finish(mg.state, mg.ctx!);
+    for (const [teamId, coins] of Object.entries(outcome.rewards)) {
+      const team = this.team(teamId);
+      if (team && coins > 0) {
+        team.coins += coins;
+        this.addLog(`${team.name} won ${coins} coins`);
+      }
+    }
+    mg.results = outcome;
+    this.phase = 'minigameResults';
+  }
+
+  private endMatch(): void {
+    const sorted = [...this.teams].sort((a, b) => b.stars - a.stars || b.coins - a.coins);
+    this.standings = sorted.map((t) => ({
+      teamId: t.id,
+      place: 1 + sorted.filter((o) => o.stars > t.stars || (o.stars === t.stars && o.coins > t.coins)).length,
+      stars: t.stars,
+      coins: t.coins,
+    }));
+    this.phase = 'matchEnd';
+    this.pausedByHost = false;
+    this.addLog('Match over');
+  }
+
+  // ---------- views ----------
+
+  publicState(): PublicState {
+    const mg = this.minigame;
+    return {
+      roomCode: this.roomCode,
+      version: this.version,
+      phase: this.phase,
+      paused: this.isPaused,
+      pauseReason: !this.isPaused ? null : this.hostConnected ? 'host' : 'hostDisconnected',
+      hostConnected: this.hostConnected,
+      players: this.orderedPlayers().map((p) => ({ ...p })),
+      teams: this.teams.map((t) => ({ ...t })),
+      rules: this.rules,
+      round: this.round,
+      totalRounds: this.rules.rounds,
+      turn: this.turn && {
+        turnId: this.turn.turnId,
+        index: this.turn.index,
+        activePlayerId: this.turn.activePlayerId,
+        lastRoll: this.turn.lastRoll,
+        stepsRemaining: this.turn.stepsRemaining,
+      },
+      minigame: mg && {
+        instanceId: mg.instanceId,
+        gameId: mg.def.id,
+        title: mg.def.title,
+        instructions: mg.def.instructions(this.rules),
+        ready: [...mg.ready],
+        submitted: mg.ctx ? mg.ctx.players.filter((p) => mg.def.hasSubmitted(mg.state, p.id)).map((p) => p.id) : [],
+        view: mg.ctx && !mg.results ? mg.def.publicView(mg.state, mg.ctx) : null,
+        results: mg.results,
+      },
+      standings: this.standings,
+      log: [...this.log],
+    };
+  }
+
+  privateState(playerId: PlayerId): PlayerPrivateState | null {
+    const p = this.player(playerId);
+    if (!p) return null;
+    const mg = this.minigame;
+    return {
+      playerId: p.id,
+      name: p.name,
+      teamId: p.teamId,
+      actions: this.actionsFor(p),
+      minigame: mg?.ctx ? mg.def.privateView(mg.state, p.id, mg.ctx) : null,
+    };
+  }
+
+  private actionsFor(p: Player): PlayerAction[] {
+    if (this.isPaused) return [];
+    const mine = this.turn?.activePlayerId === p.id;
+    switch (this.phase) {
+      case 'awaitRoll':
+        return mine ? ['roll'] : [];
+      case 'starDecision':
+        return mine ? ['buyStar', 'passStar'] : [];
+      case 'minigameInstructions':
+        return this.minigame!.ready.has(p.id) ? [] : ['minigameReady'];
+      case 'minigameSubmissions':
+        return this.minigame!.def.hasSubmitted(this.minigame!.state, p.id) ? [] : ['minigameInput'];
+      default:
+        return [];
+    }
+  }
+
+  // ---------- helpers ----------
+
+  private orderedPlayers(): Player[] {
+    return [...this.players].sort((a, b) => a.order - b.order);
+  }
+
+  private player(id: PlayerId): Player | undefined {
+    return this.players.find((p) => p.id === id);
+  }
+
+  private team(id: TeamId | null): Team | undefined {
+    return this.teams.find((t) => t.id === id);
+  }
+
+  private isCurrentTurn(turnId: unknown): boolean {
+    return this.turn !== null && turnId === this.turn.turnId;
+  }
+
+  private isCurrentMinigame(instanceId: unknown): boolean {
+    return this.minigame !== null && instanceId === this.minigame.instanceId;
+  }
+
+  private addLog(line: string): void {
+    this.log.push(line);
+    if (this.log.length > LOG_LIMIT) this.log.shift();
+  }
+
+  private changed(): void {
+    this.version += 1;
+  }
+}

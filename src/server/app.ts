@@ -1,0 +1,70 @@
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import { Server } from 'socket.io';
+import { RoomManager } from './room';
+
+export interface GameServerOptions {
+  port: number;
+  /** Address phones use to reach the laptop, e.g. 192.168.1.20. */
+  lanAddress: string;
+  hostKey: string;
+  roomCode?: string;
+  seed?: number;
+  /** Directory with the built client, or omitted to skip static serving. */
+  staticDir?: string;
+  /** Use Vite dev middleware instead of a built client. */
+  dev?: boolean;
+  /** Expose POST /__test/reset for automated tests. */
+  enableTestApi?: boolean;
+}
+
+export async function startGameServer(opts: GameServerOptions) {
+  const app = express();
+  const server = http.createServer(app);
+  const io = new Server(server, {
+    // Notice dead phone connections within ~10s instead of the default ~45s.
+    pingInterval: 5000,
+    pingTimeout: 5000,
+  });
+  const rooms = new RoomManager(io, {
+    hostKey: opts.hostKey,
+    joinBaseUrl: `http://${opts.lanAddress}:${opts.port}`,
+    roomCode: opts.roomCode,
+    seed: opts.seed,
+  });
+  await rooms.newRoom();
+
+  app.use(express.json());
+  if (opts.enableTestApi) {
+    app.post('/__test/reset', async (req, res) => {
+      const { roomCode, seed, script } = req.body ?? {};
+      const code = await rooms.newRoom({ roomCode, seed, script });
+      res.json({ roomCode: code });
+    });
+  }
+
+  if (opts.dev) {
+    const { createServer } = await import('vite');
+    const vite = await createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' });
+    app.use(vite.middlewares);
+  } else if (opts.staticDir) {
+    const dir = opts.staticDir;
+    app.use(express.static(dir));
+    app.get(/^\/(host|join)(\/.*)?$/, (_req, res) => res.sendFile(path.join(dir, 'index.html')));
+    app.get('/', (_req, res) => res.sendFile(path.join(dir, 'index.html')));
+  }
+
+  await new Promise<void>((resolve) => server.listen(opts.port, '0.0.0.0', resolve));
+  const port = (server.address() as { port: number }).port;
+  return {
+    port,
+    rooms,
+    io,
+    close: () =>
+      new Promise<void>((resolve) => {
+        io.close();
+        server.close(() => resolve());
+      }),
+  };
+}

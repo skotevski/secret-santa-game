@@ -1,0 +1,356 @@
+import { describe, expect, it } from 'vitest';
+import { GameEngine } from '../src/engine/game';
+import { scriptedRng } from '../src/engine/rng';
+import { RULES } from '../src/shared/config';
+import type { HostCommand, PlayerCommand } from '../src/shared/types';
+
+let idCounter = 0;
+const env = <C>(command: C, commandId = `c${++idCounter}`) => ({ commandId, command });
+
+/** Builds a started match with `n` players paired in join order. Die rolls come from `rolls`. */
+function setup(n = 4, rolls: number[] = []) {
+  const rng = scriptedRng(rolls);
+  const g = new GameEngine({ roomCode: 'TEST', rng });
+  g.setHostConnected(true);
+  const ids: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const r = g.addPlayer(`P${i + 1}`);
+    if (!r.ok) throw new Error(r.error);
+    ids.push(r.playerId);
+  }
+  const host = (c: HostCommand, id?: string) => g.hostCommand(env(c, id));
+  const player = (pid: string, c: PlayerCommand, id?: string) => g.playerCommand(pid, env(c, id));
+  expect(host({ type: 'autoAssign' }).ok).toBe(true);
+  expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+  const s = () => g.publicState();
+  const team = (tid: string) => s().teams.find((t) => t.id === tid)!;
+  const pos = (pid: string) => s().players.find((p) => p.id === pid)!.position;
+  const turnId = () => s().turn!.turnId;
+  const roll = (pid: string) => player(pid, { type: 'roll', turnId: turnId() });
+  return { g, rng, ids, host, player, s, team, pos, turnId, roll };
+}
+
+/** Plays the board part of a round where nobody lands near the star, then finishes the minigame. */
+function playMinigame(t: ReturnType<typeof setup>, guesses: Record<string, number>, target: number) {
+  t.rng.next(target);
+  const mg = () => t.s().minigame!;
+  expect(t.s().phase).toBe('minigameInstructions');
+  expect(t.host({ type: 'startMinigame', instanceId: mg().instanceId }).ok).toBe(true);
+  for (const [pid, guess] of Object.entries(guesses)) {
+    expect(t.player(pid, { type: 'minigameInput', instanceId: mg().instanceId, input: { guess } })).toEqual({ ok: true });
+  }
+  if (t.s().phase === 'minigameSubmissions') t.host({ type: 'closeSubmissions', instanceId: mg().instanceId });
+  expect(t.s().phase).toBe('minigameResults');
+  return mg().results!;
+}
+
+describe('lobby', () => {
+  it('validates names and capacity', () => {
+    const g = new GameEngine({ roomCode: 'X' });
+    expect(g.addPlayer('  ')).toEqual({ ok: false, error: 'name_required' });
+    expect(g.addPlayer('x'.repeat(17))).toEqual({ ok: false, error: 'name_too_long' });
+    expect(g.addPlayer('Ann').ok).toBe(true);
+    expect(g.addPlayer('ann')).toEqual({ ok: false, error: 'name_taken' });
+    for (let i = 0; i < 9; i++) g.addPlayer(`P${i}`);
+    expect(g.addPlayer('Late')).toEqual({ ok: false, error: 'room_full' });
+  });
+
+  it('only starts with 4/6/8/10 connected players in complete pairs', () => {
+    const g = new GameEngine({ roomCode: 'X' });
+    g.setHostConnected(true);
+    const start = () => g.hostCommand(env({ type: 'startMatch' }));
+    const ids = ['A', 'B', 'C'].map((n) => (g.addPlayer(n) as { playerId: string }).playerId);
+    expect(start()).toEqual({ ok: false, error: 'bad_player_count' });
+    ids.push((g.addPlayer('D') as { playerId: string }).playerId);
+    expect(start()).toEqual({ ok: false, error: 'unassigned_players' });
+    g.hostCommand(env({ type: 'assignTeam', playerId: ids[0], teamId: 'red' }));
+    g.hostCommand(env({ type: 'assignTeam', playerId: ids[1], teamId: 'red' }));
+    expect(g.hostCommand(env({ type: 'assignTeam', playerId: ids[2], teamId: 'red' }))).toEqual({ ok: false, error: 'team_full' });
+    g.hostCommand(env({ type: 'assignTeam', playerId: ids[2], teamId: 'blue' }));
+    g.hostCommand(env({ type: 'assignTeam', playerId: ids[3], teamId: 'green' }));
+    expect(start()).toEqual({ ok: false, error: 'incomplete_team' });
+    g.hostCommand(env({ type: 'assignTeam', playerId: ids[3], teamId: 'blue' }));
+    g.setPlayerConnected(ids[3], false);
+    expect(start()).toEqual({ ok: false, error: 'players_disconnected' });
+    g.setPlayerConnected(ids[3], true);
+    expect(start()).toEqual({ ok: true });
+    expect(g.publicState().teams.map((t) => [t.id, t.coins, t.stars])).toEqual([
+      ['red', 10, 0],
+      ['blue', 10, 0],
+    ]);
+    expect(g.addPlayer('Late')).toEqual({ ok: false, error: 'match_started' });
+  });
+});
+
+describe('board turns', () => {
+  it('gives each player one turn per round in joining order, then a minigame', () => {
+    const t = setup(4, [1, 1, 1, 1]);
+    const order: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      order.push(t.s().turn!.activePlayerId);
+      expect(t.roll(t.s().turn!.activePlayerId).ok).toBe(true);
+    }
+    expect(order).toEqual(t.ids);
+    expect(t.s().phase).toBe('minigameInstructions');
+    expect(t.s().round).toBe(1);
+  });
+
+  it('awards coins on 3, 6 and 9 only when landing', () => {
+    const t = setup(4, [3, 4, 2, 1]);
+    t.roll(t.ids[0]); // lands 3
+    t.roll(t.ids[1]); // passes 3, lands 4
+    expect(t.team('red').coins).toBe(13);
+    t.roll(t.ids[2]);
+    t.roll(t.ids[3]);
+    expect(t.team('blue').coins).toBe(10);
+  });
+
+  it('offers a star when passing space 8, deducts once, and preserves remaining movement', () => {
+    const t = setup(4, [6, 1, 1, 1, 5]);
+    // Round 1: P1 to 6 (+3 → 13 coins).
+    t.roll(t.ids[0]);
+    for (const id of t.ids.slice(1)) t.roll(id);
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    // Round 2: P1 rolls 5 from 6 → passes 8 with 3 steps left → ends at 11.
+    const tid = t.turnId();
+    expect(t.roll(t.ids[0]).ok).toBe(true);
+    expect(t.s().phase).toBe('starDecision');
+    expect(t.pos(t.ids[0])).toBe(8);
+    expect(t.s().turn!.stepsRemaining).toBe(3);
+    const buyId = 'buy-once';
+    expect(t.player(t.ids[0], { type: 'buyStar', turnId: tid }, buyId)).toEqual({ ok: true });
+    expect(t.player(t.ids[0], { type: 'buyStar', turnId: tid }, buyId)).toEqual({ ok: true, duplicate: true });
+    expect(t.player(t.ids[0], { type: 'buyStar', turnId: tid })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.team('red').stars).toBe(1);
+    expect(t.team('red').coins).toBe(3);
+    expect(t.pos(t.ids[0])).toBe(11);
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+  });
+
+  it('offers a star when landing exactly on 8 and pass keeps coins', () => {
+    const t = setup(4, [4, 1, 1, 1, 4]);
+    t.roll(t.ids[0]);
+    for (const id of t.ids.slice(1)) t.roll(id);
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    t.roll(t.ids[0]);
+    expect(t.s().phase).toBe('starDecision');
+    expect(t.player(t.ids[0], { type: 'passStar', turnId: t.turnId() }).ok).toBe(true);
+    expect(t.team('red').stars).toBe(0);
+    expect(t.team('red').coins).toBe(10);
+    expect(t.pos(t.ids[0])).toBe(8);
+    expect(t.s().phase).toBe('awaitRoll');
+  });
+
+  it('does not stop at the star when the team cannot afford it', () => {
+    const t = setup(4, [6, 1, 1, 1]);
+    // Drain red by buying a star first, so a later pass over 8 is unaffordable.
+    t.roll(t.ids[0]); // P1 → 6, red 13
+    t.roll(t.ids[1]);
+    t.roll(t.ids[2]);
+    t.roll(t.ids[3]);
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    t.rng.push(2, 4); // P1 lands on 8, buys (3 left). P2 from 1 → 5.
+    t.roll(t.ids[0]);
+    t.player(t.ids[0], { type: 'buyStar', turnId: t.turnId() });
+    expect(t.team('red').coins).toBe(3);
+    t.roll(t.ids[1]);
+    t.roll(t.ids[2]);
+    t.roll(t.ids[3]);
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    t.rng.push(1, 4); // P1 8 → 9 (+3 → 6 coins). P2 5 → 9 passes 8 with only 6 coins: no stop.
+    t.roll(t.ids[0]);
+    expect(t.team('red').coins).toBe(6);
+    t.roll(t.ids[1]);
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.pos(t.ids[1])).toBe(9);
+    expect(t.team('red').coins).toBe(9);
+  });
+
+  it('ends after three rounds and ranks by stars then coins with shared places', () => {
+    const t = setup(6, [1]);
+    for (let round = 1; round <= 3; round++) {
+      for (const id of t.ids) t.roll(id);
+      // Nobody answers: no coins.
+      const res = playMinigame(t, {}, 5);
+      expect(res.rewards).toEqual({});
+      t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    }
+    const s = t.s();
+    expect(s.phase).toBe('matchEnd');
+    // Everyone ends round 3 on space 3 → every team gains 6 coins, all tied.
+    expect(s.standings!.map((x) => x.place)).toEqual([1, 1, 1]);
+  });
+});
+
+describe('number guessing', () => {
+  it('scores total distance, penalizes missing answers, and rewards tied winners', () => {
+    const t = setup(6, [1, 1, 1, 1, 1, 1]);
+    for (const id of t.ids) t.roll(id);
+    const [a1, a2, b1, b2, c1, c2] = t.ids;
+    // target 6: red 5+7 → 1+1=2; blue 6+8 → 0+2=2; green 6 + missing → 0+10=10
+    const res = playMinigame(t, { [a1]: 5, [a2]: 7, [b1]: 6, [b2]: 8, [c1]: 6 }, 6);
+    const d = res.details as { teamScores: Record<string, number>; winners: string[]; guesses: Record<string, number | null> };
+    expect(d.teamScores).toEqual({ red: 2, blue: 2, green: 10 });
+    expect(d.winners).toEqual(['red', 'blue']);
+    expect(d.guesses[c2]).toBeNull();
+    // Everyone is on space 1, so only the minigame reward counts.
+    expect(t.team('red').coins).toBe(15);
+    expect(t.team('blue').coins).toBe(15);
+    expect(t.team('green').coins).toBe(10);
+  });
+
+  it('auto-reveals when everyone has answered, and answers are final and validated', () => {
+    const t = setup(4, [1, 1, 1, 1]);
+    for (const id of t.ids) t.roll(id);
+    t.rng.push(3);
+    const inst = t.s().minigame!.instanceId;
+    t.host({ type: 'startMinigame', instanceId: inst });
+    const input = (pid: string, guess: unknown) => t.player(pid, { type: 'minigameInput', instanceId: inst, input: { guess } });
+    expect(input(t.ids[0], 0)).toEqual({ ok: false, error: 'invalid_input' });
+    expect(input(t.ids[0], 11)).toEqual({ ok: false, error: 'invalid_input' });
+    expect(input(t.ids[0], 2.5)).toEqual({ ok: false, error: 'invalid_input' });
+    expect(input(t.ids[0], '3')).toEqual({ ok: false, error: 'invalid_input' });
+    expect(input(t.ids[0], 3)).toEqual({ ok: true });
+    expect(input(t.ids[0], 4)).toEqual({ ok: false, error: 'already_submitted' });
+    expect(t.s().phase).toBe('minigameSubmissions');
+    input(t.ids[1], 3);
+    input(t.ids[2], 3);
+    input(t.ids[3], 10);
+    expect(t.s().phase).toBe('minigameResults');
+    expect(t.team('red').coins).toBe(15);
+  });
+
+  it('never leaks the target or other guesses before results', () => {
+    const t = setup(4, [1, 1, 1, 1]);
+    for (const id of t.ids) t.roll(id);
+    t.rng.push(7);
+    const inst = t.s().minigame!.instanceId;
+    t.host({ type: 'startMinigame', instanceId: inst });
+    t.player(t.ids[0], { type: 'minigameInput', instanceId: inst, input: { guess: 9 } });
+    const pub = JSON.stringify(t.s());
+    expect(pub).not.toMatch(/"target"/);
+    expect(pub).not.toMatch(/"guesses"/);
+    expect(t.g.privateState(t.ids[0])!.minigame).toMatchObject({ myGuess: 9 });
+    expect(t.g.privateState(t.ids[1])!.minigame).toMatchObject({ myGuess: null });
+    expect(JSON.stringify(t.g.privateState(t.ids[1]))).not.toContain('9');
+  });
+});
+
+describe('command safety', () => {
+  it('rejects wrong actor, stale turn ids, wrong phase, malformed and unknown commands', () => {
+    const t = setup(4, [2, 2]);
+    const tid = t.turnId();
+    const before = JSON.stringify(t.s());
+    expect(t.player(t.ids[1], { type: 'roll', turnId: tid })).toEqual({ ok: false, error: 'not_your_turn' });
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid + 5 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.player(t.ids[0], { type: 'buyStar', turnId: tid })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.player('nobody', { type: 'roll', turnId: tid })).toEqual({ ok: false, error: 'unknown_player' });
+    expect(t.g.playerCommand(t.ids[0], { commandId: '', command: { type: 'roll', turnId: tid } })).toEqual({ ok: false, error: 'malformed' });
+    expect(t.g.playerCommand(t.ids[0], { commandId: 'z', command: null as never })).toEqual({ ok: false, error: 'malformed' });
+    expect(t.player(t.ids[0], { type: 'hack' } as never)).toEqual({ ok: false, error: 'unknown_command' });
+    expect(JSON.stringify(t.s())).toBe(before);
+    // A delayed roll from the previous turn cannot move the next player.
+    t.roll(t.ids[0]);
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid })).toEqual({ ok: false, error: 'stale' });
+    expect(t.player(t.ids[1], { type: 'roll', turnId: tid })).toEqual({ ok: false, error: 'stale' });
+  });
+
+  it('applies a repeated command id only once', () => {
+    const t = setup(4, [3, 3]);
+    const tid = t.turnId();
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 'same')).toEqual({ ok: true });
+    const v = t.g.version;
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 'same')).toEqual({ ok: true, duplicate: true });
+    expect(t.g.version).toBe(v);
+    expect(t.pos(t.ids[0])).toBe(3);
+    expect(t.team('red').coins).toBe(13);
+  });
+
+  it('keeps command ids separate per actor', () => {
+    const t = setup(4, [1, 1]);
+    expect(t.player(t.ids[0], { type: 'roll', turnId: t.turnId() }, 'x')).toEqual({ ok: true });
+    expect(t.player(t.ids[1], { type: 'roll', turnId: t.turnId() }, 'x')).toEqual({ ok: true });
+  });
+});
+
+describe('host controls', () => {
+  it('pause blocks gameplay; resume allows it', () => {
+    const t = setup(4, [1]);
+    expect(t.host({ type: 'pause' }).ok).toBe(true);
+    expect(t.s().paused).toBe(true);
+    expect(t.g.privateState(t.ids[0])!.actions).toEqual([]);
+    expect(t.roll(t.ids[0])).toEqual({ ok: false, error: 'paused' });
+    expect(t.host({ type: 'skipTurn', turnId: t.turnId() })).toEqual({ ok: false, error: 'paused' });
+    expect(t.host({ type: 'resume' }).ok).toBe(true);
+    expect(t.roll(t.ids[0]).ok).toBe(true);
+  });
+
+  it('host disconnect pauses an active match until the host returns', () => {
+    const t = setup(4, [1]);
+    t.g.setHostConnected(false);
+    expect(t.s()).toMatchObject({ paused: true, pauseReason: 'hostDisconnected' });
+    expect(t.roll(t.ids[0])).toEqual({ ok: false, error: 'paused' });
+    t.g.setHostConnected(true);
+    expect(t.s().paused).toBe(false);
+    expect(t.roll(t.ids[0]).ok).toBe(true);
+  });
+
+  it('host disconnect does not pause the lobby', () => {
+    const g = new GameEngine({ roomCode: 'X' });
+    expect(g.publicState().paused).toBe(false);
+  });
+
+  it('skip before roll forfeits the turn', () => {
+    const t = setup(4, [2]);
+    t.g.setPlayerConnected(t.ids[0], false);
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[0]);
+    expect(t.host({ type: 'skipTurn', turnId: t.turnId() }).ok).toBe(true);
+    expect(t.pos(t.ids[0])).toBe(0);
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+  });
+
+  it('skipping a star decision passes and finishes the rolled movement', () => {
+    const t = setup(4, [6, 1, 1, 1, 5]);
+    t.roll(t.ids[0]);
+    for (const id of t.ids.slice(1)) t.roll(id);
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+    t.roll(t.ids[0]);
+    expect(t.s().phase).toBe('starDecision');
+    const stale = t.turnId();
+    expect(t.host({ type: 'skipTurn', turnId: stale }).ok).toBe(true);
+    expect(t.pos(t.ids[0])).toBe(11);
+    expect(t.team('red').stars).toBe(0);
+    expect(t.team('red').coins).toBe(13);
+    expect(t.host({ type: 'skipTurn', turnId: stale })).toEqual({ ok: false, error: 'stale' });
+  });
+
+  it('closing submissions scores missing answers as penalties', () => {
+    const t = setup(4, [1, 1, 1, 1]);
+    for (const id of t.ids) t.roll(id);
+    const res = playMinigame(t, { [t.ids[0]]: 5 }, 5);
+    const d = res.details as { teamScores: Record<string, number>; winners: string[] };
+    expect(d.teamScores).toEqual({ red: 10, blue: 20 });
+    expect(d.winners).toEqual(['red']);
+  });
+
+  it('stale minigame ids cannot close or continue a later minigame', () => {
+    const t = setup(4, [1]);
+    for (const id of t.ids) t.roll(id);
+    const first = t.s().minigame!.instanceId;
+    playMinigame(t, {}, 5);
+    t.host({ type: 'continue', instanceId: first });
+    for (const id of t.ids) t.roll(id);
+    expect(t.host({ type: 'startMinigame', instanceId: first })).toEqual({ ok: false, error: 'stale' });
+  });
+});
+
+describe('rules config', () => {
+  it('uses the documented defaults', () => {
+    expect(RULES).toMatchObject({ boardSize: 12, starSpace: 8, starCost: 10, startingCoins: 10, rounds: 3, coinSpaces: [3, 6, 9] });
+  });
+});

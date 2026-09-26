@@ -1,0 +1,27 @@
+import { defineConfig, devices } from '@playwright/test';
+import fs from 'node:fs';
+
+const PORT = 4173;
+// Use the preinstalled Chromium when Playwright's own download is not present.
+const localChromium = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 180_000,
+  workers: 1,
+  fullyParallel: false,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}`,
+    ...devices['Desktop Chrome'],
+    launchOptions: fs.existsSync(localChromium) && process.env.PW_USE_BUNDLED !== '1' ? { executablePath: localChromium } : {},
+    trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: `npm run build && node dist/server.js --port ${PORT} --address 127.0.0.1`,
+    url: `http://127.0.0.1:${PORT}/`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: { HOST_KEY: 'e2e-host', ENABLE_TEST_API: '1' },
+  },
+});

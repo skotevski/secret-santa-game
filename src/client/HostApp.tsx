@@ -1,0 +1,292 @@
+import { useState } from 'react';
+import { TEAM_DEFS } from '../shared/config';
+import type { HostCommand, PublicState } from '../shared/types';
+import { Board } from './Board';
+import { errorText, useGameConnection } from './connection';
+import { CLIENT_MINIGAMES } from './minigames';
+import { EndedScreen, Standings, StatusPill } from './common';
+
+const HOST_KEY_STORAGE = 'hostKey';
+
+function readHostKey(): string {
+  const url = new URL(window.location.href);
+  const fromUrl = url.searchParams.get('key');
+  if (fromUrl) {
+    localStorage.setItem(HOST_KEY_STORAGE, fromUrl);
+    url.searchParams.delete('key');
+    window.history.replaceState(null, '', url.pathname + url.search);
+    return fromUrl;
+  }
+  return localStorage.getItem(HOST_KEY_STORAGE) ?? '';
+}
+
+export function HostApp() {
+  const [hostKey] = useState(readHostKey);
+  const { snapshot, status, send } = useGameConnection(() => ({ role: 'host', hostKey }));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (status === 'authError' || !hostKey)
+    return (
+      <EndedScreen title="Host session ended">
+        Open the shared-screen link printed in the laptop terminal when the game server started.
+      </EndedScreen>
+    );
+  if (status === 'replaced')
+    return <EndedScreen title="Host screen opened elsewhere">This tab was replaced by a newer host tab.</EndedScreen>;
+  if (!snapshot || snapshot.kind !== 'host') return <div className="loading">Connecting…</div>;
+
+  const s = snapshot.public;
+  const offline = status !== 'connected';
+  const run = async (command: HostCommand) => {
+    setBusy(true);
+    const res = await send(command);
+    setBusy(false);
+    setError(res.ok ? null : errorText(res.error));
+  };
+  const disabled = busy || offline;
+
+  return (
+    <div className="host">
+      <header className="topbar">
+        <div>
+          <b>Room {s.roomCode}</b>
+          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
+            <span data-testid="round">
+              {' '}
+              · Round {s.round} of {s.totalRounds}
+            </span>
+          )}
+        </div>
+        <div className="row">
+          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
+            <button
+              className="btn"
+              disabled={disabled}
+              onClick={() => run({ type: s.paused ? 'resume' : 'pause' })}
+              data-testid="pause-toggle"
+            >
+              {s.paused ? 'Resume' : 'Pause'}
+            </button>
+          )}
+          <StatusPill status={status} />
+        </div>
+      </header>
+      {error && (
+        <div className="error" onClick={() => setError(null)}>
+          {error}
+        </div>
+      )}
+      {s.paused && <div className="banner">Game paused</div>}
+      {s.phase === 'lobby' ? (
+        <Lobby s={s} joinUrl={snapshot.host.joinUrl} qr={snapshot.host.qrDataUrl} run={run} disabled={disabled} />
+      ) : (
+        <div className="game-layout">
+          <Board state={s} />
+          <aside className="side">
+            <Teams s={s} />
+            <HostPhasePanel s={s} run={run} disabled={disabled} />
+            <ul className="log" data-testid="log">
+              {s.log.map((l, i) => (
+                <li key={i}>{l}</li>
+              ))}
+            </ul>
+            <p className="muted small">Rejoin link: {snapshot.host.joinUrl}</p>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Lobby({
+  s,
+  joinUrl,
+  qr,
+  run,
+  disabled,
+}: {
+  s: PublicState;
+  joinUrl: string;
+  qr: string;
+  run: (c: HostCommand) => void;
+  disabled: boolean;
+}) {
+  const teamCount = (id: string) => s.players.filter((p) => p.teamId === id).length;
+  const problem = startProblem(s);
+  return (
+    <div className="lobby">
+      <div className="join-card">
+        <img src={qr} alt="QR code to join" width={260} height={260} />
+        <p className="join-url" data-testid="join-url">
+          {joinUrl}
+        </p>
+        <p className="muted">Scan with a phone on the same Wi-Fi. Room code {s.roomCode}.</p>
+      </div>
+      <div className="roster">
+        <h2>
+          Players ({s.players.length}/{s.rules.maxPlayers})
+        </h2>
+        {s.players.length === 0 && <p className="muted">Waiting for players to join…</p>}
+        <ul>
+          {s.players.map((p) => (
+            <li key={p.id} data-testid={`roster-${p.name}`}>
+              <span className={`dot ${p.connected ? 'on' : 'off'}`} />
+              <span className="name">{p.name}</span>
+              <select
+                value={p.teamId ?? ''}
+                disabled={disabled}
+                onChange={(e) => run({ type: 'assignTeam', playerId: p.id, teamId: e.target.value || null })}
+              >
+                <option value="">No team</option>
+                {TEAM_DEFS.map((t) => (
+                  <option key={t.id} value={t.id} disabled={t.id !== p.teamId && teamCount(t.id) >= s.rules.teamSize}>
+                    {t.name} ({teamCount(t.id)}/{s.rules.teamSize})
+                  </option>
+                ))}
+              </select>
+              <button className="btn small" disabled={disabled} onClick={() => run({ type: 'removePlayer', playerId: p.id })}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button className="btn" disabled={disabled || s.players.length === 0} onClick={() => run({ type: 'autoAssign' })} data-testid="auto-assign">
+            Pair in join order
+          </button>
+          <button className="btn primary" disabled={disabled || !!problem} onClick={() => run({ type: 'startMatch' })} data-testid="start-match">
+            Start match
+          </button>
+        </div>
+        {problem && <p className="muted">{problem}</p>}
+      </div>
+    </div>
+  );
+}
+
+function startProblem(s: PublicState): string | null {
+  if (!s.rules.allowedPlayerCounts.includes(s.players.length)) return errorText('bad_player_count');
+  if (s.players.some((p) => !p.teamId)) return errorText('unassigned_players');
+  const counts = new Map<string, number>();
+  s.players.forEach((p) => counts.set(p.teamId!, (counts.get(p.teamId!) ?? 0) + 1));
+  if ([...counts.values()].some((c) => c !== s.rules.teamSize)) return errorText('incomplete_team');
+  if (s.players.some((p) => !p.connected)) return errorText('players_disconnected');
+  return null;
+}
+
+function Teams({ s }: { s: PublicState }) {
+  return (
+    <div className="teams" data-testid="teams">
+      {s.teams.map((t) => (
+        <div key={t.id} className="team" style={{ borderColor: t.color }} data-testid={`team-${t.id}`}>
+          <div className="team-head">
+            <span className="swatch" style={{ background: t.color }} />
+            <b>{t.name}</b>
+            <span className="score">
+              ★ <span data-testid={`stars-${t.id}`}>{t.stars}</span> · <span data-testid={`coins-${t.id}`}>{t.coins}</span>c
+            </span>
+          </div>
+          <div className="members">
+            {s.players
+              .filter((p) => p.teamId === t.id)
+              .map((p) => (
+                <span key={p.id} className={p.id === s.turn?.activePlayerId ? 'member active' : 'member'}>
+                  <span className={`dot ${p.connected ? 'on' : 'off'}`} />
+                  {p.name}
+                </span>
+              ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCommand) => void; disabled: boolean }) {
+  const name = (id?: string) => s.players.find((p) => p.id === id)?.name ?? '';
+  const mg = s.minigame;
+  switch (s.phase) {
+    case 'awaitRoll':
+    case 'starDecision': {
+      const active = s.players.find((p) => p.id === s.turn?.activePlayerId);
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <h2 data-testid="active-player">
+            {s.phase === 'awaitRoll' ? `${name(active?.id)} to roll` : `${name(active?.id)} is deciding on a star`}
+          </h2>
+          <p className="muted">
+            Turn {s.turn!.index + 1} of {s.players.length}
+            {active && !active.connected && ' · player disconnected'}
+          </p>
+          <button className="btn" disabled={disabled} onClick={() => run({ type: 'skipTurn', turnId: s.turn!.turnId })} data-testid="skip-turn">
+            Skip {s.phase === 'starDecision' ? 'decision (pass)' : 'turn'}
+          </button>
+        </div>
+      );
+    }
+    case 'minigameInstructions':
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <h2>Minigame: {mg!.title}</h2>
+          <ol>
+            {mg!.instructions.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
+          <p data-testid="ready-count">
+            Ready: {mg!.ready.length} of {s.players.length}
+          </p>
+          <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'startMinigame', instanceId: mg!.instanceId })} data-testid="start-minigame">
+            Start minigame
+          </button>
+        </div>
+      );
+    case 'minigameSubmissions': {
+      const Screen = CLIENT_MINIGAMES[mg!.gameId]?.Screen;
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <h2>{mg!.title}</h2>
+          <p data-testid="submitted-count">
+            Answers in: {mg!.submitted.length} of {s.players.length}
+          </p>
+          <div className="members">
+            {s.players.map((p) => (
+              <span key={p.id} className="member">
+                {mg!.submitted.includes(p.id) ? '✓' : '…'} {p.name}
+              </span>
+            ))}
+          </div>
+          {Screen && <Screen view={mg!.view} state={s} />}
+          <button className="btn" disabled={disabled} onClick={() => run({ type: 'closeSubmissions', instanceId: mg!.instanceId })} data-testid="close-submissions">
+            Close submissions
+          </button>
+        </div>
+      );
+    }
+    case 'minigameResults': {
+      const Results = CLIENT_MINIGAMES[mg!.gameId]?.Results;
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <h2>{mg!.title}: results</h2>
+          {Results && <Results details={mg!.results!.details} state={s} />}
+          <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'continue', instanceId: mg!.instanceId })} data-testid="continue">
+            {s.round >= s.totalRounds ? 'Final standings' : `Start round ${s.round + 1}`}
+          </button>
+        </div>
+      );
+    }
+    case 'matchEnd':
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <h2>Final standings</h2>
+          <Standings s={s} />
+          <button className="btn" disabled={disabled} onClick={() => run({ type: 'newRoom' })} data-testid="new-room">
+            New game (new room)
+          </button>
+        </div>
+      );
+    default:
+      return null;
+  }
+}

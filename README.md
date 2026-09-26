@@ -1,0 +1,107 @@
+# Team Board Game (PoC)
+
+A party board game hosted on a laptop. The laptop's browser is the shared screen (board, scores, host controls); up to 10 phones on the same Wi-Fi are controllers. Teams of two share coins and stars. Three rounds of board turns, each followed by a minigame.
+
+## Run it on the laptop
+
+Requires Node.js 22.12 or newer (Vitest 5 and Vite 8 do not support Node 20).
+
+```sh
+npm install
+npm run build
+npm start
+```
+
+`npm start` prints two links:
+
+- **Shared screen**: `http://localhost:3000/host?key=…`. Open it on the laptop (ideally full-screen on a TV). The key is the host credential; the page stores it and removes it from the address bar, so refreshing keeps host control.
+- **Phones join at**: `http://<laptop LAN IP>:3000/join/<ROOM>`. The shared screen shows this as a QR code.
+
+Options (flags or environment variables):
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `--port` / `PORT` | 3000 | Port for the UI and the real-time connection |
+| `--address` / `HOST_ADDRESS` | first private IPv4 found | Address put in the join link and QR code. Use this when the laptop has several network interfaces (VPN, Ethernet + Wi-Fi) and the printed address is wrong. |
+| `HOST_KEY` | random per start | Fixed host credential, so the host link survives server restarts |
+| `GAME_SEED` | none (secure random) | Reproducible dice and targets for playtesting |
+
+Example: `npm start -- --address 192.168.1.42 --port 8080`.
+
+Development with hot reload: `npm run dev` (same server, Vite serves the client).
+
+### Network checklist
+
+- Phones must be on the same Wi-Fi as the laptop. Guest networks with "client isolation" block phone-to-laptop traffic.
+- Allow Node.js through the laptop firewall the first time it asks (macOS: System Settings → Network → Firewall; Windows: allow on Private networks).
+- If phones can't load the page, check the address: macOS `ipconfig getifaddr en0`, Windows `ipconfig`, Linux `hostname -I`, then restart with `--address`.
+
+## How to play
+
+1. Players scan the QR and enter a name (4, 6, 8 or 10 players).
+2. The host assigns teams on the shared screen ("Pair in join order" does it automatically) and presses **Start match** once every team has exactly two connected players. The roster is then locked.
+3. Each round, every player takes one turn in joining order: tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
+   - Spaces 3, 6, 9: +3 team coins on landing.
+   - Space 8: when passing or landing, the team may buy one star for 10 coins (**Buy**/**Pass**); movement then finishes.
+4. After everyone's turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
+5. After round 3's minigame, teams are ranked by stars, then coins. Exact ties share a place.
+
+All numbers are in `src/shared/config.ts`.
+
+### Host controls
+
+- **Pause/Resume**: blocks gameplay actions; phones can still reconnect.
+- **Skip turn**: for a player who is away. Before a roll it forfeits the turn; during a star decision it passes and finishes the move.
+- **Close submissions**: reveals the minigame early. Missing answers count as 10.
+- If the shared screen disconnects or refreshes, the match pauses until it's back. Re-open `http://localhost:3000/host` in the same browser.
+- **New game (new room)** after the final standings creates a new room code; phones from the old room see "Session ended".
+
+### Reconnection
+
+Each phone keeps a seat token in the browser. Refreshing, locking/unlocking, or losing Wi-Fi briefly brings the player back to the same seat with a fresh state snapshot. While disconnected, buttons are disabled and nothing is queued. Opening the same seat in another tab takes it over; the old tab says so. A disconnected player's turn waits until they return or the host skips it.
+
+Not supported in this PoC: server restart recovery (the room lives in memory), moving a seat to a different phone, public hosting.
+
+## Architecture
+
+```
+src/shared/     config.ts (rules), types.ts (state, commands, events shared by client and server)
+src/engine/     game.ts: authoritative GameEngine, no networking
+                minigames/: registry + number guessing
+src/server/     app.ts (Express + Socket.IO), room.ts (seats, tokens, host key, snapshots), lan.ts
+src/client/     React UI: HostApp (shared screen), PhoneApp, Board, minigames/
+tests/          Vitest: engine rules, socket-level server tests
+e2e/            Playwright: 10-phone full match, recovery and host controls
+```
+
+- **Phases**: `lobby → awaitRoll ⇄ starDecision → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
+- **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
+- **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
+- **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.
+
+## Adding a minigame
+
+1. Engine side: create `src/engine/minigames/<name>.ts` exporting a `MinigameDefinition` (see `types.ts`): `id`, `title`, `instructions`, `init`, `handleInput`, `hasSubmitted`, `isComplete`, `publicView`, `privateView`, and `finish` (returns `{ rewards: { teamId: coins }, details }`). Keep secrets out of `publicView`.
+2. Register it in `defaultRegistry()` in `src/engine/minigames/registry.ts`. Rounds cycle through registered games in order (`forRound`).
+3. Client side: add components to `CLIENT_MINIGAMES` in `src/client/minigames/index.tsx` under the same `id`: `Phone` (input), `Results`, and optionally `Screen` (shared-screen view during play).
+
+No board logic changes are needed: the engine handles phases, ready/start/close, and applies `rewards` once.
+
+## Tests
+
+```sh
+npm test            # Vitest: engine + socket server
+npm run test:e2e    # Playwright: builds, starts a test server on :4173, runs browser tests
+npm run typecheck
+```
+
+Tests inject predictable randomness (`scriptedRng`, `seededRng`). The e2e server enables `POST /__test/reset` (only with `ENABLE_TEST_API=1`) to start a room with a fixed code and scripted dice.
+
+## Real-phone smoke test (manual)
+
+Automated tests use desktop Chromium with phone-sized isolated contexts. Before a party, check on real devices:
+
+- [ ] iPhone Safari: join by QR, play a turn, lock the phone for ~30 s, unlock, confirm it reconnects to the same seat.
+- [ ] Android Chrome: same steps.
+- [ ] Refresh the phone mid-turn and during a star decision.
+- [ ] Refresh the shared screen mid-match; phones show the pause and resume.

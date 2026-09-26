@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
+import { EndedScreen, Standings, StatusPill } from './common';
+import { errorText, useGameConnection } from './connection';
+import { CLIENT_MINIGAMES } from './minigames';
+
+const tokenKey = (room: string) => `seat:${room}`;
+
+function safeGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function safeSet(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* private mode: seat just won't survive a refresh */
+  }
+}
+
+export function PhoneApp({ room }: { room: string }) {
+  const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
+  const { snapshot, status, authError, send, emitJoin, reconnect } = useGameConnection(() => ({
+    role: 'player',
+    room,
+    token: tokenRef.current ?? undefined,
+  }));
+
+  // The server no longer knows this seat (e.g. host removed us in the lobby): forget it and come back as a guest.
+  useEffect(() => {
+    if (authError === 'unknown_seat') {
+      tokenRef.current = null;
+      safeSet(tokenKey(room), null);
+      reconnect();
+    }
+  }, [authError, room, reconnect]);
+
+  if (status === 'ended')
+    return (
+      <EndedScreen title="Session ended">
+        This game room is no longer running. Scan the new QR code on the shared screen to join again.
+      </EndedScreen>
+    );
+  if (status === 'replaced')
+    return (
+      <EndedScreen title="Opened on another tab">
+        Your seat is now controlled from a newer tab or window. <button className="btn" onClick={() => window.location.reload()}>Take it back</button>
+      </EndedScreen>
+    );
+  if (!snapshot) return <div className="loading">Connecting…</div>;
+
+  if (snapshot.kind === 'guest' || snapshot.kind === 'host') {
+    if (snapshot.public.phase !== 'lobby')
+      return <EndedScreen title="Match in progress">New players can't join once the match has started.</EndedScreen>;
+    return (
+      <JoinForm
+        offline={status !== 'connected'}
+        onJoin={async (name) => {
+          const res = await emitJoin(name);
+          if (res.ok && res.token) {
+            tokenRef.current = res.token;
+            safeSet(tokenKey(room), res.token);
+            return null;
+          }
+          return errorText(res.error ?? 'unknown');
+        }}
+      />
+    );
+  }
+
+  return <PlayerView s={snapshot.public} me={snapshot.me} online={status === 'connected'} status={status} send={send} />;
+}
+
+function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<string | null>; offline: boolean }) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="phone join"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(await onJoin(name));
+        setBusy(false);
+      }}
+    >
+      <h1>Join the game</h1>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        placeholder="Your name"
+        maxLength={16}
+        autoFocus
+        data-testid="name-input"
+      />
+      <button className="btn primary wide" disabled={busy || offline || !name.trim()} data-testid="join-button">
+        Join
+      </button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}
+
+function PlayerView({
+  s,
+  me,
+  online,
+  status,
+  send,
+}: {
+  s: PublicState;
+  me: PlayerPrivateState;
+  online: boolean;
+  status: Parameters<typeof StatusPill>[0]['status'];
+  send: (c: PlayerCommand) => Promise<{ ok: boolean; error?: string }>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const team = s.teams.find((t) => t.id === me.teamId);
+  const teamColor = team?.color ?? '#666';
+  const mate = s.players.find((p) => p.teamId && p.teamId === me.teamId && p.id !== me.playerId);
+  const disabled = busy || !online;
+  const can = (a: string) => me.actions.includes(a as never);
+
+  const act = async (command: PlayerCommand) => {
+    setBusy(true);
+    const res = await send(command);
+    setBusy(false);
+    setError(res.ok ? null : errorText(res.error ?? 'unknown'));
+  };
+
+  // Clear stale errors when the game moves on.
+  useEffect(() => setError(null), [s.phase, s.turn?.turnId]);
+
+  const activeName = s.players.find((p) => p.id === s.turn?.activePlayerId)?.name;
+  const myPos = s.players.find((p) => p.id === me.playerId)?.position;
+
+  let body: ReactElement;
+  switch (s.phase) {
+    case 'lobby':
+      body = (
+        <div className="center">
+          <p className="big">You're in!</p>
+          <p className="muted">{team ? `Team ${team.name}` : 'Waiting for the host to assign teams…'}</p>
+        </div>
+      );
+      break;
+    case 'awaitRoll':
+      body = can('roll') ? (
+        <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
+          Roll
+        </button>
+      ) : (
+        <p className="center muted">Waiting for {activeName} to roll…</p>
+      );
+      break;
+    case 'starDecision':
+      body = can('buyStar') ? (
+        <div className="center">
+          <p className="big">Buy a star for {s.rules.starCost} coins?</p>
+          <p className="muted">
+            You rolled {s.turn!.lastRoll}. Team {team?.name} has {team?.coins} coins.
+          </p>
+          <div className="row">
+            <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'buyStar', turnId: s.turn!.turnId })} data-testid="buy-star">
+              Buy
+            </button>
+            <button className="btn huge" disabled={disabled} onClick={() => act({ type: 'passStar', turnId: s.turn!.turnId })} data-testid="pass-star">
+              Pass
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className="center muted">{activeName} is deciding whether to buy a star…</p>
+      );
+      break;
+    case 'minigameInstructions':
+      body = (
+        <div>
+          <h2>{s.minigame!.title}</h2>
+          <ol>
+            {s.minigame!.instructions.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ol>
+          {can('minigameReady') ? (
+            <button className="btn primary wide" disabled={disabled} onClick={() => act({ type: 'minigameReady', instanceId: s.minigame!.instanceId })} data-testid="ready">
+              I'm ready
+            </button>
+          ) : (
+            <p className="muted" data-testid="waiting-start">
+              Waiting for the host to start…
+            </p>
+          )}
+        </div>
+      );
+      break;
+    case 'minigameSubmissions': {
+      const Phone = CLIENT_MINIGAMES[s.minigame!.gameId]?.Phone;
+      body = Phone ? (
+        <Phone
+          priv={me.minigame}
+          disabled={disabled}
+          canSubmit={can('minigameInput')}
+          submit={(input) => act({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input })}
+        />
+      ) : (
+        <p>Unknown minigame</p>
+      );
+      break;
+    }
+    case 'minigameResults': {
+      const won = s.minigame!.results!.rewards[me.teamId ?? ''] ?? 0;
+      body = (
+        <div className="center" data-testid="minigame-result">
+          <p className="big">{won > 0 ? `Your team won ${won} coins!` : 'No coins this time.'}</p>
+          <p className="muted">Results are on the shared screen.</p>
+        </div>
+      );
+      break;
+    }
+    case 'matchEnd':
+      body = (
+        <div>
+          <h2>Final standings</h2>
+          <Standings s={s} />
+        </div>
+      );
+      break;
+  }
+
+  return (
+    <div className="phone" style={{ ['--team' as string]: teamColor }}>
+      <header className="phone-head">
+        <div>
+          <div className="me-name" data-testid="me-name">
+            {me.name}
+          </div>
+          <div className="muted small">
+            {team ? `Team ${team.name}${mate ? ` with ${mate.name}` : ''}` : 'No team yet'}
+          </div>
+        </div>
+        <StatusPill status={status} />
+      </header>
+      {team && (
+        <div className="phone-stats">
+          <span>
+            ★ {team.stars} · {team.coins} coins
+          </span>
+          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
+            <span>
+              Round {s.round}/{s.totalRounds} · space {myPos}
+            </span>
+          )}
+        </div>
+      )}
+      {!online && <div className="banner">Reconnecting… actions are disabled.</div>}
+      {s.paused && (
+        <div className="banner" data-testid="paused">
+          {s.pauseReason === 'hostDisconnected' ? 'Waiting for the shared screen to reconnect…' : 'Paused by the host'}
+        </div>
+      )}
+      <main className="phone-body" data-testid="phase" data-phase={s.phase}>
+        {body}
+      </main>
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}

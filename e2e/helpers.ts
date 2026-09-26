@@ -1,0 +1,82 @@
+import { expect, type Browser, type BrowserContext, type Page, type APIRequestContext } from '@playwright/test';
+
+export const HOST_KEY = 'e2e-host';
+
+export async function resetRoom(request: APIRequestContext, body: { roomCode: string; seed?: number; script?: number[] }) {
+  const res = await request.post('/__test/reset', { data: body });
+  expect(res.ok()).toBeTruthy();
+}
+
+export async function openHost(browser: Browser): Promise<{ ctx: BrowserContext; host: Page }> {
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const host = await ctx.newPage();
+  await host.goto(`/host?key=${HOST_KEY}`);
+  await expect(host.getByTestId('conn-status')).toHaveText('Connected');
+  return { ctx, host };
+}
+
+export interface Phone {
+  ctx: BrowserContext;
+  page: Page;
+  name: string;
+}
+
+/** Each phone gets its own browser context, so storage and sockets are isolated like separate devices. */
+export async function joinPhones(browser: Browser, room: string, names: string[]): Promise<Phone[]> {
+  const phones: Phone[] = [];
+  for (const name of names) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.goto(`/join/${room}`);
+    await page.getByTestId('name-input').fill(name);
+    await page.getByTestId('join-button').click();
+    await expect(page.getByTestId('me-name')).toHaveText(name);
+    phones.push({ ctx, page, name });
+  }
+  return phones;
+}
+
+export async function startMatch(host: Page) {
+  await host.getByTestId('auto-assign').click();
+  await expect(host.getByTestId('start-match')).toBeEnabled();
+  await host.getByTestId('start-match').click();
+  await expect(host.getByTestId('board')).toBeVisible();
+}
+
+export async function phase(page: Page) {
+  return page.getByTestId('phase').getAttribute('data-phase');
+}
+
+/** Waits until the host shows `name` as the active player, then rolls from that phone. */
+export async function rollFor(host: Page, phone: Phone) {
+  await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to roll`);
+  await phone.page.getByTestId('roll').click();
+  await expect(phone.page.getByTestId('roll')).toBeHidden();
+}
+
+/** Readies everyone, starts, submits guesses (null = no answer), and waits for results. */
+export async function playNumberGuess(host: Page, phones: Phone[], guesses: (number | null)[], close = false) {
+  await expect(host.getByTestId('start-minigame')).toBeVisible();
+  for (const p of phones) {
+    await p.page.getByTestId('ready').click();
+    await expect(p.page.getByTestId('waiting-start')).toBeVisible();
+  }
+  await expect(host.getByTestId('ready-count')).toHaveText(`Ready: ${phones.length} of ${phones.length}`);
+  await host.getByTestId('start-minigame').click();
+  for (const [i, p] of phones.entries()) {
+    const g = guesses[i];
+    if (g === null) continue;
+    await p.page.getByTestId(`guess-${g}`).click();
+    await p.page.getByTestId('submit-guess').click();
+  }
+  if (close) await host.getByTestId('close-submissions').click();
+  await expect(host.getByTestId('target')).toBeVisible();
+  for (const p of phones) await expect(p.page.getByTestId('minigame-result')).toBeVisible();
+}
+
+export async function teamNumbers(host: Page, team: string) {
+  return {
+    coins: Number(await host.getByTestId(`coins-${team}`).textContent()),
+    stars: Number(await host.getByTestId(`stars-${team}`).textContent()),
+  };
+}

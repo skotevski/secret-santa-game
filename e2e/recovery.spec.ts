@@ -1,0 +1,149 @@
+import { expect, test } from '@playwright/test';
+import { joinPhones, openHost, resetRoom, rollFor, startMatch, teamNumbers } from './helpers';
+
+const NAMES = ['Ana', 'Ben', 'Cai', 'Dee']; // Ana+Ben are Red, Cai+Dee are Blue
+
+test('refresh and disconnect during roll, purchase and minigame restore the seat without duplicate effects', async ({
+  browser,
+  request,
+}) => {
+  // Scripted draws: round 1 rolls, round 1 target, then round 2 rolls.
+  await resetRoom(request, { roomCode: 'RECO', script: [6, 1, 1, 1, 5, 2, 1] });
+  const { host } = await openHost(browser);
+  const [ana, ben, cai, dee] = await joinPhones(browser, 'RECO', NAMES);
+  await startMatch(host);
+
+  // Refresh while waiting to roll: same seat, still your turn.
+  await ana.page.reload();
+  await expect(ana.page.getByTestId('me-name')).toHaveText('Ana');
+  await expect(ana.page.getByTestId('roll')).toBeVisible();
+
+  // Refresh right after tapping Roll: the roll applies at most once.
+  await ana.page.getByTestId('roll').click();
+  await ana.page.reload();
+  await expect(ana.page.getByTestId('me-name')).toHaveText('Ana');
+  if (await ana.page.getByTestId('roll').isVisible()) await ana.page.getByTestId('roll').click();
+  await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
+  await expect(host.getByTestId('space-6')).toContainText('Ana');
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 13, stars: 0 });
+
+  // While disconnected, actions are disabled and nothing is queued.
+  await ben.page.evaluate(() => (window as any).__game.socket.disconnect());
+  await expect(ben.page.getByText('Reconnecting… actions are disabled.')).toBeVisible();
+  await expect(ben.page.getByTestId('roll')).toBeDisabled();
+  await ben.page.evaluate(() => (window as any).__game.socket.connect());
+  await expect(ben.page.getByTestId('roll')).toBeEnabled();
+  await rollFor(host, ben);
+
+  // Locking the phone (page closed) and reopening restores the seat.
+  await cai.page.close();
+  await expect(host.locator('.piece.offline', { hasText: 'Cai' })).toBeVisible();
+  cai.page = await cai.ctx.newPage();
+  await cai.page.goto('/join/RECO');
+  await expect(cai.page.getByTestId('me-name')).toHaveText('Cai');
+  await rollFor(host, cai);
+  await rollFor(host, dee);
+
+  // Minigame: refresh after readying and after answering.
+  await expect(host.getByTestId('start-minigame')).toBeVisible();
+  for (const p of [ana, ben, cai, dee]) await p.page.getByTestId('ready').click();
+  await ana.page.reload();
+  await expect(ana.page.getByTestId('waiting-start')).toBeVisible();
+  await host.getByTestId('start-minigame').click();
+
+  await ana.page.getByTestId('guess-5').click();
+  await ana.page.getByTestId('submit-guess').click();
+  await expect(ana.page.getByText('You guessed 5')).toBeVisible();
+  await ana.page.reload();
+  await expect(ana.page.getByText('You guessed 5')).toBeVisible();
+  await expect(ana.page.getByTestId('submit-guess')).toHaveCount(0);
+  await expect(host.getByTestId('target')).toHaveCount(0);
+
+  for (const [p, g] of [
+    [ben, 5],
+    [cai, 1],
+    [dee, 4],
+  ] as const) {
+    await p.page.getByTestId(`guess-${g}`).click();
+    await p.page.getByTestId('submit-guess').click();
+  }
+  await expect(host.getByTestId('target')).toHaveText('Target: 5');
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 18, stars: 0 });
+  expect(await teamNumbers(host, 'blue')).toEqual({ coins: 10, stars: 0 });
+  await host.getByTestId('continue').click();
+
+  // Round 2: Ana lands on the star space; refresh mid-decision, then double-tap Buy.
+  await rollFor(host, ana);
+  await expect(ana.page.getByTestId('buy-star')).toBeVisible();
+  await ana.page.reload();
+  await expect(ana.page.getByTestId('buy-star')).toBeVisible();
+  await ana.page.getByTestId('buy-star').dblclick({ force: true }).catch(() => {});
+  await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 8, stars: 1 });
+  await expect(host.getByTestId('space-8')).toContainText('Ana');
+});
+
+test('host pause, skip, closing submissions, host reconnection, tab replacement and session end', async ({
+  browser,
+  request,
+}) => {
+  await resetRoom(request, { roomCode: 'HOST', script: [1] });
+  const { ctx: hostCtx, host: firstHost } = await openHost(browser);
+  let host = firstHost;
+  const [ana, ben, cai, dee] = await joinPhones(browser, 'HOST', NAMES);
+  await startMatch(host);
+
+  // Pause blocks gameplay on phones.
+  await host.getByTestId('pause-toggle').click();
+  await expect(ana.page.getByTestId('paused')).toHaveText('Paused by the host');
+  await expect(ana.page.getByTestId('roll')).toHaveCount(0);
+  await host.getByTestId('pause-toggle').click();
+  await expect(ana.page.getByTestId('roll')).toBeVisible();
+
+  // A disconnected player's turn waits until the host skips it (forfeit).
+  await ana.page.close();
+  await expect(host.getByText('player disconnected')).toBeVisible();
+  await expect(host.getByTestId('active-player')).toHaveText('Ana to roll');
+  await host.getByTestId('skip-turn').click();
+  await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
+  await expect(host.getByTestId('space-0')).toContainText('Ana');
+  ana.page = await ana.ctx.newPage();
+  await ana.page.goto('/join/HOST');
+  await expect(ana.page.getByText('Waiting for Ben to roll…')).toBeVisible();
+
+  // Host screen disconnect pauses the match; reopening /host (key remembered) resumes it.
+  await host.close();
+  await expect(ben.page.getByTestId('paused')).toHaveText('Waiting for the shared screen to reconnect…');
+  host = await hostCtx.newPage();
+  await host.goto('/host');
+  await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
+  await expect(ben.page.getByTestId('paused')).toHaveCount(0);
+
+  await rollFor(host, ben);
+  await rollFor(host, cai);
+  await rollFor(host, dee);
+
+  // Host closes submissions with answers missing; each missing answer costs 10.
+  await host.getByTestId('start-minigame').click();
+  await ana.page.getByTestId('guess-1').click();
+  await ana.page.getByTestId('submit-guess').click();
+  await expect(host.getByTestId('submitted-count')).toHaveText('Answers in: 1 of 4');
+  await host.getByTestId('close-submissions').click();
+  await expect(host.getByTestId('target')).toHaveText('Target: 1');
+  await expect(host.locator('.results tr.winner')).toHaveCount(1);
+  await expect(host.locator('.results tr.winner')).toContainText('Red');
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 15, stars: 0 });
+  await expect(ben.page.getByTestId('submit-guess')).toHaveCount(0);
+
+  // A second tab for the same seat takes over; the old tab says so.
+  const benTab2 = await ben.ctx.newPage();
+  await benTab2.goto('/join/HOST');
+  await expect(benTab2.getByTestId('me-name')).toHaveText('Ben');
+  await expect(ben.page.getByText('Opened on another tab')).toBeVisible();
+
+  // Ending the room shows phones a clear session-ended screen.
+  await resetRoom(request, { roomCode: 'NEXT' });
+  await expect(ana.page.getByText('Session ended')).toBeVisible();
+  await ana.page.reload();
+  await expect(ana.page.getByText('Session ended')).toBeVisible();
+});
