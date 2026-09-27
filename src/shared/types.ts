@@ -1,4 +1,4 @@
-import type { Rules, TeamDef } from './config';
+import type { MatchSettings, Rules, TeamDef } from './config';
 
 export type PlayerId = string;
 export type TeamId = string;
@@ -41,6 +41,13 @@ export interface TurnInfo {
   activePlayerId: PlayerId;
   lastRoll: number | null;
   stepsRemaining: number | null;
+  /**
+   * Absolute engine times (comparable to `PublicState.serverNow`), or null when that timer doesn't
+   * apply right now. Display only: the server decides when the deadline actually fires.
+   */
+  turnEndDeadline: number | null;
+  awayDeadline: number | null;
+  rollDeadline: number | null;
 }
 
 export interface MinigameResultSummary {
@@ -82,6 +89,10 @@ export interface PublicState {
   version: number;
   /** Server started with --debug: relaxed lobby rules and host test helpers. */
   debug: boolean;
+  /** The engine's own clock (ms) as of this snapshot. Clients compare it to their own `Date.now()` to correct for clock skew when showing countdowns from `TurnInfo`'s deadlines. */
+  serverNow: number;
+  /** Host-tunable pacing settings for this room (rounds, auto end turn, away skip, roll timer). */
+  settings: MatchSettings;
   phase: Phase;
   paused: boolean;
   pauseReason: PauseReason | null;
@@ -138,7 +149,10 @@ export type HostCommand =
   | { type: 'spinTeam' }
   /** Take everyone off their team so the wheel can start over. */
   | { type: 'resetTeams' }
+  /** Lobby: drop the player. Mid-match: remove them from the turn order; their team keeps its score. */
   | { type: 'removePlayer'; playerId: PlayerId }
+  /** Lobby only: change match pacing settings (rounds, auto end turn, away skip, roll timer). */
+  | { type: 'setSettings'; settings: Partial<MatchSettings> }
   | { type: 'startMatch' }
   | { type: 'pause' }
   | { type: 'resume' }
@@ -173,6 +187,8 @@ export const EV = {
   sessionEnded: 'session_ended',
   authError: 'auth_error',
   replaced: 'replaced',
+  /** Sent to a player's own socket when the host removes them mid-match, then the socket is disconnected. */
+  removed: 'removed',
 } as const;
 
 export interface HandshakeAuth {

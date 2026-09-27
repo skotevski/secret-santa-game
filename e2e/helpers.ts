@@ -1,8 +1,12 @@
 import { expect, type Browser, type BrowserContext, type Page, type APIRequestContext } from '@playwright/test';
+import type { MatchSettings } from '../src/shared/config';
 
 export const HOST_KEY = 'e2e-host';
 
-export async function resetRoom(request: APIRequestContext, body: { roomCode: string; seed?: number; script?: number[] }) {
+export async function resetRoom(
+  request: APIRequestContext,
+  body: { roomCode: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings> },
+) {
   const res = await request.post('/__test/reset', { data: body });
   expect(res.ok()).toBeTruthy();
 }

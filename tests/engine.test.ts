@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameEngine } from '../src/engine/game';
 import { scriptedRng } from '../src/engine/rng';
-import { RULES } from '../src/shared/config';
+import { RULES, type MatchSettings } from '../src/shared/config';
 import type { HostCommand, PlayerCommand } from '../src/shared/types';
 
 let idCounter = 0;
@@ -534,5 +534,239 @@ describe('game clock', () => {
     const g = new GameEngine({ roomCode: 'CLK' });
     expect(g.tick(5_000)).toBe(false);
     expect(g.clock).toBe(5_000);
+  });
+});
+
+describe('pacing settings', () => {
+  /** A started match with `n` players, explicit `now` on every command so deadlines are exact. */
+  function setupTimed(n = 4, rolls: number[] = [], settings: Partial<MatchSettings> = {}) {
+    const rng = scriptedRng(rolls);
+    const g = new GameEngine({ roomCode: 'CLK', rng });
+    g.setHostConnected(true, 0);
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = g.addPlayer(`P${i + 1}`, 0);
+      if (!r.ok) throw new Error(r.error);
+      ids.push(r.playerId);
+    }
+    const host = (c: HostCommand, now?: number, id?: string) => g.hostCommand(env(c, id), now);
+    const player = (pid: string, c: PlayerCommand, now?: number, id?: string) => g.playerCommand(pid, env(c, id), now);
+    if (Object.keys(settings).length) expect(host({ type: 'setSettings', settings }, 0).ok).toBe(true);
+    expect(host({ type: 'autoAssign' }, 0).ok).toBe(true);
+    expect(host({ type: 'startMatch' }, 0)).toEqual({ ok: true });
+    const s = () => g.publicState();
+    const turnId = () => s().turn!.turnId;
+    return { g, rng, ids, host, player, s, turnId };
+  }
+
+  it('settings default to the documented values, and rejects settings outside the lobby and out of range', () => {
+    const g = new GameEngine({ roomCode: 'X' });
+    g.setHostConnected(true, 0);
+    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: null });
+    const host = (c: HostCommand) => g.hostCommand(env(c), 0);
+    expect(host({ type: 'setSettings', settings: { rounds: 0 } })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(host({ type: 'setSettings', settings: { rounds: 11 } })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(host({ type: 'setSettings', settings: { autoEndTurnSec: 7 as never } })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(host({ type: 'setSettings', settings: { awaySkipSec: 99 as never } })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(host({ type: 'setSettings', settings: { rollTimerSec: 1 as never } })).toEqual({ ok: false, error: 'invalid_settings' });
+    // Rejected attempts never change anything.
+    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: null });
+    expect(host({ type: 'setSettings', settings: { rounds: 5, autoEndTurnSec: null } })).toEqual({ ok: true });
+    expect(g.publicState().settings).toEqual({ rounds: 5, autoEndTurnSec: null, awaySkipSec: 30, rollTimerSec: null });
+
+    g.addPlayer('A', 0);
+    g.addPlayer('B', 0);
+    g.addPlayer('C', 0);
+    g.hostCommand(env({ type: 'autoAssign' }), 0);
+    expect(g.hostCommand(env({ type: 'startMatch' }), 0)).toEqual({ ok: true });
+    expect(g.hostCommand(env({ type: 'setSettings', settings: { rounds: 2 } }), 0)).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+
+  it('auto end turn fires exactly at the deadline, not before, and only once', () => {
+    const t = setupTimed(4, [2], { autoEndTurnSec: 5 });
+    const tid = t.turnId();
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 1_000)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().turn!.turnEndDeadline).toBe(6_000);
+
+    expect(t.g.tick(5_999)).toBe(false);
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[0]);
+
+    expect(t.g.tick(6_000)).toBe(true);
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+    expect(t.s().log.at(-1)).toBe("P1's turn ended automatically");
+
+    // A late endTurn for the now-superseded turn is rejected (wrong phase, and it would be stale too),
+    // not double-applied.
+    expect(t.player(t.ids[0], { type: 'endTurn', turnId: tid }, 6_500)).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.g.tick(50_000)).toBe(false);
+  });
+
+  it('away skip applies only while the active player is disconnected, and restarts on reconnect', () => {
+    const t = setupTimed(4, [], { awaySkipSec: 15 });
+    const p1 = t.ids[0];
+    const firstTurnId = t.turnId();
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+
+    t.g.setPlayerConnected(p1, false, 1_000);
+    expect(t.s().turn!.awayDeadline).toBe(16_000);
+    expect(t.g.tick(15_999)).toBe(false);
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+
+    // Reconnecting clears the timer; a later disconnect starts a fresh one rather than resuming the old.
+    t.g.setPlayerConnected(p1, true, 16_000);
+    expect(t.s().turn!.awayDeadline).toBeNull();
+    t.g.setPlayerConnected(p1, false, 20_000);
+    expect(t.s().turn!.awayDeadline).toBe(35_000);
+    expect(t.g.tick(34_999)).toBe(false);
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+
+    expect(t.g.tick(35_000)).toBe(true);
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+    expect(t.s().log.at(-1)).toBe("P1's turn was skipped (away)");
+    expect(t.s().players.find((p) => p.id === p1)!.position).toBe(0);
+
+    // The superseded turn id can no longer be used by anyone.
+    expect(t.player(p1, { type: 'roll', turnId: firstTurnId }, 36_000)).toEqual({ ok: false, error: 'stale' });
+  });
+
+  it('a pending star decision also counts as away, and passes when skipped', () => {
+    // P1 rolls 4 in round 1 (no star yet), then again in round 2, landing exactly on the star at 8.
+    const t = setupTimed(4, [4, 1, 1, 1, 4], { awaySkipSec: 15 });
+    for (const id of t.ids) {
+      const tid = t.turnId();
+      expect(t.player(id, { type: 'roll', turnId: tid }, 0)).toEqual({ ok: true });
+      expect(t.player(id, { type: 'endTurn', turnId: tid }, 0)).toEqual({ ok: true });
+    }
+    expect(t.s().phase).toBe('minigameInstructions');
+    const inst = t.s().minigame!.instanceId;
+    expect(t.host({ type: 'startMinigame', instanceId: inst }, 0)).toEqual({ ok: true });
+    expect(t.host({ type: 'closeSubmissions', instanceId: inst }, 0)).toEqual({ ok: true });
+    expect(t.host({ type: 'continue', instanceId: inst }, 0)).toEqual({ ok: true });
+
+    const tid = t.turnId();
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 0)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('starDecision');
+    t.g.setPlayerConnected(t.ids[0], false, 1_000);
+    expect(t.s().turn!.awayDeadline).toBe(16_000);
+    expect(t.g.tick(16_000)).toBe(true);
+    expect(t.s().log.at(-1)).toBe("P1's star decision was skipped (away, pass)");
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[1]);
+  });
+
+  it('the roll timer rolls for a connected player exactly once', () => {
+    const t = setupTimed(4, [3], { rollTimerSec: 30, autoEndTurnSec: null });
+    expect(t.s().turn!.rollDeadline).toBe(30_000);
+    expect(t.g.tick(29_999)).toBe(false);
+    expect(t.s().turn!.lastRoll).toBeNull();
+
+    expect(t.g.tick(30_000)).toBe(true);
+    expect(t.s().turn!.lastRoll).toBe(3);
+    expect(t.s().log).toContain('P1 rolled 3 (auto)');
+    expect(t.s().phase).toBe('turnEnd'); // 3 is a coin space; movement finishes immediately.
+    expect(t.s().turn!.rollDeadline).toBeNull(); // no longer awaitRoll: nothing left to roll for.
+
+    // Nothing rolls again, however long the clock runs.
+    expect(t.g.tick(100_000)).toBe(false);
+    expect(t.s().turn!.lastRoll).toBe(3);
+  });
+
+  it('the rounds setting is respected by the flow and the standings', () => {
+    const t = setupTimed(4, [1, 1, 1, 1], { rounds: 1 });
+    expect(t.s().totalRounds).toBe(1);
+    for (const id of t.ids) {
+      const tid = t.turnId();
+      expect(t.player(id, { type: 'roll', turnId: tid }, 0)).toEqual({ ok: true });
+      expect(t.player(id, { type: 'endTurn', turnId: tid }, 0)).toEqual({ ok: true });
+    }
+    expect(t.s().phase).toBe('minigameInstructions');
+    t.rng.next(5); // minigame target
+    const inst = t.s().minigame!.instanceId;
+    expect(t.host({ type: 'startMinigame', instanceId: inst }, 0)).toEqual({ ok: true });
+    expect(t.host({ type: 'closeSubmissions', instanceId: inst }, 0)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('minigameResults');
+    expect(t.host({ type: 'continue', instanceId: inst }, 0)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('matchEnd');
+    expect(t.s().standings).not.toBeNull();
+    expect(t.s().standings!.length).toBe(2);
+  });
+
+  it('removing a player mid-turn hands the turn to whoever takes their slot, and a removed last player ends the round', () => {
+    const t = setupTimed(3, [1]);
+    const [p1, p2, p3] = t.ids;
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+    const tid0 = t.turnId();
+    expect(t.player(p1, { type: 'roll', turnId: tid0 }, 0)).toEqual({ ok: true });
+    expect(t.player(p1, { type: 'endTurn', turnId: tid0 }, 0)).toEqual({ ok: true });
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+    const tid1 = t.turnId();
+
+    // Removing a non-active player (before the active one in join order) just re-numbers the turn.
+    expect(t.host({ type: 'removePlayer', playerId: p1 }, 0)).toEqual({ ok: true });
+    expect(t.s().players.map((p) => p.id)).toEqual([p2, p3]);
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+    expect(t.s().turn!.index).toBe(0);
+    expect(t.s().turn!.turnId).toBe(tid1); // same turn: no discontinuity for an unrelated removal.
+
+    // The existing turn id still works after the bookkeeping-only change above.
+    expect(t.player(p2, { type: 'roll', turnId: tid1 }, 0)).toEqual({ ok: true });
+    expect(t.player(p2, { type: 'endTurn', turnId: tid1 }, 0)).toEqual({ ok: true });
+    expect(t.s().turn!.activePlayerId).toBe(p3);
+    const tid2 = t.turnId();
+
+    // Removing the active player, who is last in this (now two-player) round, ends the round outright.
+    expect(t.host({ type: 'removePlayer', playerId: p3 }, 0)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('minigameInstructions');
+    expect(t.s().turn).toBeNull();
+    expect(t.s().players.map((p) => p.id)).toEqual([p2]);
+    // Teams keep their scores even once empty.
+    expect(t.s().teams).toHaveLength(2);
+
+    // The old turn id is dead either way.
+    expect(t.player(p2, { type: 'roll', turnId: tid2 }, 0)).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+
+  it('pause freezes deadlines: a paused match never auto-ends a turn, and the remaining time is preserved across the pause', () => {
+    const t = setupTimed(4, [2], { autoEndTurnSec: 5 });
+    const tid = t.turnId();
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 0)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().turn!.turnEndDeadline).toBe(5_000); // 4s left when we pause at 1s below.
+
+    expect(t.host({ type: 'pause' }, 1_000)).toEqual({ ok: true });
+    // Paused: ticking well past the original deadline does nothing.
+    expect(t.g.tick(2_000)).toBe(false);
+    expect(t.g.tick(50_000)).toBe(false);
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.s().turn!.activePlayerId).toBe(t.ids[0]);
+
+    // Resuming shifts the deadline forward by the paused duration (49s), preserving the 4s that were left.
+    expect(t.host({ type: 'resume' }, 50_000)).toEqual({ ok: true });
+    expect(t.s().turn!.turnEndDeadline).toBe(54_000);
+    expect(t.g.tick(53_999)).toBe(false);
+    expect(t.s().phase).toBe('turnEnd');
+    expect(t.g.tick(54_000)).toBe(true);
+    expect(t.s().phase).toBe('awaitRoll');
+  });
+
+  it('a stale roll arriving after the roll timer already fired is rejected, and repeating it is a no-op', () => {
+    const t = setupTimed(4, [2], { rollTimerSec: 30 });
+    const tid = t.turnId();
+    expect(t.g.tick(30_000)).toBe(true);
+    expect(t.s().phase).toBe('turnEnd'); // auto-rolled and finished moving already
+    const before = t.g.version;
+
+    // The player's own (now redundant) roll for the same turn is rejected, not applied a second time.
+    const late = t.player(t.ids[0], { type: 'roll', turnId: tid }, 30_500, 'late-roll');
+    expect(late).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.g.version).toBe(before);
+
+    // Retrying the identical command id replays the same rejection rather than re-evaluating anything.
+    expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 31_000, 'late-roll')).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.g.version).toBe(before);
   });
 });

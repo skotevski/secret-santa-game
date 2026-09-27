@@ -9,7 +9,7 @@ import {
   type Snapshot,
 } from '../shared/types';
 
-export type ConnStatus = 'connecting' | 'connected' | 'offline' | 'ended' | 'replaced' | 'authError';
+export type ConnStatus = 'connecting' | 'connected' | 'offline' | 'ended' | 'replaced' | 'authError' | 'removed';
 
 /** Works on plain-http LAN origins, where crypto.randomUUID is unavailable. */
 export function newCommandId(): string {
@@ -61,6 +61,10 @@ export function useGameConnection(getAuth: () => HandshakeAuth) {
       terminal.current = true;
       setAuthError(e.reason);
       setStatus('authError');
+    });
+    socket.on(EV.removed, () => {
+      terminal.current = true;
+      setStatus('removed');
     });
 
     // Phones that lock/sleep often drop the socket; reconnect as soon as the page is visible again.
@@ -140,6 +144,8 @@ export const ERROR_TEXT: Record<string, string> = {
   players_disconnected: 'Everyone must be connected to start.',
   no_players: 'Add at least one player.',
   debug_only: 'Only available when the server runs with --debug.',
+  invalid_settings: 'Those settings are not valid.',
+  malformed: 'That request was not valid.',
 };
 
 export const errorText = (code: string) => ERROR_TEXT[code] ?? `Not allowed (${code}).`;

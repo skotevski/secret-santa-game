@@ -8,7 +8,9 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
   request,
 }) => {
   // Scripted draws: round 1 rolls, round 1 target, then round 2 rolls.
-  await resetRoom(request, { roomCode: 'RECO', script: [6, 1, 1, 1, 5, 2, 1] });
+  // Auto end turn is off: this test deliberately reloads mid-turn several times, which can take
+  // longer than the default timer would allow.
+  await resetRoom(request, { roomCode: 'RECO', script: [6, 1, 1, 1, 5, 2, 1], settings: { autoEndTurnSec: null } });
   const { host } = await openHost(browser);
   const [ana, ben, cai, dee] = await joinPhones(browser, 'RECO', NAMES);
   await startMatch(host);
@@ -92,7 +94,9 @@ test('host pause, skip, closing submissions, host reconnection, tab replacement 
   browser,
   request,
 }) => {
-  await resetRoom(request, { roomCode: 'HOST', script: [1] });
+  // Auto end turn and away skip are off: this test pauses the match and closes tabs for a while,
+  // and drives the host's own Skip turn / pause controls instead of the automatic timers.
+  await resetRoom(request, { roomCode: 'HOST', script: [1], settings: { autoEndTurnSec: null, awaySkipSec: null } });
   const { ctx: hostCtx, host: firstHost } = await openHost(browser);
   let host = firstHost;
   const [ana, ben, cai, dee] = await joinPhones(browser, 'HOST', NAMES);

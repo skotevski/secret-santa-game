@@ -23,6 +23,52 @@ export const RULES = {
 
 export type Rules = typeof RULES;
 
+/**
+ * Host-tunable pacing settings for a match, set in the lobby (see `validateSettings`). Unlike `RULES`,
+ * these can change per room; `GameEngine` keeps its own copy, starting from `DEFAULT_SETTINGS`.
+ */
+export interface MatchSettings {
+  /** Board rounds before the match ends. */
+  rounds: number;
+  /** Seconds after a move finishes before the turn ends itself. `null` = off. */
+  autoEndTurnSec: number | null;
+  /** Seconds a disconnected active player is given before their turn (or pending star decision) is skipped for them. `null` = off. */
+  awaySkipSec: number | null;
+  /** Seconds a connected active player is given to roll before the server rolls for them. `null` = off. */
+  rollTimerSec: number | null;
+}
+
+/** Allowed values for each setting; used for both validation and building the lobby's option lists. */
+export const SETTINGS_OPTIONS = {
+  roundsMin: 1,
+  roundsMax: 10,
+  autoEndTurnSec: [null, 5, 10, 15] as (number | null)[],
+  awaySkipSec: [null, 15, 30, 60] as (number | null)[],
+  rollTimerSec: [null, 30, 60] as (number | null)[],
+};
+
+export const DEFAULT_SETTINGS: MatchSettings = {
+  rounds: RULES.rounds,
+  autoEndTurnSec: 10,
+  awaySkipSec: 30,
+  rollTimerSec: null,
+};
+
+/**
+ * Applies `partial` on top of `current` and returns the merged settings, or an error code if the
+ * result would be out of range. Never mutates `current`.
+ */
+export function validateSettings(partial: Partial<MatchSettings>, current: MatchSettings): MatchSettings | string {
+  if (!partial || typeof partial !== 'object') return 'malformed';
+  const next: MatchSettings = { ...current, ...partial };
+  if (!Number.isInteger(next.rounds) || next.rounds < SETTINGS_OPTIONS.roundsMin || next.rounds > SETTINGS_OPTIONS.roundsMax)
+    return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.autoEndTurnSec.includes(next.autoEndTurnSec)) return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.awaySkipSec.includes(next.awaySkipSec)) return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.rollTimerSec.includes(next.rollTimerSec)) return 'invalid_settings';
+  return next;
+}
+
 export interface TeamDef {
   id: string;
   name: string;

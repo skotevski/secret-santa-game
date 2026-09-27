@@ -1,4 +1,14 @@
-import { RULES, TEAM_DEFS, lobbyTeams, teamDef, teamDefById, type Rules } from '../shared/config';
+import {
+  DEFAULT_SETTINGS,
+  RULES,
+  TEAM_DEFS,
+  lobbyTeams,
+  teamDef,
+  teamDefById,
+  validateSettings,
+  type MatchSettings,
+  type Rules,
+} from '../shared/config';
 import type {
   CommandEnvelope,
   CommandResult,
@@ -42,6 +52,10 @@ interface Turn {
   lastRoll: number | null;
   stepsRemaining: number | null;
   starOffered: boolean;
+  /** Absolute engine times; null when that timer isn't running right now. See `refreshTurnDeadlines`. */
+  turnEndDeadline: number | null;
+  awayDeadline: number | null;
+  rollDeadline: number | null;
 }
 
 interface MinigameRun {
@@ -87,6 +101,9 @@ export class GameEngine {
   private joinCounter = 0;
   private hostConnected = false;
   private pausedByHost = false;
+  private settings: MatchSettings = { ...DEFAULT_SETTINGS };
+  /** Engine time when the match most recently became paused, or null while unpaused. See `syncPauseTracking`. */
+  private pauseStartedAt: number | null = null;
   private round = 0;
   private turn: Turn | null = null;
   private turnCounter = 0;
@@ -146,6 +163,14 @@ export class GameEngine {
     const p = this.player(id);
     if (!p || p.connected === connected) return;
     p.connected = connected;
+    // The away-skip timer restarts (rather than resumes) on every disconnect, and stops while connected;
+    // the roll timer only ever runs for a connected player, so it starts fresh here too.
+    if (this.turn && this.turn.activePlayerId === id) {
+      this.turn.awayDeadline = !connected && this.settings.awaySkipSec !== null ? this.now + this.settings.awaySkipSec * 1000 : null;
+      if (this.phase === 'awaitRoll') {
+        this.turn.rollDeadline = connected && this.settings.rollTimerSec !== null ? this.now + this.settings.rollTimerSec * 1000 : null;
+      }
+    }
     this.changed();
   }
 
@@ -153,6 +178,7 @@ export class GameEngine {
     this.at(now);
     if (this.hostConnected === connected) return;
     this.hostConnected = connected;
+    this.syncPauseTracking();
     this.changed();
   }
 
@@ -183,7 +209,47 @@ export class GameEngine {
   }
 
   /** Time-based rules hook in here. Anything that changes state must call `changed()`. */
-  private onTick(): void {}
+  private onTick(): void {
+    this.syncPauseTracking();
+    if (this.isPaused || !this.turn) return;
+    const turn = this.turn;
+    if (turn.awayDeadline !== null && this.now >= turn.awayDeadline) {
+      this.applySkipLikeAction('away');
+      this.changed();
+      return;
+    }
+    if (turn.rollDeadline !== null && this.now >= turn.rollDeadline) {
+      this.performAutoRoll();
+      this.changed();
+      return;
+    }
+    if (turn.turnEndDeadline !== null && this.now >= turn.turnEndDeadline) {
+      this.performAutoEndTurn();
+      this.changed();
+      return;
+    }
+  }
+
+  /**
+   * Keeps `pauseStartedAt` in sync with `isPaused`, and shifts any live deadlines forward by however
+   * long the match was paused, so pausing freezes the remaining time instead of losing it: a turn
+   * that had 4s left when paused still has 4s left when the match resumes, whenever that is.
+   */
+  private syncPauseTracking(): void {
+    const paused = this.isPaused;
+    if (paused) {
+      if (this.pauseStartedAt === null) this.pauseStartedAt = this.now;
+      return;
+    }
+    if (this.pauseStartedAt === null) return;
+    const delta = this.now - this.pauseStartedAt;
+    this.pauseStartedAt = null;
+    if (delta <= 0 || !this.turn) return;
+    const t = this.turn;
+    if (t.awayDeadline !== null) t.awayDeadline += delta;
+    if (t.rollDeadline !== null) t.rollDeadline += delta;
+    if (t.turnEndDeadline !== null) t.turnEndDeadline += delta;
+  }
 
   /** Time never runs backwards, even if inputs arrive with an older timestamp. */
   private at(now: number | undefined): void {
@@ -320,11 +386,37 @@ export class GameEngine {
         return OK;
       }
       case 'removePlayer': {
-        if (this.phase !== 'lobby') return fail('wrong_phase');
         const p = this.player(cmd.playerId);
         if (!p) return fail('unknown_player');
+        if (this.phase === 'lobby') {
+          this.players = this.players.filter((o) => o !== p);
+          this.addLog(`${p.name} was removed`);
+          return OK;
+        }
+        if (this.phase === 'matchEnd') return fail('wrong_phase');
+        // Mid-match: they leave the turn order but their team keeps its coins and stars.
+        const wasActive = this.turn?.activePlayerId === p.id;
+        const activeIndex = this.turn?.index ?? null;
         this.players = this.players.filter((o) => o !== p);
-        this.addLog(`${p.name} was removed`);
+        this.addLog(`${p.name} was removed from the match`);
+        if (wasActive && activeIndex !== null) {
+          // Whoever now sits at the same slot (everyone after them shifted down) takes the turn.
+          this.turn = null;
+          const order = this.orderedPlayers();
+          if (activeIndex < order.length) this.startTurn(activeIndex);
+          else this.enterMinigame();
+        } else if (this.turn) {
+          const idx = this.orderedPlayers().findIndex((o) => o.id === this.turn!.activePlayerId);
+          if (idx >= 0) this.turn.index = idx;
+        }
+        return OK;
+      }
+      case 'setSettings': {
+        if (this.phase !== 'lobby') return fail('wrong_phase');
+        const result = validateSettings(cmd.settings, this.settings);
+        if (typeof result === 'string') return fail(result);
+        this.settings = result;
+        this.addLog('Match settings updated');
         return OK;
       }
       case 'startMatch': {
@@ -349,30 +441,20 @@ export class GameEngine {
         if (!this.matchActive) return fail('wrong_phase');
         if (this.pausedByHost) return fail('already_paused');
         this.pausedByHost = true;
+        this.syncPauseTracking();
         this.addLog('Game paused');
         return OK;
       case 'resume':
         if (!this.pausedByHost) return fail('not_paused');
         this.pausedByHost = false;
+        this.syncPauseTracking();
         this.addLog('Game resumed');
         return OK;
       case 'skipTurn': {
         if (this.isPaused) return fail('paused');
         if (this.phase !== 'awaitRoll' && this.phase !== 'starDecision' && this.phase !== 'turnEnd') return fail('wrong_phase');
         if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
-        const p = this.player(this.turn!.activePlayerId)!;
-        if (this.phase === 'awaitRoll') {
-          this.addLog(`${p.name}'s turn was skipped`);
-        } else if (this.phase === 'starDecision') {
-          this.addLog(`${p.name}'s star decision was skipped (pass)`);
-          // Finish the move; skipping means nobody is there to end the turn either.
-          this.continueMove();
-          // continueMove changes the phase, which TypeScript's narrowing can't see.
-          if ((this.phase as Phase) !== 'turnEnd') return OK;
-        } else {
-          this.addLog(`${p.name}'s turn was ended by the host`);
-        }
-        this.advanceTurn();
+        this.applySkipLikeAction('host');
         return OK;
       }
       case 'startMinigame': {
@@ -415,7 +497,7 @@ export class GameEngine {
         if (this.isPaused) return fail('paused');
         if (this.phase !== 'minigameResults') return fail('wrong_phase');
         if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
-        if (this.round >= this.rules.rounds) {
+        if (this.round >= this.settings.rounds) {
           this.endMatch();
         } else {
           this.round += 1;
@@ -444,8 +526,31 @@ export class GameEngine {
       lastRoll: null,
       stepsRemaining: null,
       starOffered: false,
+      turnEndDeadline: null,
+      awayDeadline: null,
+      rollDeadline: null,
     };
     this.phase = 'awaitRoll';
+    this.refreshTurnDeadlines();
+  }
+
+  /**
+   * (Re)computes which timers apply to the current turn and phase, from the match settings and the
+   * active player's connection. Called whenever the phase changes for the current turn. `now` is the
+   * base each running deadline counts from, so it must be called right after any phase transition
+   * (not lazily), while `this.now` is still the moment that transition happened.
+   */
+  private refreshTurnDeadlines(): void {
+    const turn = this.turn;
+    if (!turn) return;
+    const connected = this.player(turn.activePlayerId)?.connected ?? false;
+    turn.awayDeadline = !connected && this.settings.awaySkipSec !== null ? this.now + this.settings.awaySkipSec * 1000 : null;
+    turn.rollDeadline =
+      this.phase === 'awaitRoll' && connected && this.settings.rollTimerSec !== null
+        ? this.now + this.settings.rollTimerSec * 1000
+        : null;
+    turn.turnEndDeadline =
+      this.phase === 'turnEnd' && this.settings.autoEndTurnSec !== null ? this.now + this.settings.autoEndTurnSec * 1000 : null;
   }
 
   /**
@@ -463,6 +568,7 @@ export class GameEngine {
         turn.starOffered = true;
         if (team.coins >= this.rules.starCost) {
           this.phase = 'starDecision';
+          this.refreshTurnDeadlines();
           return;
         }
         this.addLog(`${team.name} needs ${this.rules.starCost} coins for a star (has ${team.coins})`);
@@ -473,6 +579,44 @@ export class GameEngine {
       this.addLog(`${p.name} landed on ${p.position}: +${this.rules.coinSpaceReward} coins for ${team.name}`);
     }
     this.phase = 'turnEnd';
+    this.refreshTurnDeadlines();
+  }
+
+  /** Same outcome as the host's Skip turn, used both for that command and for the away-skip timer. */
+  private applySkipLikeAction(reason: 'host' | 'away'): void {
+    const p = this.player(this.turn!.activePlayerId)!;
+    if (this.phase === 'awaitRoll') {
+      this.addLog(reason === 'host' ? `${p.name}'s turn was skipped` : `${p.name}'s turn was skipped (away)`);
+    } else if (this.phase === 'starDecision') {
+      this.addLog(
+        reason === 'host' ? `${p.name}'s star decision was skipped (pass)` : `${p.name}'s star decision was skipped (away, pass)`,
+      );
+      // Finish the move; skipping means nobody is there to end the turn either.
+      this.continueMove();
+      // continueMove changes the phase, which TypeScript's narrowing can't see.
+      if ((this.phase as Phase) !== 'turnEnd') return;
+    } else {
+      this.addLog(reason === 'host' ? `${p.name}'s turn was ended by the host` : `${p.name}'s turn ended automatically (away)`);
+    }
+    this.advanceTurn();
+  }
+
+  /** The roll timer fired: rolls for the active player exactly as their own `roll` command would. */
+  private performAutoRoll(): void {
+    const turn = this.turn!;
+    const p = this.player(turn.activePlayerId)!;
+    const roll = this.rng.int(1, this.rules.dieSides);
+    turn.lastRoll = roll;
+    turn.stepsRemaining = roll;
+    this.addLog(`${p.name} rolled ${roll} (auto)`);
+    this.continueMove();
+  }
+
+  /** Auto end turn fired: ends the turn exactly as the active player's own `endTurn` command would. */
+  private performAutoEndTurn(): void {
+    const p = this.player(this.turn!.activePlayerId)!;
+    this.addLog(`${p.name}'s turn ended automatically`);
+    this.advanceTurn();
   }
 
   private advanceTurn(): void {
@@ -532,6 +676,8 @@ export class GameEngine {
       roomCode: this.roomCode,
       version: this.version,
       debug: this.debug,
+      serverNow: this.now,
+      settings: { ...this.settings },
       phase: this.phase,
       paused: this.isPaused,
       pauseReason: !this.isPaused ? null : this.hostConnected ? 'host' : 'hostDisconnected',
@@ -542,13 +688,16 @@ export class GameEngine {
       lastSpin: this.phase === 'lobby' && this.lastSpin ? { ...this.lastSpin, candidates: [...this.lastSpin.candidates] } : null,
       rules: this.rules,
       round: this.round,
-      totalRounds: this.rules.rounds,
+      totalRounds: this.settings.rounds,
       turn: this.turn && {
         turnId: this.turn.turnId,
         index: this.turn.index,
         activePlayerId: this.turn.activePlayerId,
         lastRoll: this.turn.lastRoll,
         stepsRemaining: this.turn.stepsRemaining,
+        turnEndDeadline: this.turn.turnEndDeadline,
+        awayDeadline: this.turn.awayDeadline,
+        rollDeadline: this.turn.rollDeadline,
       },
       minigame: mg && {
         instanceId: mg.instanceId,
