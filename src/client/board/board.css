@@ -23,6 +23,9 @@
 .bs-coin-icon text { font-size: 15px; font-weight: 900; text-anchor: middle; fill: #5a3a00; }
 .bs-star .bs-top { fill: #ffc53d; }
 .bs-star-icon { fill: #fff6c9; stroke: #b07800; stroke-width: 2.5; stroke-linejoin: round; }
+.bs-lose .bs-top { fill: #b3243c; }
+.bs-lose-icon ellipse { fill: #e5484d; stroke: #7a1d20; stroke-width: 2.5; }
+.bs-lose-icon text { font-size: 15px; font-weight: 900; text-anchor: middle; fill: #fff; }
 .bs-start .bs-top { fill: #e5484d; }
 .bs-start-label { font-size: 17px; font-weight: 900; letter-spacing: 0.04em; text-anchor: middle; fill: #fff; paint-order: stroke; stroke: #7a1d20; stroke-width: 3; }
 
@@ -42,7 +45,8 @@
 .pawn.active .pawn-tag rect { fill: #ffc53d; }
 .pawn-arrow path { fill: #ffc53d; stroke: #2b3a4a; stroke-width: 3; stroke-linejoin: round; }
 
-/* star price sign */
+/* star price sign: follows the live star space, sliding rather than teleporting */
+.bs-sign { transition-property: transform; transition-timing-function: ease-in-out; }
 .bs-sign-post { fill: #8a5a2b; stroke: #2b3a4a; stroke-width: 2.5; }
 .bs-sign-post-shadow { fill: rgba(20, 30, 40, 0.25); }
 .bs-sign-board { fill: #fff6c9; stroke: #2b3a4a; stroke-width: 4.5; }
@@ -67,6 +71,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .pawn { transition: none; }
+  .bs-sign { transition: none; }
 }
 @keyframes pawn-hop {
   0% { transform: translateY(0); }
@@ -128,4 +133,42 @@
   55% { transform: translate(0, -142px) scale(1); }
   80% { transform: translate(0, -157px); opacity: 1; }
   100% { transform: translate(0, -172px); opacity: 0; }
+}
+
+/* coin loss: the opposite of a coin shower — coins fly up off the pawn's head, then a red "-N" pops */
+.coin-minus text {
+  font-size: 34px;
+  font-weight: 900;
+  text-anchor: middle;
+  fill: #ff6b6b;
+  paint-order: stroke;
+  stroke: #2b3a4a;
+  stroke-width: 6;
+  stroke-linejoin: round;
+}
+/* Without motion, coins would hang in the air: show only the "-N". */
+.coin-toss { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .coin-toss { animation: coin-toss 0.6s cubic-bezier(0.5, 0, 1, 0.3) both; }
+  .coin-minus { animation: coin-plus 1.5s ease-out both; }
+}
+@keyframes coin-toss {
+  0% { transform: translateY(-50px) scale(0.3); opacity: 0; }
+  15% { opacity: 1; transform: translateY(-58px) scale(1); }
+  100% { transform: translateY(-240px); opacity: 0; }
+}
+
+/* "the star moved!" moment: a flying star icon between the old and new spaces, plus a banner */
+.star-flight { transition-property: transform; transition-timing-function: ease-in-out; pointer-events: none; }
+.star-flight .bs-star-icon { filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35)); }
+.star-banner rect { fill: #2b3a4a; stroke: #ffc53d; stroke-width: 3; opacity: 0.92; }
+.star-banner text { font-size: 24px; font-weight: 900; text-anchor: middle; fill: #ffc53d; dominant-baseline: middle; }
+@media (prefers-reduced-motion: no-preference) {
+  .star-banner { animation: star-banner 1.4s ease-in-out both; }
+}
+@keyframes star-banner {
+  0% { opacity: 0; transform: translateY(-10px); }
+  15%, 75% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-10px); }
 }

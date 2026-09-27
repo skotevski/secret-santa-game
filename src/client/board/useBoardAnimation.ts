@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Phase, PublicState } from '../../shared/types';
-import { coinGains, type CoinGain } from './coins';
+import { coinGains, coinLosses, type CoinGain } from './coins';
 import { hopPath } from './path';
 
 /** Time per space when a piece hops along the trail. */
@@ -8,10 +8,12 @@ export const HOP_MS = 320;
 const DICE_SPIN_MS = 750;
 const DICE_REVEAL_MS = 350;
 const DICE_LINGER_MS = 1100;
-/** How long a coin shower stays on screen. */
+/** How long a coin shower (or loss) stays on screen. */
 export const COIN_SHOWER_MS = 1500;
-/** When the catcher does a happy hop, as the coins land. */
+/** When the catcher does a happy hop, as the coins land (or a sad one, as they fly off). */
 const COIN_CATCH_MS = 650;
+/** How long the "star moved!" moment (flight + banner) plays before the star just sits at its new space. */
+export const STAR_MOVE_MS = 1400;
 /** Phases where the board is visible (no minigame or standings card over it). */
 const BOARD_PHASES: ReadonlySet<Phase> = new Set(['awaitRoll', 'starDecision', 'turnEnd']);
 
@@ -24,6 +26,14 @@ export interface DiceShow {
 
 export interface CoinShower extends CoinGain {
   key: number;
+  kind: 'gain' | 'loss';
+}
+
+/** A star relocation to replay: it flew from `from` to `to`, most recently at `key`. */
+export interface StarMove {
+  key: number;
+  from: number;
+  to: number;
 }
 
 export function useReducedMotion(): boolean {
@@ -57,11 +67,15 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
   const holdUntil = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timerKind = useRef<'step' | 'linger' | null>(null);
-  const prev = useRef<{ room: string; phase: Phase; activeId: string | undefined; coins: Record<string, number> } | null>(null);
+  const prev = useRef<{ room: string; phase: Phase; activeId: string | undefined; coins: Record<string, number>; starSpace: number } | null>(
+    null,
+  );
   const pendingCoins = useRef<CoinShower[]>([]);
   const coinShowers = useRef<CoinShower[]>([]);
   const coinKey = useRef(0);
   const coinTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const [starMove, setStarMove] = useState<StarMove | null>(null);
+  const starMoveKey = useRef(0);
 
   const later = (ms: number, fn: () => void) => {
     const id = setTimeout(() => {
@@ -171,16 +185,26 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
       delete queues.current[id];
     }
     const coins = Object.fromEntries(state.teams.map((t) => [t.id, t.coins]));
-    if (fresh) pendingCoins.current = [];
-    else
+    if (fresh) {
+      pendingCoins.current = [];
+    } else {
+      // A coin drop right after a star decision was the purchase's cost, not a loss-space landing.
+      const boughtStar = p.phase === 'starDecision';
       for (const gain of coinGains(p.coins, state.teams, state.players, moverId))
-        pendingCoins.current.push({ ...gain, key: ++coinKey.current });
-    prev.current = { room: state.roomCode, phase: state.phase, activeId: state.turn?.activePlayerId, coins };
+        pendingCoins.current.push({ ...gain, kind: 'gain', key: ++coinKey.current });
+      for (const loss of coinLosses(p.coins, state.teams, state.players, moverId, boughtStar))
+        pendingCoins.current.push({ ...loss, kind: 'loss', key: ++coinKey.current });
+    }
+    if (!fresh && p && p.starSpace !== state.starSpace) {
+      setStarMove({ key: ++starMoveKey.current, from: p.starSpace, to: state.starSpace });
+      later(STAR_MOVE_MS, () => setStarMove((m) => (m && m.to === state.starSpace ? null : m)));
+    }
+    prev.current = { room: state.roomCode, phase: state.phase, activeId: state.turn?.activePlayerId, coins, starSpace: state.starSpace };
     rerender();
     if (started && timerKind.current !== 'step') setTimer('step', 0, step);
     else if (timerKind.current !== 'step') startCoins();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `positions` and `teamCoins` summarise state
-  }, [positions, teamCoins, state.roomCode, state.phase, state.turn?.turnId, reducedMotion]);
+  }, [positions, teamCoins, state.roomCode, state.phase, state.turn?.turnId, state.starSpace, reducedMotion]);
 
   useEffect(
     () => () => {
@@ -192,5 +216,5 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
 
   const shownPos = (id: string, fallback: number) => shown.current[id] ?? fallback;
   const hopping = Object.values(queues.current).some((q) => q.length > 0);
-  return { shownPos, hopCount: hopCount.current, dice: dice.current, hopping, coinShowers: coinShowers.current };
+  return { shownPos, hopCount: hopCount.current, dice: dice.current, hopping, coinShowers: coinShowers.current, starMove };
 }
