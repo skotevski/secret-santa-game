@@ -4,7 +4,7 @@ import { joinPhones, openHost, playNumberGuess, resetRoom, startMatch } from './
 test('ten isolated phones in five teams finish a three-round match', async ({ browser, request }) => {
   await resetRoom(request, { roomCode: 'FULL', seed: 7 });
   const { host } = await openHost(browser);
-  await expect(host.getByTestId('join-url')).toHaveText('http://127.0.0.1:4173/join/FULL');
+  await expect(host.getByTestId('join-url')).toHaveText(`http://127.0.0.1:${process.env.E2E_PORT ?? 4173}/join/FULL`);
 
   const names = ['Ana', 'Ben', 'Cai', 'Dee', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo'];
   const phones = await joinPhones(browser, 'FULL', names);

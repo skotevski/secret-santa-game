@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import fs from 'node:fs';
 
-const PORT = 4173;
+// E2E_PORT lets several checkouts run the browser tests at the same time.
+const PORT = Number(process.env.E2E_PORT ?? 4173);
 // Use the preinstalled Chromium when Playwright's own download is not present.
 const localChromium = '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
 
