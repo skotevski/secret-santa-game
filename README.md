@@ -23,8 +23,10 @@ Options (flags or environment variables):
 | --- | --- | --- |
 | `--port` / `PORT` | 3000 | Port for the UI and the real-time connection |
 | `--address` / `HOST_ADDRESS` | first private IPv4 found | Address put in the join link and QR code. Use this when the laptop has several network interfaces (VPN, Ethernet + Wi-Fi) and the printed address is wrong. |
-| `HOST_KEY` | random per start | Fixed host credential, so the host link survives server restarts |
-| `GAME_SEED` | none (secure random) | Reproducible dice and targets for playtesting |
+| `HOST_KEY` | saved in the data dir | Fixed host credential. Leave unset and it's generated once and kept in the data dir, so the host link still works after a restart |
+| `GAME_SEED` | none (random per room) | Fixed dice and targets for playtesting, and for reproducing a bug from its journal |
+| `--data-dir` / `DATA_DIR` | `.data` | Where the room's journal and saved host key live |
+| `--fresh` / `FRESH` | off | Ignore any saved room in the data dir and start clean |
 
 Example: `npm start -- --address 192.168.1.42 --port 8080`.
 
@@ -77,7 +79,24 @@ All numbers are in `src/shared/config.ts`.
 
 Each phone keeps a seat token in the browser. Refreshing, locking/unlocking, or losing Wi-Fi briefly brings the player back to the same seat with a fresh state snapshot. While disconnected, buttons are disabled and nothing is queued. Opening the same seat in another tab takes it over; the old tab says so. A disconnected player's turn waits until they return or the host skips it.
 
-Not supported in this PoC: server restart recovery (the room lives in memory), moving a seat to a different phone, public hosting.
+### Server restart recovery
+
+A crash or `Ctrl+C` mid-party doesn't lose the room. Every join, connection change and command is
+journaled to disk as it happens; on startup the server replays the current room's journal before
+accepting connections, then keeps journaling from there. Phones and the shared screen reconnect the
+same way they do after a network blip (see above) — they don't need to know a restart happened.
+
+- The journal lives under the data dir (`.data` by default; see the options table). Restart with
+  `--fresh` / `FRESH=1` to ignore it and start a clean room.
+- `HOST_KEY`, if not set, is generated once and saved in the data dir, so the host screen's saved
+  link (`?key=…`) still works after a restart.
+- Starting a new room (**New game**) always starts a fresh journal; a handful of old journals are
+  kept on disk (for debugging) and the rest pruned.
+- A room started with test-scripted dice (`/__test/reset` with a `script`) isn't reproducible from
+  its journal and is skipped on restart, since a fixed script isn't itself journaled — this only
+  affects the test API, not real play.
+
+Not supported in this PoC: moving a seat to a different phone, public hosting.
 
 ## Architecture
 
@@ -86,6 +105,7 @@ src/shared/     config.ts (rules), types.ts (state, commands, events shared by c
 src/engine/     game.ts: authoritative GameEngine, no networking
                 minigames/: registry + number guessing
 src/server/     app.ts (Express + Socket.IO), room.ts (seats, tokens, host key, snapshots), lan.ts
+                journal.ts: per-room journal (JSON lines) used to replay a room after a restart
 src/client/     React UI: HostApp (shared screen + HUD), PhoneApp, minigames/
                 board/: the island world (SVG): path.ts (trail + space layout), Scenery, Pawn, DiceBlock,
                 useBoardAnimation (display-only hops and dice spin)
@@ -97,7 +117,8 @@ e2e/            Playwright: 10-phone full match, recovery and host controls
 - **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
 - **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
 - **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.
-- **Time and randomness**: the engine never reads the clock or `Math.random`. The server passes `now` (ms) with every input and calls `engine.tick(now)` every 100 ms; deadlines and real-time minigames run there. Randomness comes from the injected `rng`. The same inputs in the same order always produce the same state.
+- **Time and randomness**: the engine never reads the clock or `Math.random`. The server passes `now` (ms) with every input and calls `engine.tick(now)` every 100 ms; deadlines and real-time minigames run there. Randomness comes from the injected `rng`. The same inputs in the same order always produce the same state — which is what makes the journal below a faithful replay rather than an approximation.
+- **Persistence**: every accepted or rejected engine input (join, connection change, host/player command, and any `tick` that changed state) is appended to that room's journal as it happens, along with the room's RNG seed. Restarting the server replays the journal into a fresh engine, then marks the host and all players disconnected (their sockets are gone), and keeps journaling from there. See "Server restart recovery" above.
 - **Board animation**: the server moves a piece in one step. The shared screen replays it: a dice block spins, then the piece hops space by space. This is display only; reconnect snapshots, a new room and `prefers-reduced-motion` (used by the e2e tests) snap straight to the server position. Coin gains rain onto whoever earned them: the mover after landing on a coin space, or both teammates for minigame winnings once the board is back on screen.
 
 ## Adding a minigame
