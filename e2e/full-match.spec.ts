@@ -1,8 +1,18 @@
 import { expect, test } from '@playwright/test';
-import { joinPhones, openHost, playNumberGuess, resetRoom, startMatch } from './helpers';
+import { joinPhones, openHost, playMinigameForRound, resetRoom, startMatch } from './helpers';
 
 test('ten isolated phones in five teams finish a three-round match', async ({ browser, request }) => {
-  await resetRoom(request, { roomCode: 'FULL', seed: 7 });
+  // Ten phones over three rounds (now including a real-time minigame's own countdown/live wait) is already
+  // a lot of real wall-clock traffic; give this one test more room than the suite's default.
+  test.setTimeout(240_000);
+  // Rounds alternate Number Guess and Tap Frenzy. Tap Frenzy gets a much shorter countdown/window than the
+  // real default so the extra real-time wait doesn't dominate this already-long test; the helper tolerates
+  // phones not finishing all their taps before the window closes.
+  await resetRoom(request, {
+    roomCode: 'FULL',
+    seed: 7,
+    rules: { tapFrenzyCountdownMs: 200, tapFrenzyDurationMs: 1200 },
+  });
   const { host } = await openHost(browser);
   await expect(host.getByTestId('join-url')).toHaveText(`http://127.0.0.1:${process.env.E2E_PORT ?? 4173}/join/FULL`);
 
@@ -32,8 +42,8 @@ test('ten isolated phones in five teams finish a three-round match', async ({ br
       await phone.page.getByTestId('end-turn').click();
       await expect(phone.page.getByTestId('end-turn')).toBeHidden();
     }
-    // Every round ends with a minigame.
-    await playNumberGuess(host, phones, phones.map((_, i) => (i % 10) + 1));
+    // Every round ends with a minigame; play whichever one this round has.
+    await playMinigameForRound(host, phones, phones.map((_, i) => (i % 10) + 1));
     await host.getByTestId('continue').click();
   }
 

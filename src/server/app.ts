@@ -41,8 +41,8 @@ export async function startGameServer(opts: GameServerOptions) {
   app.use(express.json());
   if (opts.enableTestApi) {
     app.post('/__test/reset', async (req, res) => {
-      const { roomCode, seed, script } = req.body ?? {};
-      const code = await rooms.newRoom({ roomCode, seed, script });
+      const { roomCode, seed, script, rules } = req.body ?? {};
+      const code = await rooms.newRoom({ roomCode, seed, script, rules });
       res.json({ roomCode: code });
     });
   }

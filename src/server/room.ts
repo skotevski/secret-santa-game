@@ -3,6 +3,7 @@ import type { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
+import { RULES, type Rules } from '../shared/config';
 import {
   EV,
   type CommandEnvelope,
@@ -64,11 +65,16 @@ export class RoomManager {
     this.ticker.unref();
   }
 
-  /** `script` (tests only) fixes every random draw in order: die rolls and minigame targets. */
-  async newRoom(overrides: { roomCode?: string; seed?: number; script?: number[] } = {}): Promise<string> {
+  /**
+   * `script` (tests only) fixes every random draw in order: die rolls and minigame targets.
+   * `rules` (tests only) overrides individual rules on top of the defaults, e.g. a shorter Tap Frenzy
+   * duration so a real-time minigame doesn't make the e2e suite slow.
+   */
+  async newRoom(overrides: { roomCode?: string; seed?: number; script?: number[]; rules?: Partial<Rules> } = {}): Promise<string> {
     const code = overrides.roomCode ?? this.opts.roomCode ?? randomRoomCode();
     const seed = overrides.seed ?? this.opts.seed;
     const rng = overrides.script ? scriptedRng(overrides.script) : seed === undefined ? secureRng : seededRng(seed);
+    const rules = overrides.rules ? { ...RULES, ...overrides.rules } : undefined;
     const hostWasConnected = this.hostSocketId !== null;
     // Every existing player/guest connection belongs to the expired room.
     for (const [socketId, s] of this.sessions) {
@@ -79,7 +85,7 @@ export class RoomManager {
     }
     this.tokens.clear();
     this.seatSockets.clear();
-    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
+    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     this.engine.setHostConnected(hostWasConnected, Date.now());
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
@@ -155,6 +161,13 @@ export class RoomManager {
     });
 
     socket.on(EV.sync, () => this.sendSnapshot(socket));
+
+    // NTP-style clock sync (see `useServerClock` on the client): no auth needed, it reveals nothing but the
+    // server's clock, and every connection kind (host, player, guest) needs it for real-time countdowns.
+    socket.on(EV.clockSync, (payload: { t0?: unknown }, ack?: (r: { t0: number; serverNow: number }) => void) => {
+      if (typeof ack !== 'function') return;
+      ack({ t0: typeof payload?.t0 === 'number' ? payload.t0 : 0, serverNow: Date.now() });
+    });
 
     socket.on('disconnect', () => {
       const session = this.sessions.get(socket.id);

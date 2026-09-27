@@ -113,7 +113,10 @@ export function useGameConnection(getAuth: () => HandshakeAuth) {
     socket.connect();
   }, []);
 
-  return { snapshot, status, authError, send, emitJoin, reconnect };
+  /** For `useServerClock`: the live socket, or null before it connects. Stable identity across renders. */
+  const getSocket = useCallback(() => socketRef.current, []);
+
+  return { snapshot, status, authError, send, emitJoin, reconnect, getSocket };
 }
 
 export const ERROR_TEXT: Record<string, string> = {
@@ -126,6 +129,8 @@ export const ERROR_TEXT: Record<string, string> = {
   cannot_afford: 'Your team cannot afford that.',
   already_submitted: 'You already answered.',
   invalid_input: 'That answer is not valid.',
+  too_early: 'Wait for GO!',
+  too_late: 'Time is up.',
   name_required: 'Please enter a name.',
   name_too_long: 'That name is too long.',
   name_taken: 'Someone already has that name.',

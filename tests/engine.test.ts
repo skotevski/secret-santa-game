@@ -36,14 +36,22 @@ function setup(n = 4, rolls: number[] = []) {
   return { g, rng, ids, host, player, s, team, pos, turnId, roll, endTurn };
 }
 
-/** Plays the board part of a round where nobody lands near the star, then finishes the minigame. */
+/**
+ * Plays the board part of a round where nobody lands near the star, then finishes the minigame.
+ * The default registry now alternates Number Guess and Tap Frenzy by round, so this only drives Number
+ * Guess's own input shape; on a Tap Frenzy round it just closes submissions early (nobody taps), same as
+ * "nobody answers" for Number Guess: both mean no rewards, which is all these particular tests check.
+ */
 function playMinigame(t: ReturnType<typeof setup>, guesses: Record<string, number>, target: number) {
-  t.rng.next(target);
   const mg = () => t.s().minigame!;
   expect(t.s().phase).toBe('minigameInstructions');
+  const numberGuess = mg().gameId === 'number-guess';
+  if (numberGuess) t.rng.next(target);
   expect(t.host({ type: 'startMinigame', instanceId: mg().instanceId }).ok).toBe(true);
-  for (const [pid, guess] of Object.entries(guesses)) {
-    expect(t.player(pid, { type: 'minigameInput', instanceId: mg().instanceId, input: { guess } })).toEqual({ ok: true });
+  if (numberGuess) {
+    for (const [pid, guess] of Object.entries(guesses)) {
+      expect(t.player(pid, { type: 'minigameInput', instanceId: mg().instanceId, input: { guess } })).toEqual({ ok: true });
+    }
   }
   if (t.s().phase === 'minigameSubmissions') t.host({ type: 'closeSubmissions', instanceId: mg().instanceId });
   expect(t.s().phase).toBe('minigameResults');

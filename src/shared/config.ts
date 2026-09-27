@@ -18,6 +18,11 @@ export const RULES = {
   guessMin: 1,
   guessMax: 10,
   missingGuessPenalty: 10,
+  /** Tap Frenzy: countdown before taps count, then the live tapping window (both ms). */
+  tapFrenzyCountdownMs: 3_000,
+  tapFrenzyDurationMs: 10_000,
+  /** A tap-rate report above this (taps/second, since the window opened) is clamped, not trusted. */
+  tapFrenzyMaxTapsPerSecond: 15,
   maxNameLength: 16,
 };
 

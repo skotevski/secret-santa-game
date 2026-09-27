@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
+import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
 import { CLIENT_MINIGAMES } from './minigames';
@@ -25,11 +26,12 @@ function safeSet(key: string, value: string | null) {
 
 export function PhoneApp({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
-  const { snapshot, status, authError, send, emitJoin, reconnect } = useGameConnection(() => ({
+  const { snapshot, status, authError, send, emitJoin, reconnect, getSocket } = useGameConnection(() => ({
     role: 'player',
     room,
     token: tokenRef.current ?? undefined,
   }));
+  const serverNow = useServerClock(getSocket);
 
   // The server no longer knows this seat (e.g. host removed us in the lobby): forget it and come back as a guest.
   useEffect(() => {
@@ -73,7 +75,16 @@ export function PhoneApp({ room }: { room: string }) {
     );
   }
 
-  return <PlayerView s={snapshot.public} me={snapshot.me} online={status === 'connected'} status={status} send={send} />;
+  return (
+    <PlayerView
+      s={snapshot.public}
+      me={snapshot.me}
+      online={status === 'connected'}
+      status={status}
+      send={send}
+      serverNow={serverNow}
+    />
+  );
 }
 
 function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<string | null>; offline: boolean }) {
@@ -113,12 +124,14 @@ function PlayerView({
   online,
   status,
   send,
+  serverNow,
 }: {
   s: PublicState;
   me: PlayerPrivateState;
   online: boolean;
   status: Parameters<typeof StatusPill>[0]['status'];
   send: (c: PlayerCommand) => Promise<{ ok: boolean; error?: string }>;
+  serverNow: () => number;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,6 +250,13 @@ function PlayerView({
           disabled={disabled}
           canSubmit={can('minigameInput')}
           submit={(input) => act({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input })}
+          // Fire-and-forget: a real-time game's frequent reports must never toggle the phone's busy state
+          // (that would disable the tap target for the round trip and throttle taps to network speed).
+          reportInput={(input) => {
+            void send({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input });
+          }}
+          realtime={s.minigame!.realtime}
+          serverNow={serverNow}
         />
       ) : (
         <p>Unknown minigame</p>

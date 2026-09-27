@@ -288,6 +288,35 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 }
 .num.picked { background: var(--accent); }
 
+/* ---------- tap frenzy (real-time minigame) ---------- */
+.tap-countdown { font-size: 4.5em; font-weight: 900; text-align: center; margin: 0.2em 0; }
+.tap-count { font-size: 3.2em; font-weight: 900; text-align: center; margin: 0.1em 0; }
+.tap-target {
+  display: block;
+  width: min(70vw, 280px);
+  aspect-ratio: 1 / 1;
+  margin: 0.6em auto;
+  font: inherit;
+  font-size: 1.6em;
+  font-weight: 900;
+  border: 6px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 10px 0 var(--accent-dark);
+  transition: transform 0.05s, box-shadow 0.05s;
+  touch-action: manipulation;
+  user-select: none;
+}
+.tap-target:active:not(:disabled), .tap-target.pressed { transform: translateY(8px); box-shadow: 0 2px 0 var(--accent-dark); }
+.tap-target:disabled { opacity: 0.6; }
+.tap-bars { display: flex; flex-direction: column; gap: 0.5em; min-width: 320px; margin: 0.4em 0; }
+.tap-bar-row { display: flex; align-items: center; gap: 0.6em; }
+.tap-bar-label { width: 6em; flex-shrink: 0; font-weight: 800; }
+.tap-bar-track { flex: 1; height: 1.5em; background: var(--card-2); border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.tap-bar-fill { display: block; height: 100%; border-radius: 999px 0 0 999px; transition: width 0.15s ease-out; }
+.tap-bar-value { width: 3.2em; text-align: right; font-weight: 800; }
+
 /* ---------- lobby: team wheel and team groups ---------- */
 .wheel-card {
   background: var(--card);
