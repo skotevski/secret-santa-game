@@ -69,6 +69,7 @@ export async function startGameServer(opts: GameServerOptions) {
     io,
     close: () =>
       new Promise<void>((resolve) => {
+        rooms.close();
         io.close();
         server.close(() => resolve());
       }),

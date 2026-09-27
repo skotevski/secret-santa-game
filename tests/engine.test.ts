@@ -517,3 +517,22 @@ describe('rules config', () => {
     expect(RULES).toMatchObject({ boardSize: 12, starSpace: 8, starCost: 10, startingCoins: 10, rounds: 3, coinSpaces: [3, 6, 9] });
   });
 });
+
+describe('game clock', () => {
+  it('takes time only from its inputs and never runs backwards', () => {
+    const g = new GameEngine({ roomCode: 'CLK' });
+    expect(g.clock).toBe(0);
+    g.addPlayer('Ann', 1_000);
+    expect(g.clock).toBe(1_000);
+    g.setHostConnected(true, 500);
+    expect(g.clock).toBe(1_000);
+    g.hostCommand(env({ type: 'autoAssign' }), 2_000);
+    expect(g.clock).toBe(2_000);
+  });
+
+  it('tick advances the clock and reports whether anything changed', () => {
+    const g = new GameEngine({ roomCode: 'CLK' });
+    expect(g.tick(5_000)).toBe(false);
+    expect(g.clock).toBe(5_000);
+  });
+});

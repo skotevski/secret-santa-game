@@ -37,6 +37,9 @@ export function randomRoomCode(): string {
 
 const secureRng: Rng = { int: (min, max) => randomInt(min, max + 1) };
 
+/** How often the engine's clock advances (deadlines, real-time minigames). */
+const TICK_MS = 100;
+
 /**
  * Owns the single active room: binds sockets to seats, routes commands to the engine,
  * and pushes a fresh per-socket snapshot after every change.
@@ -50,8 +53,15 @@ export class RoomManager {
   private qrDataUrl = '';
   private joinUrl = '';
 
+  private ticker: ReturnType<typeof setInterval>;
+
   constructor(private io: Server, private opts: RoomManagerOptions) {
     io.on('connection', (socket) => this.onConnection(socket));
+    this.ticker = setInterval(() => {
+      if (this.engine?.tick(Date.now())) this.broadcast();
+    }, TICK_MS);
+    // Don't keep the process alive just for the clock.
+    this.ticker.unref();
   }
 
   /** `script` (tests only) fixes every random draw in order: die rolls and minigame targets. */
@@ -70,7 +80,7 @@ export class RoomManager {
     this.tokens.clear();
     this.seatSockets.clear();
     this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
-    this.engine.setHostConnected(hostWasConnected);
+    this.engine.setHostConnected(hostWasConnected, Date.now());
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     this.broadcast();
@@ -114,7 +124,7 @@ export class RoomManager {
       const reply = typeof ack === 'function' ? ack : () => {};
       const session = this.sessions.get(socket.id);
       if (session?.role !== 'guest') return reply({ ok: false, error: 'already_seated' });
-      const res = this.engine.addPlayer(String(payload?.name ?? ''));
+      const res = this.engine.addPlayer(String(payload?.name ?? ''), Date.now());
       if (!res.ok) return reply(res);
       const token = randomBytes(24).toString('base64url');
       this.tokens.set(token, res.playerId);
@@ -131,10 +141,10 @@ export class RoomManager {
           await this.newRoom();
           result = { ok: true };
         } else {
-          result = this.engine.hostCommand(env as CommandEnvelope<HostCommand>);
+          result = this.engine.hostCommand(env as CommandEnvelope<HostCommand>, Date.now());
         }
       } else if (session?.role === 'player') {
-        result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>);
+        result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, Date.now());
       } else {
         result = { ok: false, error: 'unauthorized' };
       }
@@ -151,11 +161,11 @@ export class RoomManager {
       this.sessions.delete(socket.id);
       if (session?.role === 'host' && this.hostSocketId === socket.id) {
         this.hostSocketId = null;
-        this.engine.setHostConnected(false);
+        this.engine.setHostConnected(false, Date.now());
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
-        this.engine.setPlayerConnected(session.playerId, false);
+        this.engine.setPlayerConnected(session.playerId, false, Date.now());
         this.broadcast();
       }
     });
@@ -165,7 +175,7 @@ export class RoomManager {
     this.replaceOld(this.hostSocketId);
     this.hostSocketId = socket.id;
     this.sessions.set(socket.id, { role: 'host' });
-    this.engine.setHostConnected(true);
+    this.engine.setHostConnected(true, Date.now());
     this.broadcast();
   }
 
@@ -173,7 +183,7 @@ export class RoomManager {
     this.replaceOld(this.seatSockets.get(playerId) ?? null);
     this.seatSockets.set(playerId, socket.id);
     this.sessions.set(socket.id, { role: 'player', playerId });
-    this.engine.setPlayerConnected(playerId, true);
+    this.engine.setPlayerConnected(playerId, true, Date.now());
     this.broadcast();
   }
 
@@ -202,6 +212,11 @@ export class RoomManager {
     const session = this.sessions.get(socket.id);
     const snap = session && this.snapshotFor(session);
     if (snap) socket.emit(EV.snapshot, snap);
+  }
+
+  /** Stops the clock; the server calls this when shutting down. */
+  close(): void {
+    clearInterval(this.ticker);
   }
 
   broadcast(): void {

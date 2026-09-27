@@ -98,6 +98,12 @@ export class GameEngine {
   private spinCounter = 0;
   private processed = new Map<string, CommandResult>();
   version = 0;
+  /**
+   * Server time in ms of the latest input. The engine never reads the clock (or Math.random) itself: time arrives
+   * as `now` with each input and through `tick`, and randomness through `rng`. Given the same inputs in the same
+   * order, the engine reaches the same state, which is what makes a room replayable after a server restart.
+   */
+  private now = 0;
 
   constructor(opts: EngineOptions) {
     this.roomCode = opts.roomCode;
@@ -109,7 +115,8 @@ export class GameEngine {
 
   // ---------- lobby & connections ----------
 
-  addPlayer(name: string): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
+  addPlayer(name: string, now?: number): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
+    this.at(now);
     if (this.phase !== 'lobby') return { ok: false, error: 'match_started' };
     const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
     if (!clean) return { ok: false, error: 'name_required' };
@@ -134,14 +141,16 @@ export class GameEngine {
     return this.players.some((p) => p.id === id);
   }
 
-  setPlayerConnected(id: PlayerId, connected: boolean): void {
+  setPlayerConnected(id: PlayerId, connected: boolean, now?: number): void {
+    this.at(now);
     const p = this.player(id);
     if (!p || p.connected === connected) return;
     p.connected = connected;
     this.changed();
   }
 
-  setHostConnected(connected: boolean): void {
+  setHostConnected(connected: boolean, now?: number): void {
+    this.at(now);
     if (this.hostConnected === connected) return;
     this.hostConnected = connected;
     this.changed();
@@ -155,13 +164,41 @@ export class GameEngine {
     return this.phase !== 'lobby' && this.phase !== 'matchEnd';
   }
 
+  // ---------- time ----------
+
+  /** The engine's current time (ms), as last given by an input or `tick`. */
+  get clock(): number {
+    return this.now;
+  }
+
+  /**
+   * Moves the engine's clock forward and applies anything that is due (deadlines, real-time minigames).
+   * The server calls this several times a second. Returns true when the state changed and should be broadcast.
+   */
+  tick(now: number): boolean {
+    const before = this.version;
+    this.at(now);
+    this.onTick();
+    return this.version !== before;
+  }
+
+  /** Time-based rules hook in here. Anything that changes state must call `changed()`. */
+  private onTick(): void {}
+
+  /** Time never runs backwards, even if inputs arrive with an older timestamp. */
+  private at(now: number | undefined): void {
+    if (now !== undefined && now > this.now) this.now = now;
+  }
+
   // ---------- commands ----------
 
-  playerCommand(playerId: PlayerId, env: CommandEnvelope<PlayerCommand>): CommandResult {
+  playerCommand(playerId: PlayerId, env: CommandEnvelope<PlayerCommand>, now?: number): CommandResult {
+    this.at(now);
     return this.dedupe(`player:${playerId}`, env, (cmd) => this.applyPlayer(playerId, cmd as PlayerCommand));
   }
 
-  hostCommand(env: CommandEnvelope<HostCommand>): CommandResult {
+  hostCommand(env: CommandEnvelope<HostCommand>, now?: number): CommandResult {
+    this.at(now);
     return this.dedupe('host', env, (cmd) => this.applyHost(cmd as HostCommand));
   }
 
