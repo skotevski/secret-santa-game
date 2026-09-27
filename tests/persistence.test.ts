@@ -205,10 +205,14 @@ describe('persistence', () => {
     await tick();
     expect(await command(host2.socket, { type: 'startMinigame', instanceId: host2.last().public.minigame!.instanceId })).toEqual({ ok: true });
     await tick();
-    for (const [i, p] of playersAgain.entries()) {
-      expect(
-        await command(p.socket, { type: 'minigameInput', instanceId: host2.last().public.minigame!.instanceId, input: { guess: 1 + i } }),
-      ).toEqual({ ok: true });
+    const mg2 = host2.last().public.minigame!;
+    if (mg2.gameId === 'number-guess') {
+      for (const [i, p] of playersAgain.entries()) {
+        expect(await command(p.socket, { type: 'minigameInput', instanceId: mg2.instanceId, input: { guess: 1 + i } })).toEqual({ ok: true });
+      }
+    } else {
+      // Rounds alternate with the real-time Tap Frenzy; the host ends it early rather than waiting out the clock.
+      expect(await command(host2.socket, { type: 'closeSubmissions', instanceId: mg2.instanceId })).toEqual({ ok: true });
     }
     await host2.next((s) => s.public.phase === 'minigameResults');
     expect(await command(host2.socket, { type: 'continue', instanceId: host2.last().public.minigame!.instanceId })).toEqual({ ok: true });

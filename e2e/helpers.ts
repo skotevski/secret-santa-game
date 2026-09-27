@@ -5,7 +5,7 @@ export const HOST_KEY = 'e2e-host';
 
 export async function resetRoom(
   request: APIRequestContext,
-  body: { roomCode: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings> },
+  body: { roomCode: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings>; rules?: Record<string, unknown> },
 ) {
   const res = await request.post('/__test/reset', { data: body });
   expect(res.ok()).toBeTruthy();
@@ -89,6 +89,40 @@ export async function playNumberGuess(host: Page, phones: Phone[], guesses: (num
   if (close) await host.getByTestId('close-submissions').click();
   await expect(host.getByTestId('target')).toBeVisible();
   for (const p of phones) await expect(p.page.getByTestId('minigame-result')).toBeVisible();
+}
+
+/** Readies everyone, starts, taps a few times once the countdown ends, and waits for results. */
+export async function playTapFrenzy(host: Page, phones: Phone[], tapsEach = 5) {
+  await expect(host.getByTestId('start-minigame')).toBeVisible();
+  for (const p of phones) {
+    await p.page.getByTestId('ready').click();
+    await expect(p.page.getByTestId('waiting-start')).toBeVisible();
+  }
+  await expect(host.getByTestId('ready-count')).toHaveText(`Ready: ${phones.length} of ${phones.length}`);
+  await host.getByTestId('start-minigame').click();
+  // Wait out the countdown: the tap target only appears once the live window opens.
+  for (const p of phones) await expect(p.page.getByTestId('tap-target')).toBeVisible({ timeout: 15_000 });
+  for (const p of phones) {
+    for (let i = 0; i < tapsEach; i++) {
+      // The target disables itself (then the whole phone view changes) once the live window closes.
+      // A short window plus many phones can race this between the check and the click landing, so treat
+      // any failed click here as "window's closed, stop tapping this phone" rather than a real test failure.
+      try {
+        await p.page.getByTestId('tap-target').click({ timeout: 300 });
+      } catch {
+        break;
+      }
+    }
+  }
+  await expect(host.getByTestId('tap-results')).toBeVisible({ timeout: 20_000 });
+  for (const p of phones) await expect(p.page.getByTestId('minigame-result')).toBeVisible();
+}
+
+/** Plays whichever minigame the current round has: reads the game id off the host's instructions panel. */
+export async function playMinigameForRound(host: Page, phones: Phone[], guesses: (number | null)[]) {
+  const gameId = await host.getByTestId('phase-panel').getAttribute('data-minigame');
+  if (gameId === 'tap-frenzy') return playTapFrenzy(host, phones);
+  return playNumberGuess(host, phones, guesses);
 }
 
 export async function teamNumbers(host: Page, team: string) {

@@ -66,6 +66,13 @@ export interface PublicMinigame {
   /** Minigame-specific public view. Never contains hidden answers before results. */
   view: unknown;
   results: MinigameResultSummary | null;
+  /**
+   * Real-time minigames only, once started: absolute server-clock ms for the countdown end / live window end.
+   * Null before the host starts it and for turn-based games. Clients compare against `serverNow()`
+   * (see `useServerClock`), never against their own unsynced clock, and a reconnecting client resyncs
+   * correctly from these same absolute values.
+   */
+  realtime: { startsAt: number; endsAt: number } | null;
 }
 
 export interface Standing {
@@ -189,6 +196,8 @@ export const EV = {
   replaced: 'replaced',
   /** Sent to a player's own socket when the host removes them mid-match, then the socket is disconnected. */
   removed: 'removed',
+  /** NTP-style ping used by `useServerClock`: client sends `t0`, server acks with its own clock reading. */
+  clockSync: 'clock_sync',
 } as const;
 
 export interface HandshakeAuth {

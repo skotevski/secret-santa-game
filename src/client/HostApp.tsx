@@ -3,6 +3,7 @@ import type { MatchSettings } from '../shared/config';
 import { nextSpinTeam, startProblem } from '../shared/lobby';
 import type { HostCommand, PublicPlayer, PublicState } from '../shared/types';
 import { Board } from './Board';
+import { useServerClock } from './clock';
 import { errorText, useGameConnection } from './connection';
 import { useCountdown } from './countdown';
 import { CLIENT_MINIGAMES } from './minigames';
@@ -26,7 +27,8 @@ function readHostKey(): string {
 
 export function HostApp() {
   const [hostKey] = useState(readHostKey);
-  const { snapshot, status, send } = useGameConnection(() => ({ role: 'host', hostKey }));
+  const { snapshot, status, send, getSocket } = useGameConnection(() => ({ role: 'host', hostKey }));
+  const serverNow = useServerClock(getSocket);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,12 +98,12 @@ export function HostApp() {
         </div>
         {boardPhase ? (
           <div className="hud-bottom">
-            <HostPhasePanel s={s} run={run} disabled={disabled} />
+            <HostPhasePanel s={s} run={run} disabled={disabled} serverNow={serverNow} />
           </div>
         ) : (
           <div className="modal-backdrop">
             <div className="modal">
-              <HostPhasePanel s={s} run={run} disabled={disabled} />
+              <HostPhasePanel s={s} run={run} disabled={disabled} serverNow={serverNow} />
             </div>
           </div>
         )}
@@ -436,7 +438,17 @@ function Counter({ value, testId }: { value: number; testId: string }) {
   );
 }
 
-function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCommand) => void; disabled: boolean }) {
+function HostPhasePanel({
+  s,
+  run,
+  disabled,
+  serverNow,
+}: {
+  s: PublicState;
+  run: (c: HostCommand) => void;
+  disabled: boolean;
+  serverNow: () => number;
+}) {
   const name = (id?: string) => s.players.find((p) => p.id === id)?.name ?? '';
   const mg = s.minigame;
   // At most one of these applies at a time in practice (away only while disconnected, roll only in
@@ -488,7 +500,7 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
     }
     case 'minigameInstructions':
       return (
-        <div className="panel" data-testid="phase-panel">
+        <div className="panel" data-testid="phase-panel" data-minigame={mg!.gameId}>
           <h2>Minigame: {mg!.title}</h2>
           <ol>
             {mg!.instructions.map((l, i) => (
@@ -518,7 +530,7 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
               </span>
             ))}
           </div>
-          {Screen && <Screen view={mg!.view} state={s} />}
+          {Screen && <Screen view={mg!.view} state={s} realtime={mg!.realtime} serverNow={serverNow} />}
           <button className="btn" disabled={disabled} onClick={() => run({ type: 'closeSubmissions', instanceId: mg!.instanceId })} data-testid="close-submissions">
             Close submissions
           </button>

@@ -65,6 +65,8 @@ interface MinigameRun {
   state: unknown;
   ready: Set<PlayerId>;
   results: { rewards: Record<TeamId, number>; details: unknown } | null;
+  /** Real-time games only: absolute server time for the live window, set once the host starts it. */
+  realtime: { startsAt: number; endsAt: number } | null;
 }
 
 export interface EngineOptions {
@@ -82,6 +84,13 @@ const MAX_COMMAND_ID = 64;
 
 const fail = (error: string): CommandResult => ({ ok: false, error });
 const OK: CommandResult = { ok: true };
+/**
+ * High-frequency real-time inputs (tap reports every ~150-250ms) get their own small, bounded dedupe store
+ * instead of the main `processed` map, so a long tapping burst can't grow it without limit. One-shot commands
+ * (roll, buyStar, minigameInput on a turn-based game, …) are rare enough per match that the main map is left
+ * unbounded, same as before. See `dedupeStoreFor`.
+ */
+const MAX_REALTIME_DEDUPE = 64;
 
 /**
  * Authoritative game engine. Pure in-memory logic; knows nothing about sockets or rendering.
@@ -114,6 +123,8 @@ export class GameEngine {
   private lastSpin: WheelSpin | null = null;
   private spinCounter = 0;
   private processed = new Map<string, CommandResult>();
+  /** Bounded dedupe store for high-frequency real-time inputs; see `MAX_REALTIME_DEDUPE`. */
+  private realtimeInputDedupe = new Map<string, CommandResult>();
   version = 0;
   /**
    * Server time in ms of the latest input. The engine never reads the clock (or Math.random) itself: time arrives
@@ -211,6 +222,7 @@ export class GameEngine {
   /** Time-based rules hook in here. Anything that changes state must call `changed()`. */
   private onTick(): void {
     this.syncPauseTracking();
+    this.tickMinigame();
     if (this.isPaused || !this.turn) return;
     const turn = this.turn;
     if (turn.awayDeadline !== null && this.now >= turn.awayDeadline) {
@@ -233,7 +245,8 @@ export class GameEngine {
   /**
    * Keeps `pauseStartedAt` in sync with `isPaused`, and shifts any live deadlines forward by however
    * long the match was paused, so pausing freezes the remaining time instead of losing it: a turn
-   * that had 4s left when paused still has 4s left when the match resumes, whenever that is.
+   * that had 4s left when paused still has 4s left when the match resumes, whenever that is. The same
+   * applies to a real-time minigame's countdown and live window.
    */
   private syncPauseTracking(): void {
     const paused = this.isPaused;
@@ -244,8 +257,14 @@ export class GameEngine {
     if (this.pauseStartedAt === null) return;
     const delta = this.now - this.pauseStartedAt;
     this.pauseStartedAt = null;
-    if (delta <= 0 || !this.turn) return;
+    if (delta <= 0) return;
+    const rt = this.minigame?.realtime;
+    if (rt) {
+      rt.startsAt += delta;
+      rt.endsAt += delta;
+    }
     const t = this.turn;
+    if (!t) return;
     if (t.awayDeadline !== null) t.awayDeadline += delta;
     if (t.rollDeadline !== null) t.rollDeadline += delta;
     if (t.turnEndDeadline !== null) t.turnEndDeadline += delta;
@@ -254,6 +273,28 @@ export class GameEngine {
   /** Time never runs backwards, even if inputs arrive with an older timestamp. */
   private at(now: number | undefined): void {
     if (now !== undefined && now > this.now) this.now = now;
+  }
+
+  /**
+   * Real-time minigames only: advances any live per-tick game state and auto-finishes exactly at `endsAt`.
+   * Kept as its own call from `onTick()` so other clock-driven rules can sit beside it without colliding.
+   */
+  private tickMinigame(): void {
+    const mg = this.minigame;
+    if (!mg || !mg.realtime || this.phase !== 'minigameSubmissions') return;
+    // Paused freezes the live window: deadlines are shifted forward on resume instead (see `syncPauseTracking`).
+    if (this.isPaused) return;
+    if (mg.def.tick) {
+      const next = mg.def.tick(mg.state, this.now, mg.ctx!);
+      if (next !== mg.state) {
+        mg.state = next;
+        this.changed();
+      }
+    }
+    if (this.now >= mg.realtime.endsAt) {
+      this.finishMinigame();
+      this.changed();
+    }
   }
 
   // ---------- commands ----------
@@ -275,12 +316,34 @@ export class GameEngine {
     if (!command || typeof command !== 'object' || typeof (command as { type?: unknown }).type !== 'string')
       return fail('malformed');
     const key = `${actor}|${commandId}`;
-    const prior = this.processed.get(key);
+    const store = this.dedupeStoreFor(command as { type: string });
+    const prior = store.get(key);
     if (prior) return prior.ok ? { ok: true, duplicate: true } : prior;
     const result = apply(command);
-    this.processed.set(key, result);
+    store.set(key, result);
+    if (store === this.realtimeInputDedupe) {
+      // FIFO eviction: oldest reports are the ones least likely to still be in flight or retried.
+      while (store.size > MAX_REALTIME_DEDUPE) {
+        const oldest = store.keys().next().value;
+        if (oldest === undefined) break;
+        store.delete(oldest);
+      }
+    }
     if (result.ok) this.changed();
     return result;
+  }
+
+  /**
+   * Picks which dedupe map a command's result is recorded in. `minigameInput` on a live real-time game can
+   * arrive dozens of times a round (a tap report every ~150-250ms per player), so it gets the small bounded
+   * store instead of growing the main one forever. This is safe because those reports are idempotent by
+   * construction (the handler only ever accepts a total that's gone up, see `tapFrenzy.ts`): if an old
+   * report's id is ever evicted and somehow replayed, re-applying it is a harmless no-op, unlike a one-shot
+   * command such as `roll` where replay must stay blocked for the command's lifetime.
+   */
+  private dedupeStoreFor(command: { type: string }): Map<string, CommandResult> {
+    if (command.type === 'minigameInput' && this.minigame?.realtime) return this.realtimeInputDedupe;
+    return this.processed;
   }
 
   private applyPlayer(playerId: PlayerId, cmd: PlayerCommand): CommandResult {
@@ -334,7 +397,12 @@ export class GameEngine {
         if (this.phase !== 'minigameSubmissions') return fail('wrong_phase');
         if (!this.isCurrentMinigame(cmd.instanceId)) return fail('stale');
         const mg = this.minigame!;
-        const res = mg.def.handleInput(mg.state, playerId, cmd.input, mg.ctx!);
+        // Real-time games only accept input inside the live window; the server's clock decides, never the phone's.
+        if (mg.realtime) {
+          if (this.now < mg.realtime.startsAt) return fail('too_early');
+          if (this.now >= mg.realtime.endsAt) return fail('too_late');
+        }
+        const res = mg.def.handleInput(mg.state, playerId, cmd.input, mg.ctx!, this.now);
         if (!res.ok) return res;
         mg.state = res.state;
         if (mg.def.isComplete(mg.state, mg.ctx!)) this.finishMinigame();
@@ -468,8 +536,12 @@ export class GameEngine {
           rules: this.rules,
           rng: this.rng,
         };
-        mg.state = mg.def.init(mg.ctx);
+        mg.state = mg.def.init(mg.ctx, this.now);
         this.phase = 'minigameSubmissions';
+        if (mg.def.realtime) {
+          const cfg = mg.def.realtime(this.rules);
+          mg.realtime = { startsAt: this.now + cfg.countdownMs, endsAt: this.now + cfg.countdownMs + cfg.durationMs };
+        }
         return OK;
       }
       case 'closeSubmissions':
@@ -637,7 +709,11 @@ export class GameEngine {
       state: null,
       ready: new Set(),
       results: null,
+      realtime: null,
     };
+    // Last round's tap reports (if any) can never match this new instanceId anyway; drop them so the
+    // bounded store starts fresh each round rather than slowly filling with entries that will never hit.
+    this.realtimeInputDedupe.clear();
     this.phase = 'minigameInstructions';
   }
 
@@ -708,6 +784,7 @@ export class GameEngine {
         submitted: mg.ctx ? mg.ctx.players.filter((p) => mg.def.hasSubmitted(mg.state, p.id)).map((p) => p.id) : [],
         view: mg.ctx && !mg.results ? mg.def.publicView(mg.state, mg.ctx) : null,
         results: mg.results,
+        realtime: mg.realtime,
       },
       standings: this.standings,
       log: [...this.log],

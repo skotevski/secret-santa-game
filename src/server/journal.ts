@@ -1,3 +1,4 @@
+import type { Rules } from '../shared/config';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HostCommand, PlayerCommand, PlayerId } from '../shared/types';
@@ -18,6 +19,8 @@ export interface JournalHeader {
   /** True for rooms created with a scripted RNG queue (tests). Never replayed. */
   scripted: boolean;
   debug: boolean;
+  /** Rule overrides the room was created with (tests), applied on top of RULES when replaying. */
+  rules?: Partial<Rules>;
   createdAt: number;
 }
 

@@ -3,7 +3,7 @@ import type { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
-import type { MatchSettings } from '../shared/config';
+import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import {
   Journal,
   loadCurrentJournal,
@@ -94,12 +94,19 @@ export class RoomManager {
   }
 
   /**
-   * `script` and `settings` (tests only): `script` fixes every random draw in order (die rolls and
-   * minigame targets); `settings` applies match pacing overrides (e.g. disabling the auto end turn
-   * timer) right away, before any player joins.
+   * Test-only overrides: `script` fixes every random draw in order (die rolls and minigame targets);
+   * `settings` applies match pacing overrides (e.g. disabling the auto end turn timer) before anyone
+   * joins; `rules` overrides individual rules on top of the defaults (e.g. a shorter Tap Frenzy so a
+   * real-time minigame doesn't make the e2e suite slow). Rules are recorded in the journal header.
    */
   async newRoom(
-    overrides: { roomCode?: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings> } = {},
+    overrides: {
+      roomCode?: string;
+      seed?: number;
+      script?: number[];
+      settings?: Partial<MatchSettings>;
+      rules?: Partial<Rules>;
+    } = {},
   ): Promise<string> {
     const code = overrides.roomCode ?? this.opts.roomCode ?? randomRoomCode();
     const scripted = !!overrides.script;
@@ -107,6 +114,7 @@ export class RoomManager {
     // dice. Scripted rooms (tests) aren't replayable; see journal.ts.
     const seed = scripted ? undefined : overrides.seed ?? this.opts.seed ?? randomInt(0, 0x100000000);
     const rng: Rng = scripted ? scriptedRng(overrides.script!) : seededRng(seed!);
+    const rules = overrides.rules ? { ...RULES, ...overrides.rules } : undefined;
     const hostWasConnected = this.hostSocketId !== null;
     // Every existing player/guest connection belongs to the expired room.
     for (const [socketId, s] of this.sessions) {
@@ -117,13 +125,14 @@ export class RoomManager {
     }
     this.tokens.clear();
     this.seatSockets.clear();
-    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
+    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
     this.journal = startNewJournal(this.opts.dataDir, {
       roomCode: code,
       seed,
       scripted,
       debug: !!this.opts.debug,
+      rules: overrides.rules,
       createdAt,
     });
     this.engine.setHostConnected(hostWasConnected, createdAt);
@@ -178,7 +187,12 @@ export class RoomManager {
   /** Rebuilds an engine (and the seat-token map) from a journal, in order. Throws on any inconsistency. */
   private replay(header: JournalHeader, entries: JournalEntry[]): void {
     const rng = seededRng(header.seed!);
-    const engine = new GameEngine({ roomCode: header.roomCode, rng, debug: header.debug });
+    const engine = new GameEngine({
+      roomCode: header.roomCode,
+      rng,
+      debug: header.debug,
+      rules: header.rules ? { ...RULES, ...header.rules } : undefined,
+    });
     const tokens = new Map<string, PlayerId>();
     for (const e of entries) {
       switch (e.kind) {
@@ -296,6 +310,13 @@ export class RoomManager {
     });
 
     socket.on(EV.sync, () => this.sendSnapshot(socket));
+
+    // NTP-style clock sync (see `useServerClock` on the client): no auth needed, it reveals nothing but the
+    // server's clock, and every connection kind (host, player, guest) needs it for real-time countdowns.
+    socket.on(EV.clockSync, (payload: { t0?: unknown }, ack?: (r: { t0: number; serverNow: number }) => void) => {
+      if (typeof ack !== 'function') return;
+      ack({ t0: typeof payload?.t0 === 'number' ? payload.t0 : 0, serverNow: Date.now() });
+    });
 
     socket.on('disconnect', () => {
       const session = this.sessions.get(socket.id);

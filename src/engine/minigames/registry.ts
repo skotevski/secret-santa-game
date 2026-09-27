@@ -1,4 +1,5 @@
 import { numberGuess } from './numberGuess';
+import { tapFrenzy } from './tapFrenzy';
 import type { MinigameDefinition } from './types';
 
 export class MinigameRegistry {
@@ -26,5 +27,6 @@ export class MinigameRegistry {
 }
 
 export function defaultRegistry(): MinigameRegistry {
-  return new MinigameRegistry().register(numberGuess);
+  // Rounds cycle through these in order: Number Guess, Tap Frenzy, Number Guess, …
+  return new MinigameRegistry().register(numberGuess).register(tapFrenzy);
 }
