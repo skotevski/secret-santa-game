@@ -3,6 +3,7 @@ import type { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
+import type { MatchSettings } from '../shared/config';
 import {
   EV,
   type CommandEnvelope,
@@ -64,8 +65,14 @@ export class RoomManager {
     this.ticker.unref();
   }
 
-  /** `script` (tests only) fixes every random draw in order: die rolls and minigame targets. */
-  async newRoom(overrides: { roomCode?: string; seed?: number; script?: number[] } = {}): Promise<string> {
+  /**
+   * `script` and `settings` (tests only): `script` fixes every random draw in order (die rolls and
+   * minigame targets); `settings` applies match pacing overrides (e.g. disabling the auto end turn
+   * timer) right away, before any player joins.
+   */
+  async newRoom(
+    overrides: { roomCode?: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings> } = {},
+  ): Promise<string> {
     const code = overrides.roomCode ?? this.opts.roomCode ?? randomRoomCode();
     const seed = overrides.seed ?? this.opts.seed;
     const rng = overrides.script ? scriptedRng(overrides.script) : seed === undefined ? secureRng : seededRng(seed);
@@ -81,6 +88,9 @@ export class RoomManager {
     this.seatSockets.clear();
     this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
     this.engine.setHostConnected(hostWasConnected, Date.now());
+    if (overrides.settings) {
+      this.engine.hostCommand({ commandId: 'test-settings', command: { type: 'setSettings', settings: overrides.settings } }, Date.now());
+    }
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     this.broadcast();
@@ -137,11 +147,13 @@ export class RoomManager {
       const session = this.sessions.get(socket.id);
       let result: CommandResult;
       if (session?.role === 'host') {
-        if ((env?.command as HostCommand | undefined)?.type === 'newRoom') {
+        const hostCmd = (env?.command as HostCommand | undefined)?.type === 'newRoom' ? null : (env as CommandEnvelope<HostCommand>);
+        if (!hostCmd) {
           await this.newRoom();
           result = { ok: true };
         } else {
-          result = this.engine.hostCommand(env as CommandEnvelope<HostCommand>, Date.now());
+          result = this.engine.hostCommand(hostCmd, Date.now());
+          if (result.ok && !result.duplicate && hostCmd.command.type === 'removePlayer') this.kickPlayer(hostCmd.command.playerId);
         }
       } else if (session?.role === 'player') {
         result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, Date.now());
@@ -169,6 +181,15 @@ export class RoomManager {
         this.broadcast();
       }
     });
+  }
+
+  /** Tells a just-removed player's own socket (if still connected) and disconnects it. */
+  private kickPlayer(playerId: PlayerId): void {
+    const socketId = this.seatSockets.get(playerId);
+    if (!socketId) return;
+    const sock = this.io.sockets.sockets.get(socketId);
+    sock?.emit(EV.removed);
+    sock?.disconnect(true);
   }
 
   private bindHost(socket: Socket): void {

@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 import { joinPhones, openHost, playNumberGuess, resetRoom, startMatch } from './helpers';
 
 test('ten isolated phones in five teams finish a three-round match', async ({ browser, request }) => {
-  await resetRoom(request, { roomCode: 'FULL', seed: 7 });
+  // Auto end turn is off here: with ten phones taking turns one at a time, a slow CI run could
+  // otherwise have the timer end a turn out from under an in-flight Playwright step.
+  await resetRoom(request, { roomCode: 'FULL', seed: 7, settings: { autoEndTurnSec: null } });
   const { host } = await openHost(browser);
   await expect(host.getByTestId('join-url')).toHaveText(`http://127.0.0.1:${process.env.E2E_PORT ?? 4173}/join/FULL`);
 
