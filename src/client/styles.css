@@ -108,6 +108,8 @@ h1, h2 { margin: 0 0 0.5em; font-weight: 900; }
 .join-card { text-align: center; max-width: 340px; }
 .join-card img { border-radius: 12px; border: 3px solid var(--ink); }
 .join-url { font-weight: 800; word-break: break-all; }
+.settings-card { background: var(--card); border: 4px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25); padding: 1.2em; min-width: 220px; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: 0.35em 0; font-weight: 700; }
 .roster { flex: 1; min-width: 340px; }
 .roster ul { list-style: none; padding: 0; }
 .roster li { display: flex; align-items: center; gap: 0.6em; padding: 0.45em 0; font-size: 1.1em; font-weight: 700; border-bottom: 2px solid var(--card-2); }
@@ -132,6 +134,24 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
   align-items: start;
 }
 .hud-controls { gap: 0.6em; }
+
+.manage-players { position: relative; }
+.manage-players-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 4;
+  min-width: 220px;
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: 16px;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.25);
+  padding: 0.6em 0.8em;
+}
+.manage-players-row { display: flex; align-items: center; gap: 0.5em; padding: 0.3em 0; font-weight: 700; white-space: nowrap; }
+.manage-players-row .name { flex: 1; }
 
 .teams { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .team {
@@ -193,6 +213,17 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 .hud-bottom .panel h2 { margin: 0; font-size: 1.7em; }
 .hud-bottom .panel p { margin: 0; }
 .hud-bottom .debug-tools { margin: 0; padding: 0 0 0 0.9em; border-top: 0; border-left: 2px dashed #b58bd0; }
+.phase-heading { display: flex; align-items: baseline; gap: 0.5em; }
+.countdown {
+  font-size: 0.55em;
+  font-weight: 900;
+  background: var(--accent);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.1em 0.6em;
+  white-space: nowrap;
+}
 
 .modal-backdrop {
   position: absolute;
@@ -251,7 +282,7 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 }
 .phone .muted { color: #f0f9ff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); }
 .phone h1, .phone h2 { text-shadow: 0 2px 0 var(--ink); }
-.phone .results .muted, .phone .standings .muted { color: var(--muted); text-shadow: none; }
+.phone .results .muted, .phone .standings .muted, .phone .phone-stats .muted { color: var(--muted); text-shadow: none; }
 .phone .panel, .phone .results, .phone .standings { color: var(--ink); }
 .phone.join input { width: 100%; font: inherit; font-size: 1.3em; font-weight: 700; padding: 0.7em; border-radius: 14px; border: 3px solid var(--ink); }
 .phone-head { display: flex; justify-content: space-between; align-items: center; }
@@ -287,6 +318,35 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
   box-shadow: 0 4px 0 var(--ink);
 }
 .num.picked { background: var(--accent); }
+
+/* ---------- tap frenzy (real-time minigame) ---------- */
+.tap-countdown { font-size: 4.5em; font-weight: 900; text-align: center; margin: 0.2em 0; }
+.tap-count { font-size: 3.2em; font-weight: 900; text-align: center; margin: 0.1em 0; }
+.tap-target {
+  display: block;
+  width: min(70vw, 280px);
+  aspect-ratio: 1 / 1;
+  margin: 0.6em auto;
+  font: inherit;
+  font-size: 1.6em;
+  font-weight: 900;
+  border: 6px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 10px 0 var(--accent-dark);
+  transition: transform 0.05s, box-shadow 0.05s;
+  touch-action: manipulation;
+  user-select: none;
+}
+.tap-target:active:not(:disabled), .tap-target.pressed { transform: translateY(8px); box-shadow: 0 2px 0 var(--accent-dark); }
+.tap-target:disabled { opacity: 0.6; }
+.tap-bars { display: flex; flex-direction: column; gap: 0.5em; min-width: 320px; margin: 0.4em 0; }
+.tap-bar-row { display: flex; align-items: center; gap: 0.6em; }
+.tap-bar-label { width: 6em; flex-shrink: 0; font-weight: 800; }
+.tap-bar-track { flex: 1; height: 1.5em; background: var(--card-2); border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.tap-bar-fill { display: block; height: 100%; border-radius: 999px 0 0 999px; transition: width 0.15s ease-out; }
+.tap-bar-value { width: 3.2em; text-align: right; font-weight: 800; }
 
 /* ---------- lobby: team wheel and team groups ---------- */
 .wheel-card {

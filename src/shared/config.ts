@@ -1,27 +1,91 @@
 /**
  * Playtest defaults. Every numeric rule lives here so it can be tuned in one place.
+ *
+ * Economy tuning (see `scripts/simulate-economy.ts` for the simulation these were chosen from, and
+ * this agent's report for the before/after numbers): starting coins (6) sit below the star cost (8)
+ * so a team can never buy on its first pass, and has to bank at least one coin-space landing first.
+ * Coin and loss spaces pay/cost the same amount (3) so one bad landing roughly cancels one good one
+ * rather than the board trending in either direction on its own. Across 4/8/16-player simulated
+ * matches this keeps the winning team's star count centred around 1-2 (occasionally 3) over the
+ * default 3 rounds, instead of the old 10-starting/10-cost setup where the first team to arrive
+ * bought instantly and every "CAN BUY" badge lit up from turn one.
  */
 export const RULES = {
   boardSize: 12,
   coinSpaces: [3, 6, 9] as number[],
   coinSpaceReward: 3,
+  /** Red "coin-loss" spaces (Mario Party style): landing here costs a team coins, never below 0. */
+  loseSpaces: [1, 5, 10] as number[],
+  loseSpaceAmount: 3,
   starSpace: 8,
-  startingCoins: 10,
-  starCost: 10,
+  startingCoins: 6,
+  starCost: 8,
   rounds: 3,
   dieSides: 6,
   /** Fewest players for a normal match: enough for two teams. No upper limit. */
   minPlayers: 3,
   /** Most players on one team. A team of one is fine (odd player counts). */
   teamSize: 2,
-  minigameWinReward: 5,
+  /** Slightly richer than the coin-space reward so a minigame win is worth chasing on its own. */
+  minigameWinReward: 6,
   guessMin: 1,
   guessMax: 10,
   missingGuessPenalty: 10,
+  /** Tap Frenzy: countdown before taps count, then the live tapping window (both ms). */
+  tapFrenzyCountdownMs: 3_000,
+  tapFrenzyDurationMs: 10_000,
+  /** A tap-rate report above this (taps/second, since the window opened) is clamped, not trusted. */
+  tapFrenzyMaxTapsPerSecond: 15,
   maxNameLength: 16,
 };
 
 export type Rules = typeof RULES;
+
+/**
+ * Host-tunable pacing settings for a match, set in the lobby (see `validateSettings`). Unlike `RULES`,
+ * these can change per room; `GameEngine` keeps its own copy, starting from `DEFAULT_SETTINGS`.
+ */
+export interface MatchSettings {
+  /** Board rounds before the match ends. */
+  rounds: number;
+  /** Seconds after a move finishes before the turn ends itself. `null` = off. */
+  autoEndTurnSec: number | null;
+  /** Seconds a disconnected active player is given before their turn (or pending star decision) is skipped for them. `null` = off. */
+  awaySkipSec: number | null;
+  /** Seconds a connected active player is given to roll before the server rolls for them. `null` = off. */
+  rollTimerSec: number | null;
+}
+
+/** Allowed values for each setting; used for both validation and building the lobby's option lists. */
+export const SETTINGS_OPTIONS = {
+  roundsMin: 1,
+  roundsMax: 10,
+  autoEndTurnSec: [null, 5, 10, 15] as (number | null)[],
+  awaySkipSec: [null, 15, 30, 60] as (number | null)[],
+  rollTimerSec: [null, 30, 60] as (number | null)[],
+};
+
+export const DEFAULT_SETTINGS: MatchSettings = {
+  rounds: RULES.rounds,
+  autoEndTurnSec: 10,
+  awaySkipSec: 30,
+  rollTimerSec: null,
+};
+
+/**
+ * Applies `partial` on top of `current` and returns the merged settings, or an error code if the
+ * result would be out of range. Never mutates `current`.
+ */
+export function validateSettings(partial: Partial<MatchSettings>, current: MatchSettings): MatchSettings | string {
+  if (!partial || typeof partial !== 'object') return 'malformed';
+  const next: MatchSettings = { ...current, ...partial };
+  if (!Number.isInteger(next.rounds) || next.rounds < SETTINGS_OPTIONS.roundsMin || next.rounds > SETTINGS_OPTIONS.roundsMax)
+    return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.autoEndTurnSec.includes(next.autoEndTurnSec)) return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.awaySkipSec.includes(next.awaySkipSec)) return 'invalid_settings';
+  if (!SETTINGS_OPTIONS.rollTimerSec.includes(next.rollTimerSec)) return 'invalid_settings';
+  return next;
+}
 
 export interface TeamDef {
   id: string;

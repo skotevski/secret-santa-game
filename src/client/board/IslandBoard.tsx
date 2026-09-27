@@ -1,14 +1,15 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PublicState } from '../../shared/types';
+import { CoinLoss } from './CoinLoss';
 import { CoinShower } from './CoinShower';
 import { DiceBlock } from './DiceBlock';
 import { Pawn } from './Pawn';
 import { SPACE_R, VIEW_H, VIEW_W, spacePoints, trailPathD, type Point } from './path';
 import { Scenery } from './Scenery';
-import { useBoardAnimation, useReducedMotion } from './useBoardAnimation';
+import { STAR_MOVE_MS, useBoardAnimation, useReducedMotion, type StarMove } from './useBoardAnimation';
 import './board.css';
 
-type SpaceKind = 'start' | 'coin' | 'star' | 'plain';
+type SpaceKind = 'start' | 'coin' | 'lose' | 'star' | 'plain';
 
 /** Keeps the dice block clear of the team cards across the top of the screen. */
 const DICE_MIN_Y = 200;
@@ -43,12 +44,13 @@ export function IslandBoard({ state }: { state: PublicState }) {
   const { rules } = state;
   const spaces = useMemo(() => spacePoints(rules.boardSize), [rules.boardSize]);
   const trailD = useMemo(() => trailPathD(), []);
-  const signAt = useMemo(() => priceSignAnchor(spaces, rules.starSpace), [spaces, rules.starSpace]);
+  // The sign (and the gold space styling) follow the live star, not its starting position.
+  const signAt = useMemo(() => priceSignAnchor(spaces, state.starSpace), [spaces, state.starSpace]);
   const reduced = useReducedMotion();
-  const { shownPos, hopCount, dice, coinShowers } = useBoardAnimation(state, reduced);
+  const { shownPos, hopCount, dice, coinShowers, starMove } = useBoardAnimation(state, reduced);
 
   const kindOf = (i: number): SpaceKind =>
-    i === rules.starSpace ? 'star' : rules.coinSpaces.includes(i) ? 'coin' : i === 0 ? 'start' : 'plain';
+    i === state.starSpace ? 'star' : rules.coinSpaces.includes(i) ? 'coin' : rules.loseSpaces.includes(i) ? 'lose' : i === 0 ? 'start' : 'plain';
   const teamColor = (id: string | null) => state.teams.find((t) => t.id === id)?.color ?? '#888';
   // While a roll plays out, the spotlight stays on the mover even though the server has moved on to the next turn.
   const focusId = dice?.playerId ?? state.turn?.activePlayerId;
@@ -94,6 +96,7 @@ export function IslandBoard({ state }: { state: PublicState }) {
             y={pt.y}
             kind={kindOf(i)}
             reward={rules.coinSpaceReward}
+            loss={rules.loseSpaceAmount}
             names={state.players.filter((p) => p.position === i).map((p) => p.name)}
           />
         ))}
@@ -117,20 +120,76 @@ export function IslandBoard({ state }: { state: PublicState }) {
         {coinShowers.flatMap((c) =>
           c.playerIds.map((id) => {
             const w = pawns.find((pw) => pw.p.id === id);
-            return w && <CoinShower key={`${c.key}-${id}`} x={w.x} y={w.y} amount={c.amount} />;
+            if (!w) return null;
+            return c.kind === 'loss' ? (
+              <CoinLoss key={`${c.key}-${id}`} x={w.x} y={w.y} amount={c.amount} />
+            ) : (
+              <CoinShower key={`${c.key}-${id}`} x={w.x} y={w.y} amount={c.amount} />
+            );
           }),
         )}
       </g>
       {dice && diceAt && <DiceBlock key={dice.key} x={diceAt.x} y={diceAt.y} value={dice.value} spinning={dice.spinning} sides={rules.dieSides} />}
-      <PriceSign x={signAt.x} y={signAt.y} cost={rules.starCost} />
+      {starMove && <StarFlight key={starMove.key} move={starMove} spaces={spaces} reduced={reduced} />}
+      {starMove && <StarMovedBanner key={`banner-${starMove.key}`} />}
+      <PriceSign x={signAt.x} y={signAt.y} cost={rules.starCost} reduced={reduced} />
     </svg>
   );
 }
 
-/** Signboard beside the star space's lighthouse: the one place the cost of a star is spelled out on the board itself. */
-function PriceSign({ x, y, cost }: { x: number; y: number; cost: number }) {
+/**
+ * The "the star moved!" moment: a star icon that flies from the old space to the new one (a plain
+ * jump under reduced motion), while the gold space styling has already flipped instantly underneath.
+ */
+function StarFlight({ move, spaces, reduced }: { move: StarMove; spaces: Point[]; reduced: boolean }) {
+  const from = spaces[((move.from % spaces.length) + spaces.length) % spaces.length];
+  const to = spaces[((move.to % spaces.length) + spaces.length) % spaces.length];
+  const [at, setAt] = useState(reduced ? to : from);
+  useEffect(() => {
+    if (reduced) {
+      setAt(to);
+      return;
+    }
+    setAt(from);
+    // Two rAFs: the first commits the starting position, the second (a frame later) changes it, so the
+    // browser has something to transition *from* rather than jumping straight to the target.
+    const raf1 = requestAnimationFrame(() => {
+      const raf2 = requestAnimationFrame(() => setAt(to));
+      cleanup = () => cancelAnimationFrame(raf2);
+    });
+    let cleanup = () => cancelAnimationFrame(raf1);
+    return () => cleanup();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by move.key at the call site; from/to are stable per key
+  }, [move.key, reduced]);
   return (
-    <g className="bs-sign" transform={`translate(${x} ${y})`} data-testid="star-price-sign">
+    <g className="star-flight" style={{ transform: `translate(${at.x}px, ${at.y}px)`, transitionDuration: reduced ? '0ms' : `${STAR_MOVE_MS - 200}ms` }}>
+      <path className="bs-star-icon" d={starPath(24, 11)} transform="scale(1 0.8) translate(0 -30)" />
+    </g>
+  );
+}
+
+/** A short banner announcing the star's move, above the board. */
+function StarMovedBanner() {
+  return (
+    // Position on the outer group: the inner one's CSS animation sets `transform`, which would override it.
+    // y 170 sits below the team cards across the top of the screen.
+    <g transform={`translate(${VIEW_W / 2} 170)`}>
+      <g className="star-banner">
+        <rect x={-150} y={-26} width={300} height={52} rx={18} />
+        <text y={2}>The star moved!</text>
+      </g>
+    </g>
+  );
+}
+
+/** Signboard beside the star space's lighthouse: the one place the cost of a star is spelled out on the board itself. */
+function PriceSign({ x, y, cost, reduced }: { x: number; y: number; cost: number; reduced: boolean }) {
+  return (
+    <g
+      className="bs-sign"
+      style={{ transform: `translate(${x}px, ${y}px)`, transitionDuration: reduced ? '0ms' : `${STAR_MOVE_MS}ms` }}
+      data-testid="star-price-sign"
+    >
       <rect className="bs-sign-post" x={-6} y={0} width={12} height={58} rx={3} />
       <ellipse className="bs-sign-post-shadow" cx={0} cy={58} rx={16} ry={5} />
       <g transform="translate(0 -6)">
@@ -157,7 +216,23 @@ function PriceSign({ x, y, cost }: { x: number; y: number; cost: number }) {
 }
 
 /** `names` are the players on this space per the server (not the animation), for screen readers and tests. */
-function Space({ i, x, y, kind, reward, names }: { i: number; x: number; y: number; kind: SpaceKind; reward: number; names: string[] }) {
+function Space({
+  i,
+  x,
+  y,
+  kind,
+  reward,
+  loss,
+  names,
+}: {
+  i: number;
+  x: number;
+  y: number;
+  kind: SpaceKind;
+  reward: number;
+  loss: number;
+  names: string[];
+}) {
   const ry = SPACE_R * 0.62;
   return (
     <g className={`bs bs-${kind}`} transform={`translate(${x} ${y})`} data-testid={`space-${i}`}>
@@ -169,6 +244,12 @@ function Space({ i, x, y, kind, reward, names }: { i: number; x: number; y: numb
         <g className="bs-coin-icon">
           <ellipse rx={15} ry={12} />
           <text y={5}>+{reward}</text>
+        </g>
+      )}
+      {kind === 'lose' && (
+        <g className="bs-lose-icon">
+          <ellipse rx={15} ry={12} />
+          <text y={5}>-{loss}</text>
         </g>
       )}
       {kind === 'star' && <path className="bs-star-icon" d={starPath(19, 8.5)} transform="scale(1 0.8)" />}

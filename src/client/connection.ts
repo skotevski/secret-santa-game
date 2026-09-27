@@ -9,7 +9,7 @@ import {
   type Snapshot,
 } from '../shared/types';
 
-export type ConnStatus = 'connecting' | 'connected' | 'offline' | 'ended' | 'replaced' | 'authError';
+export type ConnStatus = 'connecting' | 'connected' | 'offline' | 'ended' | 'replaced' | 'authError' | 'removed';
 
 /** Works on plain-http LAN origins, where crypto.randomUUID is unavailable. */
 export function newCommandId(): string {
@@ -62,6 +62,10 @@ export function useGameConnection(getAuth: () => HandshakeAuth) {
       setAuthError(e.reason);
       setStatus('authError');
     });
+    socket.on(EV.removed, () => {
+      terminal.current = true;
+      setStatus('removed');
+    });
 
     // Phones that lock/sleep often drop the socket; reconnect as soon as the page is visible again.
     const onVisible = () => {
@@ -113,7 +117,10 @@ export function useGameConnection(getAuth: () => HandshakeAuth) {
     socket.connect();
   }, []);
 
-  return { snapshot, status, authError, send, emitJoin, reconnect };
+  /** For `useServerClock`: the live socket, or null before it connects. Stable identity across renders. */
+  const getSocket = useCallback(() => socketRef.current, []);
+
+  return { snapshot, status, authError, send, emitJoin, reconnect, getSocket };
 }
 
 export const ERROR_TEXT: Record<string, string> = {
@@ -126,6 +133,8 @@ export const ERROR_TEXT: Record<string, string> = {
   cannot_afford: 'Your team cannot afford that.',
   already_submitted: 'You already answered.',
   invalid_input: 'That answer is not valid.',
+  too_early: 'Wait for GO!',
+  too_late: 'Time is up.',
   name_required: 'Please enter a name.',
   name_too_long: 'That name is too long.',
   name_taken: 'Someone already has that name.',
@@ -140,6 +149,8 @@ export const ERROR_TEXT: Record<string, string> = {
   players_disconnected: 'Everyone must be connected to start.',
   no_players: 'Add at least one player.',
   debug_only: 'Only available when the server runs with --debug.',
+  invalid_settings: 'Those settings are not valid.',
+  malformed: 'That request was not valid.',
 };
 
 export const errorText = (code: string) => ERROR_TEXT[code] ?? `Not allowed (${code}).`;

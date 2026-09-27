@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import type { MatchSettings } from '../shared/config';
 import { nextSpinTeam, startProblem } from '../shared/lobby';
 import type { HostCommand, PublicPlayer, PublicState } from '../shared/types';
 import { Board } from './Board';
+import { useServerClock } from './clock';
 import { errorText, useGameConnection } from './connection';
+import { useCountdown } from './countdown';
 import { CLIENT_MINIGAMES } from './minigames';
 import { TeamWheel } from './wheel/TeamWheel';
 import { useSpinReveal } from './wheel/useSpinReveal';
@@ -24,7 +27,8 @@ function readHostKey(): string {
 
 export function HostApp() {
   const [hostKey] = useState(readHostKey);
-  const { snapshot, status, send } = useGameConnection(() => ({ role: 'host', hostKey }));
+  const { snapshot, status, send, getSocket } = useGameConnection(() => ({ role: 'host', hostKey }));
+  const serverNow = useServerClock(getSocket);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,6 +84,7 @@ export function HostApp() {
                 {s.paused ? 'Resume' : 'Pause'}
               </button>
             )}
+            {s.phase !== 'matchEnd' && <ManagePlayers s={s} run={run} disabled={disabled} />}
             <StatusPill status={status} />
           </div>
         </header>
@@ -93,12 +98,12 @@ export function HostApp() {
         </div>
         {boardPhase ? (
           <div className="hud-bottom">
-            <HostPhasePanel s={s} run={run} disabled={disabled} />
+            <HostPhasePanel s={s} run={run} disabled={disabled} serverNow={serverNow} />
           </div>
         ) : (
           <div className="modal-backdrop">
             <div className="modal">
-              <HostPhasePanel s={s} run={run} disabled={disabled} />
+              <HostPhasePanel s={s} run={run} disabled={disabled} serverNow={serverNow} />
             </div>
           </div>
         )}
@@ -197,6 +202,7 @@ function Lobby({
         </p>
         <p className="muted">Scan with a phone on the same Wi-Fi. Room code {s.roomCode}.</p>
       </div>
+      <SettingsPanel s={s} run={run} disabled={disabled} />
       <div className="wheel-card">
         <h2>Team wheel</h2>
         <p className="wheel-next">
@@ -282,6 +288,74 @@ function Lobby({
   );
 }
 
+/** Lobby only: pacing settings for the match (rounds, auto end turn, away skip, roll timer). */
+function SettingsPanel({ s, run, disabled }: { s: PublicState; run: (c: HostCommand) => void; disabled: boolean }) {
+  const set = (patch: Partial<MatchSettings>) => run({ type: 'setSettings', settings: patch });
+  const optValue = (v: number | null) => (v === null ? 'off' : String(v));
+  const optParse = (v: string) => (v === 'off' ? null : Number(v));
+  return (
+    <div className="settings-card" data-testid="settings-panel">
+      <h2>Match settings</h2>
+      <label className="settings-row">
+        <span>Rounds</span>
+        <select
+          value={s.settings.rounds}
+          disabled={disabled}
+          onChange={(e) => set({ rounds: Number(e.target.value) })}
+          data-testid="settings-rounds"
+        >
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="settings-row">
+        <span>Auto end turn</span>
+        <select
+          value={optValue(s.settings.autoEndTurnSec)}
+          disabled={disabled}
+          onChange={(e) => set({ autoEndTurnSec: optParse(e.target.value) })}
+          data-testid="settings-auto-end-turn"
+        >
+          <option value="off">Off</option>
+          <option value="5">5s</option>
+          <option value="10">10s</option>
+          <option value="15">15s</option>
+        </select>
+      </label>
+      <label className="settings-row">
+        <span>Away players</span>
+        <select
+          value={optValue(s.settings.awaySkipSec)}
+          disabled={disabled}
+          onChange={(e) => set({ awaySkipSec: optParse(e.target.value) })}
+          data-testid="settings-away-skip"
+        >
+          <option value="off">Off</option>
+          <option value="15">15s</option>
+          <option value="30">30s</option>
+          <option value="60">60s</option>
+        </select>
+      </label>
+      <label className="settings-row">
+        <span>Roll timer</span>
+        <select
+          value={optValue(s.settings.rollTimerSec)}
+          disabled={disabled}
+          onChange={(e) => set({ rollTimerSec: optParse(e.target.value) })}
+          data-testid="settings-roll-timer"
+        >
+          <option value="off">Off</option>
+          <option value="30">30s</option>
+          <option value="60">60s</option>
+        </select>
+      </label>
+    </div>
+  );
+}
+
 function Teams({ s }: { s: PublicState }) {
   return (
     <div className={`teams ${s.teams.length > 5 ? 'many' : ''}`} data-testid="teams">
@@ -321,6 +395,40 @@ function Teams({ s }: { s: PublicState }) {
   );
 }
 
+/** Host control, shown during a match: remove a player from the turn order. Their team keeps its score. */
+function ManagePlayers({ s, run, disabled }: { s: PublicState; run: (c: HostCommand) => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="manage-players">
+      <button className="btn small" disabled={disabled} onClick={() => setOpen((o) => !o)} data-testid="manage-players-toggle">
+        Players
+      </button>
+      {open && (
+        <div className="manage-players-menu" data-testid="manage-players-menu">
+          {s.players.length === 0 && <p className="muted small">No players.</p>}
+          {s.players.map((p) => (
+            <div key={p.id} className="manage-players-row" data-testid={`manage-player-${p.name}`}>
+              <span className={`dot ${p.connected ? 'on' : 'off'}`} />
+              <span className="name">{p.name}</span>
+              <button
+                className="btn small"
+                disabled={disabled}
+                onClick={() => {
+                  run({ type: 'removePlayer', playerId: p.id });
+                  setOpen(false);
+                }}
+                data-testid={`remove-player-${p.name}`}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A number that pops briefly whenever it changes. */
 function Counter({ value, testId }: { value: number; testId: string }) {
   return (
@@ -330,9 +438,28 @@ function Counter({ value, testId }: { value: number; testId: string }) {
   );
 }
 
-function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCommand) => void; disabled: boolean }) {
+function HostPhasePanel({
+  s,
+  run,
+  disabled,
+  serverNow,
+}: {
+  s: PublicState;
+  run: (c: HostCommand) => void;
+  disabled: boolean;
+  serverNow: () => number;
+}) {
   const name = (id?: string) => s.players.find((p) => p.id === id)?.name ?? '';
   const mg = s.minigame;
+  // At most one of these applies at a time in practice (away only while disconnected, roll only in
+  // awaitRoll while connected, turn-end only in turnEnd); showing whichever is running is enough.
+  const awaySecs = useCountdown(s.turn?.awayDeadline ?? null, s.serverNow);
+  const rollSecs = useCountdown(s.phase === 'awaitRoll' ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
+  const turnEndSecs = useCountdown(s.phase === 'turnEnd' ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
+  // Show whichever timer will actually fire first (e.g. a disconnected player in turnEnd can have
+  // both the away-skip and auto-end-turn timers running at once).
+  const running = [awaySecs, rollSecs, turnEndSecs].filter((v): v is number => v !== null);
+  const countdown = running.length ? Math.min(...running) : null;
   switch (s.phase) {
     case 'awaitRoll':
     case 'starDecision':
@@ -347,7 +474,14 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
       const skipLabel = { awaitRoll: 'Skip turn', starDecision: 'Skip decision (pass)', turnEnd: 'End turn for them' }[s.phase];
       return (
         <div className="panel" data-testid="phase-panel">
-          <h2 data-testid="active-player">{heading}</h2>
+          <div className="phase-heading">
+            <h2 data-testid="active-player">{heading}</h2>
+            {countdown !== null && (
+              <span className="countdown" data-testid="countdown">
+                {countdown}s
+              </span>
+            )}
+          </div>
           {s.phase === 'starDecision' && activeTeam && (
             <p className="muted">
               Buy a ★ for {s.rules.starCost} coins? ({activeTeam.name} has {activeTeam.coins})
@@ -366,7 +500,7 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
     }
     case 'minigameInstructions':
       return (
-        <div className="panel" data-testid="phase-panel">
+        <div className="panel" data-testid="phase-panel" data-minigame={mg!.gameId}>
           <h2>Minigame: {mg!.title}</h2>
           <ol>
             {mg!.instructions.map((l, i) => (
@@ -396,7 +530,7 @@ function HostPhasePanel({ s, run, disabled }: { s: PublicState; run: (c: HostCom
               </span>
             ))}
           </div>
-          {Screen && <Screen view={mg!.view} state={s} />}
+          {Screen && <Screen view={mg!.view} state={s} realtime={mg!.realtime} serverNow={serverNow} />}
           <button className="btn" disabled={disabled} onClick={() => run({ type: 'closeSubmissions', instanceId: mg!.instanceId })} data-testid="close-submissions">
             Close submissions
           </button>

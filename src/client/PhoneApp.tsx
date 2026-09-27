@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
+import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
+import { useCountdown } from './countdown';
 import { CLIENT_MINIGAMES } from './minigames';
 import { useSpinReveal } from './wheel/useSpinReveal';
 
@@ -25,11 +27,12 @@ function safeSet(key: string, value: string | null) {
 
 export function PhoneApp({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
-  const { snapshot, status, authError, send, emitJoin, reconnect } = useGameConnection(() => ({
+  const { snapshot, status, authError, send, emitJoin, reconnect, getSocket } = useGameConnection(() => ({
     role: 'player',
     room,
     token: tokenRef.current ?? undefined,
   }));
+  const serverNow = useServerClock(getSocket);
 
   // The server no longer knows this seat (e.g. host removed us in the lobby): forget it and come back as a guest.
   useEffect(() => {
@@ -52,6 +55,8 @@ export function PhoneApp({ room }: { room: string }) {
         Your seat is now controlled from a newer tab or window. <button className="btn" onClick={() => window.location.reload()}>Take it back</button>
       </EndedScreen>
     );
+  if (status === 'removed')
+    return <EndedScreen title="Removed">You were removed from the game.</EndedScreen>;
   if (!snapshot) return <div className="loading">Connecting…</div>;
 
   if (snapshot.kind === 'guest' || snapshot.kind === 'host') {
@@ -73,7 +78,16 @@ export function PhoneApp({ room }: { room: string }) {
     );
   }
 
-  return <PlayerView s={snapshot.public} me={snapshot.me} online={status === 'connected'} status={status} send={send} />;
+  return (
+    <PlayerView
+      s={snapshot.public}
+      me={snapshot.me}
+      online={status === 'connected'}
+      status={status}
+      send={send}
+      serverNow={serverNow}
+    />
+  );
 }
 
 function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<string | null>; offline: boolean }) {
@@ -113,16 +127,22 @@ function PlayerView({
   online,
   status,
   send,
+  serverNow,
 }: {
   s: PublicState;
   me: PlayerPrivateState;
   online: boolean;
   status: Parameters<typeof StatusPill>[0]['status'];
   send: (c: PlayerCommand) => Promise<{ ok: boolean; error?: string }>;
+  serverNow: () => number;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { spin, landed } = useSpinReveal(s.lastSpin);
+  const can = (a: string) => me.actions.includes(a as never);
+  // Only meaningful while it's this phone's turn to act; null the rest of the time so the label stays plain.
+  const rollSecs = useCountdown(can('roll') ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
+  const endTurnSecs = useCountdown(can('endTurn') ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
   // Keep a fresh wheel result hidden until the shared screen's wheel stops on it.
   const hidden = (id: string) => !!spin && !landed && spin.playerId === id;
   const myTeamId = hidden(me.playerId) ? null : me.teamId;
@@ -131,7 +151,6 @@ function PlayerView({
   const teamColor = (team ?? lobbyTeam)?.color ?? '#666';
   const mate = s.players.find((p) => myTeamId && p.teamId === myTeamId && p.id !== me.playerId && !hidden(p.id));
   const disabled = busy || !online;
-  const can = (a: string) => me.actions.includes(a as never);
 
   const act = async (command: PlayerCommand) => {
     setBusy(true);
@@ -145,6 +164,9 @@ function PlayerView({
 
   const activeName = s.players.find((p) => p.id === s.turn?.activePlayerId)?.name;
   const myPos = s.players.find((p) => p.id === me.playerId)?.position;
+  const activePos = s.players.find((p) => p.id === s.turn?.activePlayerId)?.position;
+  // The mover just landed on a red coin-loss space: shown to them and their teammate alike during turnEnd.
+  const lostOnLanding = s.phase === 'turnEnd' && activePos !== undefined && s.rules.loseSpaces.includes(activePos);
 
   let body: ReactElement;
   switch (s.phase) {
@@ -165,7 +187,7 @@ function PlayerView({
     case 'awaitRoll':
       body = can('roll') ? (
         <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
-          Roll
+          {rollSecs !== null ? `Roll (${rollSecs})` : 'Roll'}
         </button>
       ) : (
         <p className="center muted">Waiting for {activeName} to roll…</p>
@@ -199,13 +221,25 @@ function PlayerView({
           <p className="big">
             You rolled {s.turn!.lastRoll} and moved to space {myPos}.
           </p>
+          {lostOnLanding && (
+            <p className="muted" data-testid="lose-space-message">
+              Ouch, a coin-loss space! -{s.rules.loseSpaceAmount} coins.
+            </p>
+          )}
           <p className="muted">Watch the board, then end your turn.</p>
           <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'endTurn', turnId: s.turn!.turnId })} data-testid="end-turn">
-            End turn
+            {endTurnSecs !== null ? `End turn (${endTurnSecs})` : 'End turn'}
           </button>
         </div>
       ) : (
-        <p className="center muted">Waiting for {activeName} to end their turn…</p>
+        <div className="center">
+          <p className="muted">Waiting for {activeName} to end their turn…</p>
+          {lostOnLanding && (
+            <p className="muted" data-testid="lose-space-message">
+              {activeName} hit a coin-loss space: -{s.rules.loseSpaceAmount} coins.
+            </p>
+          )}
+        </div>
       );
       break;
     case 'minigameInstructions':
@@ -237,6 +271,13 @@ function PlayerView({
           disabled={disabled}
           canSubmit={can('minigameInput')}
           submit={(input) => act({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input })}
+          // Fire-and-forget: a real-time game's frequent reports must never toggle the phone's busy state
+          // (that would disable the tap target for the round trip and throttle taps to network speed).
+          reportInput={(input) => {
+            void send({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input });
+          }}
+          realtime={s.minigame!.realtime}
+          serverNow={serverNow}
         />
       ) : (
         <p>Unknown minigame</p>
