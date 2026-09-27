@@ -1,4 +1,4 @@
-import type { Rules } from './config';
+import type { Rules, TeamDef } from './config';
 
 export type PlayerId = string;
 export type TeamId = string;
@@ -68,6 +68,15 @@ export interface Standing {
   coins: number;
 }
 
+/** The latest team wheel spin, so screens can replay it. */
+export interface WheelSpin {
+  spinId: number;
+  /** Unassigned players on the wheel when it spun, in joining order. */
+  candidates: PlayerId[];
+  playerId: PlayerId;
+  teamId: TeamId;
+}
+
 export interface PublicState {
   roomCode: string;
   version: number;
@@ -79,6 +88,10 @@ export interface PublicState {
   hostConnected: boolean;
   players: PublicPlayer[];
   teams: PublicTeam[];
+  /** Lobby only: the teams players can be put on (one per `teamSize` players, rounded up). */
+  lobbyTeams: TeamDef[];
+  /** Lobby only: the most recent wheel spin, or null. */
+  lastSpin: WheelSpin | null;
   rules: Rules;
   round: number;
   totalRounds: number;
@@ -121,6 +134,10 @@ export type PlayerCommand =
 export type HostCommand =
   | { type: 'assignTeam'; playerId: PlayerId; teamId: TeamId | null }
   | { type: 'autoAssign' }
+  /** Spin the team wheel: a random unassigned player joins the next team in turn. */
+  | { type: 'spinTeam' }
+  /** Take everyone off their team so the wheel can start over. */
+  | { type: 'resetTeams' }
   | { type: 'removePlayer'; playerId: PlayerId }
   | { type: 'startMatch' }
   | { type: 'pause' }

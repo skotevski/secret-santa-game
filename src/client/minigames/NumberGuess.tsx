@@ -58,7 +58,7 @@ export function NumberGuessResults({ details, state }: { details: unknown; state
           <tr>
             <th>Team</th>
             <th>Guesses</th>
-            <th>Score</th>
+            <th>Avg. distance</th>
           </tr>
         </thead>
         <tbody>
@@ -74,7 +74,7 @@ export function NumberGuessResults({ details, state }: { details: unknown; state
                   .map((p) => `${name(p.id)}: ${d.guesses[p.id] ?? '—'}`)
                   .join(', ')}
               </td>
-              <td>{d.teamScores[t.id]}</td>
+              <td>{Number.isInteger(d.teamScores[t.id]) ? d.teamScores[t.id] : d.teamScores[t.id].toFixed(1)}</td>
             </tr>
           ))}
         </tbody>

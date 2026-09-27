@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { TEAM_DEFS } from '../shared/config';
-import { startProblem } from '../shared/lobby';
-import type { HostCommand, PublicState } from '../shared/types';
+import { nextSpinTeam, startProblem } from '../shared/lobby';
+import type { HostCommand, PublicPlayer, PublicState } from '../shared/types';
 import { Board } from './Board';
 import { errorText, useGameConnection } from './connection';
 import { CLIENT_MINIGAMES } from './minigames';
+import { TeamWheel } from './wheel/TeamWheel';
+import { useSpinReveal } from './wheel/useSpinReveal';
 import { EndedScreen, Standings, StatusPill } from './common';
 
 const HOST_KEY_STORAGE = 'hostKey';
@@ -149,9 +150,44 @@ function Lobby({
   run: (c: HostCommand) => void;
   disabled: boolean;
 }) {
+  const { spin, landed } = useSpinReveal(s.lastSpin);
+  // While the wheel turns, the player it picked still shows as waiting, so the screen doesn't give it away.
+  const shownTeam = (p: PublicPlayer) => (spin && !landed && p.id === spin.playerId ? null : p.teamId);
+  const players = s.players.map((p) => ({ ...p, teamId: shownTeam(p) }));
+  const waiting = players.filter((p) => !p.teamId);
+  const wheelNames = spin ? spin.candidates.map((id) => s.players.find((p) => p.id === id)!).filter(Boolean) : waiting;
+  const teamName = (id: string | null) => s.lobbyTeams.find((t) => t.id === id)?.name ?? '';
+  const nextTeam = spin ? spin.teamId : nextSpinTeam(s.players, s.rules);
   const teamCount = (id: string) => s.players.filter((p) => p.teamId === id).length;
   const problemCode = startProblem(s.players, s.rules, s.debug);
   const problem = problemCode && errorText(problemCode);
+  // The latest result stays up until the next spin (and shows at once with reduced motion).
+  const result = spin ? (landed ? spin : null) : s.lastSpin;
+  const resultPlayer = result && s.players.find((p) => p.id === result.playerId);
+
+  const row = (p: PublicPlayer) => (
+    <li key={p.id} data-testid={`roster-${p.name}`}>
+      <span className={`dot ${p.connected ? 'on' : 'off'}`} />
+      <span className="name">{p.name}</span>
+      <select
+        value={shownTeam(p) ?? ''}
+        disabled={disabled || !!spin}
+        aria-label={`Team for ${p.name}`}
+        onChange={(e) => run({ type: 'assignTeam', playerId: p.id, teamId: e.target.value || null })}
+      >
+        <option value="">No team</option>
+        {s.lobbyTeams.map((t) => (
+          <option key={t.id} value={t.id} disabled={t.id !== p.teamId && teamCount(t.id) >= s.rules.teamSize}>
+            {t.name} ({teamCount(t.id)}/{s.rules.teamSize})
+          </option>
+        ))}
+      </select>
+      <button className="btn small" disabled={disabled} onClick={() => run({ type: 'removePlayer', playerId: p.id })}>
+        Remove
+      </button>
+    </li>
+  );
+
   return (
     <div className="lobby">
       <div className="join-card">
@@ -161,56 +197,83 @@ function Lobby({
         </p>
         <p className="muted">Scan with a phone on the same Wi-Fi. Room code {s.roomCode}.</p>
       </div>
+      <div className="wheel-card">
+        <h2>Team wheel</h2>
+        <p className="wheel-next">
+          {nextTeam ? (
+            <>
+              Spinning for <b>Team {teamName(nextTeam)}</b>
+            </>
+          ) : s.players.length > 0 ? (
+            'Everyone has a team!'
+          ) : (
+            'Waiting for players to join…'
+          )}
+        </p>
+        <TeamWheel names={wheelNames} landOn={spin} />
+        <p key={result?.spinId} className={`wheel-result ${result ? 'show' : ''}`} data-testid="spin-result">
+          {resultPlayer ? `${resultPlayer.name} joins Team ${teamName(result!.teamId)}!` : '\u00a0'}
+        </p>
+        <button
+          className="btn primary wide"
+          disabled={disabled || !!spin || waiting.length === 0}
+          onClick={() => run({ type: 'spinTeam' })}
+          data-testid="spin-wheel"
+        >
+          Spin the wheel
+        </button>
+      </div>
       <div className="roster">
-        <h2>
-          Players ({s.players.length}/{s.rules.maxPlayers})
-        </h2>
+        <h2>Players ({s.players.length})</h2>
         {s.players.length === 0 && <p className="muted">Waiting for players to join…</p>}
-        <ul>
-          {s.players.map((p) => (
-            <li key={p.id} data-testid={`roster-${p.name}`}>
-              <span className={`dot ${p.connected ? 'on' : 'off'}`} />
-              <span className="name">{p.name}</span>
-              <select
-                value={p.teamId ?? ''}
-                disabled={disabled}
-                onChange={(e) => run({ type: 'assignTeam', playerId: p.id, teamId: e.target.value || null })}
-              >
-                <option value="">No team</option>
-                {TEAM_DEFS.map((t) => (
-                  <option key={t.id} value={t.id} disabled={t.id !== p.teamId && teamCount(t.id) >= s.rules.teamSize}>
-                    {t.name} ({teamCount(t.id)}/{s.rules.teamSize})
-                  </option>
-                ))}
-              </select>
-              <button className="btn small" disabled={disabled} onClick={() => run({ type: 'removePlayer', playerId: p.id })}>
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
+        {s.lobbyTeams.map((t) => {
+          const members = players.filter((p) => p.teamId === t.id);
+          return (
+            <div key={t.id} className="roster-team" style={{ ['--team' as string]: t.color }} data-testid={`lobby-team-${t.id}`}>
+              <div className="roster-team-head">
+                <b>Team {t.name}</b>
+                <span className="muted small">
+                  {members.length}/{s.rules.teamSize}
+                </span>
+              </div>
+              {members.length > 0 && <ul>{members.map((p) => row(s.players.find((x) => x.id === p.id)!))}</ul>}
+            </div>
+          );
+        })}
+        {waiting.length > 0 && (
+          <div className="roster-team waiting">
+            <div className="roster-team-head">
+              <b>Waiting for the wheel</b>
+              <span className="muted small">{waiting.length}</span>
+            </div>
+            <ul>{waiting.map((p) => row(s.players.find((x) => x.id === p.id)!))}</ul>
+          </div>
+        )}
         <div className="row">
-          <button className="btn" disabled={disabled || s.players.length === 0} onClick={() => run({ type: 'autoAssign' })} data-testid="auto-assign">
-            Pair in join order
-          </button>
-          <button className="btn primary" disabled={disabled || !!problem} onClick={() => run({ type: 'startMatch' })} data-testid="start-match">
+          <button className="btn primary" disabled={disabled || !!problem || !!spin} onClick={() => run({ type: 'startMatch' })} data-testid="start-match">
             Start match
           </button>
+          <button className="btn" disabled={disabled || s.players.length === 0 || !!spin} onClick={() => run({ type: 'autoAssign' })} data-testid="auto-assign">
+            Skip the wheel (join order)
+          </button>
+          <button
+            className="btn"
+            disabled={disabled || !!spin || s.players.every((p) => !p.teamId)}
+            onClick={() => run({ type: 'resetTeams' })}
+            data-testid="reset-teams"
+          >
+            Reset teams
+          </button>
           {s.debug && (
-            <button
-              className="btn"
-              disabled={disabled || s.players.length >= s.rules.maxPlayers}
-              onClick={() => run({ type: 'addTestPlayer' })}
-              data-testid="add-test-player"
-            >
+            <button className="btn" disabled={disabled} onClick={() => run({ type: 'addTestPlayer' })} data-testid="add-test-player">
               Add test player
             </button>
           )}
         </div>
         {s.debug && (
           <p className="muted small">
-            Debug mode: any player count, teams of one and offline players are allowed. Test players have no phone; play
-            their turns from this screen.
+            Debug mode: one player, one team and offline players are allowed. Test players have no phone; play their turns
+            from this screen.
           </p>
         )}
         {problem && <p className="muted">{problem}</p>}
@@ -221,7 +284,7 @@ function Lobby({
 
 function Teams({ s }: { s: PublicState }) {
   return (
-    <div className="teams" data-testid="teams">
+    <div className={`teams ${s.teams.length > 5 ? 'many' : ''}`} data-testid="teams">
       {s.teams.map((t) => (
         <div key={t.id} className="team" style={{ ['--team' as string]: t.color }} data-testid={`team-${t.id}`}>
           <div className="team-head">
