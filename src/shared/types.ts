@@ -111,6 +111,8 @@ export interface PublicState {
   /** Lobby only: the most recent wheel spin, or null. */
   lastSpin: WheelSpin | null;
   rules: Rules;
+  /** Where the star currently sits. Starts at `rules.starSpace` and relocates each time a team buys one. */
+  starSpace: number;
   round: number;
   totalRounds: number;
   turn: TurnInfo | null;

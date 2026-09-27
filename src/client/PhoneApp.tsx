@@ -164,6 +164,9 @@ function PlayerView({
 
   const activeName = s.players.find((p) => p.id === s.turn?.activePlayerId)?.name;
   const myPos = s.players.find((p) => p.id === me.playerId)?.position;
+  const activePos = s.players.find((p) => p.id === s.turn?.activePlayerId)?.position;
+  // The mover just landed on a red coin-loss space: shown to them and their teammate alike during turnEnd.
+  const lostOnLanding = s.phase === 'turnEnd' && activePos !== undefined && s.rules.loseSpaces.includes(activePos);
 
   let body: ReactElement;
   switch (s.phase) {
@@ -218,13 +221,25 @@ function PlayerView({
           <p className="big">
             You rolled {s.turn!.lastRoll} and moved to space {myPos}.
           </p>
+          {lostOnLanding && (
+            <p className="muted" data-testid="lose-space-message">
+              Ouch, a coin-loss space! -{s.rules.loseSpaceAmount} coins.
+            </p>
+          )}
           <p className="muted">Watch the board, then end your turn.</p>
           <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'endTurn', turnId: s.turn!.turnId })} data-testid="end-turn">
             {endTurnSecs !== null ? `End turn (${endTurnSecs})` : 'End turn'}
           </button>
         </div>
       ) : (
-        <p className="center muted">Waiting for {activeName} to end their turn…</p>
+        <div className="center">
+          <p className="muted">Waiting for {activeName} to end their turn…</p>
+          {lostOnLanding && (
+            <p className="muted" data-testid="lose-space-message">
+              {activeName} hit a coin-loss space: -{s.rules.loseSpaceAmount} coins.
+            </p>
+          )}
+        </div>
       );
       break;
     case 'minigameInstructions':

@@ -122,6 +122,8 @@ export class GameEngine {
   private log: string[] = [];
   private lastSpin: WheelSpin | null = null;
   private spinCounter = 0;
+  /** Where the star currently sits; relocates on each purchase. Starts at `rules.starSpace`. */
+  private starSpace: number;
   private processed = new Map<string, CommandResult>();
   /** Bounded dedupe store for high-frequency real-time inputs; see `MAX_REALTIME_DEDUPE`. */
   private realtimeInputDedupe = new Map<string, CommandResult>();
@@ -139,6 +141,7 @@ export class GameEngine {
     this.debug = opts.debug ?? false;
     this.rng = opts.rng ?? mathRng;
     this.registry = opts.registry ?? defaultRegistry();
+    this.starSpace = this.rules.starSpace;
   }
 
   // ---------- lobby & connections ----------
@@ -372,7 +375,9 @@ export class GameEngine {
           if (team.coins < this.rules.starCost) return fail('cannot_afford');
           team.coins -= this.rules.starCost;
           team.stars += 1;
-          this.addLog(`${me.name} bought a star for ${team.name}`);
+          const from = this.starSpace;
+          this.starSpace = this.pickNewStarSpace(from);
+          this.addLog(`${me.name} bought a star for ${team.name}; a new one appears at space ${this.starSpace}`);
         } else {
           this.addLog(`${me.name} passed on the star`);
         }
@@ -500,6 +505,7 @@ export class GameEngine {
         this.teams.sort((a, b) => order(a.id) - order(b.id));
         this.lastSpin = null;
         this.players.forEach((p) => (p.position = 0));
+        this.starSpace = this.rules.starSpace;
         this.round = 1;
         this.addLog('Match started');
         this.startTurn(0);
@@ -626,7 +632,7 @@ export class GameEngine {
   }
 
   /**
-   * Moves the active piece one space at a time, pausing at the star space if a purchase is possible.
+   * Moves the active piece one space at a time, pausing at the (current) star space if a purchase is possible.
    * Once the move is done the turn waits in `turnEnd` for the player (or the host) to end it.
    */
   private continueMove(): void {
@@ -636,7 +642,7 @@ export class GameEngine {
     while ((turn.stepsRemaining ?? 0) > 0) {
       p.position = (p.position + 1) % this.rules.boardSize;
       turn.stepsRemaining! -= 1;
-      if (p.position === this.rules.starSpace && !turn.starOffered) {
+      if (p.position === this.starSpace && !turn.starOffered) {
         turn.starOffered = true;
         if (team.coins >= this.rules.starCost) {
           this.phase = 'starDecision';
@@ -646,12 +652,36 @@ export class GameEngine {
         this.addLog(`${team.name} needs ${this.rules.starCost} coins for a star (has ${team.coins})`);
       }
     }
+    this.applyLanding(p, team);
+    this.phase = 'turnEnd';
+    this.refreshTurnDeadlines();
+  }
+
+  /** A space's landing effect (coin gain or coin loss), independent of whether the star also sits there. */
+  private applyLanding(p: Player, team: Team): void {
     if (this.rules.coinSpaces.includes(p.position)) {
       team.coins += this.rules.coinSpaceReward;
       this.addLog(`${p.name} landed on ${p.position}: +${this.rules.coinSpaceReward} coins for ${team.name}`);
+    } else if (this.rules.loseSpaces.includes(p.position)) {
+      const lost = Math.min(this.rules.loseSpaceAmount, team.coins);
+      if (lost > 0) {
+        team.coins -= lost;
+        this.addLog(`${p.name} landed on ${p.position}: -${lost} coins for ${team.name}`);
+      }
     }
-    this.phase = 'turnEnd';
-    this.refreshTurnDeadlines();
+  }
+
+  /**
+   * Where the star reappears after a purchase: never the start space, never the space it was just
+   * bought from, and — so it isn't an immediate re-buy for the same team — not directly adjacent to
+   * that space either. Falls back to "anywhere but the old space" if the board is too small for that.
+   */
+  private pickNewStarSpace(prev: number): number {
+    const n = this.rules.boardSize;
+    const excluded = new Set([0, prev, (prev - 1 + n) % n, (prev + 1) % n]);
+    const wide = Array.from({ length: n }, (_, i) => i).filter((i) => !excluded.has(i));
+    const pool = wide.length > 0 ? wide : Array.from({ length: n }, (_, i) => i).filter((i) => i !== prev);
+    return pool[this.rng.int(0, pool.length - 1)];
   }
 
   /** Same outcome as the host's Skip turn, used both for that command and for the away-skip timer. */
@@ -763,6 +793,7 @@ export class GameEngine {
       lobbyTeams: this.phase === 'lobby' ? lobbyTeams(this.players.length, this.rules.teamSize) : [],
       lastSpin: this.phase === 'lobby' && this.lastSpin ? { ...this.lastSpin, candidates: [...this.lastSpin.candidates] } : null,
       rules: this.rules,
+      starSpace: this.starSpace,
       round: this.round,
       totalRounds: this.settings.rounds,
       turn: this.turn && {

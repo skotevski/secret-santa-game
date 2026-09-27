@@ -1,20 +1,33 @@
 /**
  * Playtest defaults. Every numeric rule lives here so it can be tuned in one place.
+ *
+ * Economy tuning (see `scripts/simulate-economy.ts` for the simulation these were chosen from, and
+ * this agent's report for the before/after numbers): starting coins (6) sit below the star cost (8)
+ * so a team can never buy on its first pass, and has to bank at least one coin-space landing first.
+ * Coin and loss spaces pay/cost the same amount (3) so one bad landing roughly cancels one good one
+ * rather than the board trending in either direction on its own. Across 4/8/16-player simulated
+ * matches this keeps the winning team's star count centred around 1-2 (occasionally 3) over the
+ * default 3 rounds, instead of the old 10-starting/10-cost setup where the first team to arrive
+ * bought instantly and every "CAN BUY" badge lit up from turn one.
  */
 export const RULES = {
   boardSize: 12,
   coinSpaces: [3, 6, 9] as number[],
   coinSpaceReward: 3,
+  /** Red "coin-loss" spaces (Mario Party style): landing here costs a team coins, never below 0. */
+  loseSpaces: [1, 5, 10] as number[],
+  loseSpaceAmount: 3,
   starSpace: 8,
-  startingCoins: 10,
-  starCost: 10,
+  startingCoins: 6,
+  starCost: 8,
   rounds: 3,
   dieSides: 6,
   /** Fewest players for a normal match: enough for two teams. No upper limit. */
   minPlayers: 3,
   /** Most players on one team. A team of one is fine (odd player counts). */
   teamSize: 2,
-  minigameWinReward: 5,
+  /** Slightly richer than the coin-space reward so a minigame win is worth chasing on its own. */
+  minigameWinReward: 6,
   guessMin: 1,
   guessMax: 10,
   missingGuessPenalty: 10,
