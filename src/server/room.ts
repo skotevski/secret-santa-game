@@ -4,6 +4,14 @@ import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
 import {
+  Journal,
+  loadCurrentJournal,
+  quarantine,
+  startNewJournal,
+  type JournalEntry,
+  type JournalHeader,
+} from './journal';
+import {
   EV,
   type CommandEnvelope,
   type CommandResult,
@@ -27,6 +35,13 @@ export interface RoomManagerOptions {
   roomCode?: string;
   seed?: number;
   debug?: boolean;
+  /**
+   * Directory for the journal used to survive a restart. Left undefined for an ephemeral,
+   * per-instance temp directory (tests that don't care about persistence across restarts).
+   */
+  dataDir: string;
+  /** Ignore any saved journal and start clean. */
+  fresh?: boolean;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -34,8 +49,6 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export function randomRoomCode(): string {
   return Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 }
-
-const secureRng: Rng = { int: (min, max) => randomInt(min, max + 1) };
 
 /** How often the engine's clock advances (deadlines, real-time minigames). */
 const TICK_MS = 100;
@@ -52,23 +65,41 @@ export class RoomManager {
   private sessions = new Map<string, Session>();
   private qrDataUrl = '';
   private joinUrl = '';
+  private journal: Journal | null = null;
 
   private ticker: ReturnType<typeof setInterval>;
 
   constructor(private io: Server, private opts: RoomManagerOptions) {
     io.on('connection', (socket) => this.onConnection(socket));
     this.ticker = setInterval(() => {
-      if (this.engine?.tick(Date.now())) this.broadcast();
+      const now = Date.now();
+      if (this.engine?.tick(now)) {
+        // A tick that changed nothing needn't be replayed.
+        this.journal?.append({ kind: 'tick', now });
+        this.broadcast();
+      }
     }, TICK_MS);
     // Don't keep the process alive just for the clock.
     this.ticker.unref();
   }
 
+  /**
+   * Restores the last saved room from its journal, or falls back to a fresh one. Call once, right
+   * after construction, in place of `newRoom()`.
+   */
+  async start(): Promise<void> {
+    const restored = this.opts.fresh ? false : await this.restoreLatest();
+    if (!restored) await this.newRoom();
+  }
+
   /** `script` (tests only) fixes every random draw in order: die rolls and minigame targets. */
   async newRoom(overrides: { roomCode?: string; seed?: number; script?: number[] } = {}): Promise<string> {
     const code = overrides.roomCode ?? this.opts.roomCode ?? randomRoomCode();
-    const seed = overrides.seed ?? this.opts.seed;
-    const rng = overrides.script ? scriptedRng(overrides.script) : seed === undefined ? secureRng : seededRng(seed);
+    const scripted = !!overrides.script;
+    // Every room's rng is a seeded PRNG (recorded in the journal header) so a replay rolls the same
+    // dice. Scripted rooms (tests) aren't replayable; see journal.ts.
+    const seed = scripted ? undefined : overrides.seed ?? this.opts.seed ?? randomInt(0, 0x100000000);
+    const rng: Rng = scripted ? scriptedRng(overrides.script!) : seededRng(seed!);
     const hostWasConnected = this.hostSocketId !== null;
     // Every existing player/guest connection belongs to the expired room.
     for (const [socketId, s] of this.sessions) {
@@ -80,11 +111,89 @@ export class RoomManager {
     this.tokens.clear();
     this.seatSockets.clear();
     this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug });
-    this.engine.setHostConnected(hostWasConnected, Date.now());
+    const createdAt = Date.now();
+    this.journal = startNewJournal(this.opts.dataDir, {
+      roomCode: code,
+      seed,
+      scripted,
+      debug: !!this.opts.debug,
+      createdAt,
+    });
+    this.engine.setHostConnected(hostWasConnected, createdAt);
+    this.journal.append({ kind: 'hostConnected', now: createdAt, connected: hostWasConnected });
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     this.broadcast();
     return code;
+  }
+
+  /** Tries to replay the journal the "current" pointer names. Returns false to fall back to a fresh room. */
+  private async restoreLatest(): Promise<boolean> {
+    const current = loadCurrentJournal(this.opts.dataDir);
+    if (!current) return false;
+    const { file, loaded } = current;
+    try {
+      if (loaded.header.scripted || loaded.header.seed === undefined) {
+        console.log(`Skipping restore of room ${loaded.header.roomCode}: its dice were scripted for a test and can't be replayed.`);
+        return false;
+      }
+      this.replay(loaded.header, loaded.entries);
+    } catch (err) {
+      console.error(`Failed to replay journal ${file}, starting a fresh room instead:`, err);
+      quarantine(file);
+      return false;
+    }
+    this.journal = new Journal(file);
+    this.joinUrl = `${this.opts.joinBaseUrl}/join/${this.engine.roomCode}`;
+    this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
+    // The old sockets are gone; mark everyone disconnected through normal engine inputs so the
+    // pause-on-host-disconnect rule applies, same as any other disconnect.
+    const now = Date.now();
+    this.engine.setHostConnected(false, now);
+    this.journal.append({ kind: 'hostConnected', now, connected: false });
+    for (const p of this.engine.publicState().players) {
+      this.engine.setPlayerConnected(p.id, false, now);
+      this.journal.append({ kind: 'playerConnected', now, playerId: p.id, connected: false });
+    }
+    const pub = this.engine.publicState();
+    console.log(`Restored room ${pub.roomCode}: round ${pub.round} of ${pub.totalRounds}, ${pub.players.length} players`);
+    return true;
+  }
+
+  /** Rebuilds an engine (and the seat-token map) from a journal, in order. Throws on any inconsistency. */
+  private replay(header: JournalHeader, entries: JournalEntry[]): void {
+    const rng = seededRng(header.seed!);
+    const engine = new GameEngine({ roomCode: header.roomCode, rng, debug: header.debug });
+    const tokens = new Map<string, PlayerId>();
+    for (const e of entries) {
+      switch (e.kind) {
+        case 'join': {
+          const res = engine.addPlayer(e.name, e.now);
+          if (!res.ok) throw new Error(`replay: join "${e.name}" failed: ${res.error}`);
+          tokens.set(e.token, res.playerId);
+          break;
+        }
+        case 'hostConnected':
+          engine.setHostConnected(e.connected, e.now);
+          break;
+        case 'playerConnected':
+          engine.setPlayerConnected(e.playerId, e.connected, e.now);
+          break;
+        case 'hostCommand':
+          engine.hostCommand({ commandId: e.commandId, command: e.command }, e.now);
+          break;
+        case 'playerCommand':
+          engine.playerCommand(e.playerId, { commandId: e.commandId, command: e.command }, e.now);
+          break;
+        case 'tick':
+          engine.tick(e.now);
+          break;
+        default:
+          throw new Error(`replay: unknown journal entry ${JSON.stringify(e)}`);
+      }
+    }
+    this.engine = engine;
+    this.tokens = tokens;
   }
 
   get hostJoinUrl(): string {
@@ -124,10 +233,13 @@ export class RoomManager {
       const reply = typeof ack === 'function' ? ack : () => {};
       const session = this.sessions.get(socket.id);
       if (session?.role !== 'guest') return reply({ ok: false, error: 'already_seated' });
-      const res = this.engine.addPlayer(String(payload?.name ?? ''), Date.now());
+      const name = String(payload?.name ?? '');
+      const now = Date.now();
+      const res = this.engine.addPlayer(name, now);
       if (!res.ok) return reply(res);
       const token = randomBytes(24).toString('base64url');
       this.tokens.set(token, res.playerId);
+      this.journal?.append({ kind: 'join', now, name, token });
       reply({ ok: true, playerId: res.playerId, token });
       this.bindPlayer(socket, res.playerId);
     });
@@ -141,10 +253,22 @@ export class RoomManager {
           await this.newRoom();
           result = { ok: true };
         } else {
-          result = this.engine.hostCommand(env as CommandEnvelope<HostCommand>, Date.now());
+          const now = Date.now();
+          result = this.engine.hostCommand(env as CommandEnvelope<HostCommand>, now);
+          // Rejected commands are journaled too: the engine's duplicate-command map records
+          // failures, so a replay has to see them to reproduce the same "duplicate" answers.
+          this.journal?.append({ kind: 'hostCommand', now, commandId: env?.commandId, command: env?.command as HostCommand });
         }
       } else if (session?.role === 'player') {
-        result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, Date.now());
+        const now = Date.now();
+        result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now);
+        this.journal?.append({
+          kind: 'playerCommand',
+          now,
+          playerId: session.playerId,
+          commandId: env?.commandId,
+          command: env?.command as PlayerCommand,
+        });
       } else {
         result = { ok: false, error: 'unauthorized' };
       }
@@ -161,11 +285,15 @@ export class RoomManager {
       this.sessions.delete(socket.id);
       if (session?.role === 'host' && this.hostSocketId === socket.id) {
         this.hostSocketId = null;
-        this.engine.setHostConnected(false, Date.now());
+        const now = Date.now();
+        this.engine.setHostConnected(false, now);
+        this.journal?.append({ kind: 'hostConnected', now, connected: false });
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
-        this.engine.setPlayerConnected(session.playerId, false, Date.now());
+        const now = Date.now();
+        this.engine.setPlayerConnected(session.playerId, false, now);
+        this.journal?.append({ kind: 'playerConnected', now, playerId: session.playerId, connected: false });
         this.broadcast();
       }
     });
@@ -175,7 +303,9 @@ export class RoomManager {
     this.replaceOld(this.hostSocketId);
     this.hostSocketId = socket.id;
     this.sessions.set(socket.id, { role: 'host' });
-    this.engine.setHostConnected(true, Date.now());
+    const now = Date.now();
+    this.engine.setHostConnected(true, now);
+    this.journal?.append({ kind: 'hostConnected', now, connected: true });
     this.broadcast();
   }
 
@@ -183,7 +313,9 @@ export class RoomManager {
     this.replaceOld(this.seatSockets.get(playerId) ?? null);
     this.seatSockets.set(playerId, socket.id);
     this.sessions.set(socket.id, { role: 'player', playerId });
-    this.engine.setPlayerConnected(playerId, true, Date.now());
+    const now = Date.now();
+    this.engine.setPlayerConnected(playerId, true, now);
+    this.journal?.append({ kind: 'playerConnected', now, playerId, connected: true });
     this.broadcast();
   }
 

@@ -25,6 +25,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { HOST_KEY: 'e2e-host', ENABLE_TEST_API: '1' },
+    // FRESH so leftover journals from a previous e2e run never leak into a fresh test run; every
+    // test resets its own room anyway via /__test/reset.
+    env: { HOST_KEY: 'e2e-host', ENABLE_TEST_API: '1', DATA_DIR: '.data-e2e', FRESH: '1' },
   },
 });

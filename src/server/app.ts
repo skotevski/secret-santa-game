@@ -1,5 +1,7 @@
 import express from 'express';
 import http from 'node:http';
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Server } from 'socket.io';
 import { RoomManager } from './room';
@@ -19,6 +21,14 @@ export interface GameServerOptions {
   enableTestApi?: boolean;
   /** Playtest mode: relaxed lobby rules and host test helpers. */
   debug?: boolean;
+  /**
+   * Where the room's journal (and saved host key, if any) lives, so it survives a restart.
+   * Defaults to a throwaway per-instance temp directory — callers that want real persistence
+   * across restarts (i.e. `index.ts`) should always pass a stable path.
+   */
+  dataDir?: string;
+  /** Ignore any saved journal for this data dir and start clean. */
+  fresh?: boolean;
 }
 
 export async function startGameServer(opts: GameServerOptions) {
@@ -29,14 +39,17 @@ export async function startGameServer(opts: GameServerOptions) {
     pingInterval: 5000,
     pingTimeout: 5000,
   });
+  const dataDir = opts.dataDir ?? mkdtempSync(path.join(os.tmpdir(), 'team-board-game-'));
   const rooms = new RoomManager(io, {
     hostKey: opts.hostKey,
     joinBaseUrl: `http://${opts.lanAddress}:${opts.port}`,
     roomCode: opts.roomCode,
     seed: opts.seed,
     debug: opts.debug,
+    dataDir,
+    fresh: opts.fresh,
   });
-  await rooms.newRoom();
+  await rooms.start();
 
   app.use(express.json());
   if (opts.enableTestApi) {
