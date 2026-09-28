@@ -40,11 +40,30 @@ export async function joinPhones(browser: Browser, room: string, names: string[]
   return phones;
 }
 
-export async function startMatch(host: Page) {
+/**
+ * Starts the match, then drives the turn-order roll-off for every phone and has the host skip the
+ * reveal's hold to start round 1. Reorders `phones` **in place** to match the resulting turn order
+ * (read off the reveal screen's own list, in DOM order), so a caller that assumed turn order matched
+ * joining order (e.g. `for (const phone of phones) ...`) keeps working without further changes -
+ * capture any per-player references (like `phones.find(p => p.name === 'X')`) before calling this,
+ * not by array position, since this reorders the array.
+ */
+export async function startMatch(host: Page, phones: Phone[]) {
   await host.getByTestId('auto-assign').click();
   await expect(host.getByTestId('start-match')).toBeEnabled();
   await host.getByTestId('start-match').click();
   await expect(host.getByTestId('board')).toBeVisible();
+  for (const phone of phones) await phone.page.getByTestId('roll-order').click();
+  await expect(host.getByTestId('start-round')).toBeVisible();
+  const orderEls = host.locator('[data-testid^="turn-order-"]');
+  const order: string[] = [];
+  for (let i = 0; i < (await orderEls.count()); i++) {
+    order.push((await orderEls.nth(i).getAttribute('data-testid'))!.replace('turn-order-', ''));
+  }
+  phones.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  await host.getByTestId('start-round').click();
+  await expect(host.getByTestId('board')).toBeVisible();
+  await expect(host.getByTestId('active-player')).toBeVisible();
 }
 
 export async function phase(page: Page) {

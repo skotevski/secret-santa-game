@@ -14,6 +14,22 @@ import { PhoneTabs, type PhoneTab } from './phone/PhoneTabs';
 
 const tokenKey = (room: string) => `seat:${room}`;
 
+/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11-13 -> "11th"/"12th"/"13th", … */
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
 function safeGet(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -211,6 +227,42 @@ function PlayerView({
         </div>
       );
       break;
+    case 'turnOrder': {
+      const reveal = s.turnOrderReveal;
+      const myRoll = reveal?.rolls[me.playerId];
+      if (reveal?.order) {
+        const place = reveal.order.indexOf(me.playerId) + 1;
+        body = (
+          <div className="center">
+            <p className="big">Turn order is set!</p>
+            <p className="muted" data-testid="turn-order-place">
+              You go {ordinal(place)}.
+            </p>
+          </div>
+        );
+      } else if (can('rollOrder')) {
+        body = (
+          <div className="center">
+            <p className="big">Roll for turn order!</p>
+            <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'rollOrder' })} data-testid="roll-order">
+              Roll
+            </button>
+          </div>
+        );
+      } else if (myRoll !== undefined) {
+        body = (
+          <div className="center">
+            <p className="big" data-testid="turn-order-my-roll">
+              You rolled {myRoll}!
+            </p>
+            <p className="muted">Waiting for everyone else to roll…</p>
+          </div>
+        );
+      } else {
+        body = <p className="center muted">Waiting for turn order…</p>;
+      }
+      break;
+    }
     case 'awaitRoll':
       body = can('roll') ? (
         <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
@@ -351,7 +403,7 @@ function PlayerView({
             ★ {team.stars} · {team.coins} coins <span className="muted">(★ costs {s.rules.starCost})</span>
             {team.coins >= s.rules.starCost && <span className="afford-badge">can buy</span>}
           </span>
-          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
+          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && s.phase !== 'turnOrder' && (
             <span>
               Round {s.round}/{s.totalRounds} · space {myPos}
             </span>

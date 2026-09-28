@@ -4,10 +4,12 @@ import { joinPhones, openHost, resetRoom, startMatch } from './helpers';
 test('phone Board and Items tabs work, and the active player looking around moves the TV camera', async ({ browser, request }) => {
   await resetRoom(request, { roomCode: 'CAMR' });
   const { host } = await openHost(browser);
-  const [ana, ben] = await joinPhones(browser, 'CAMR', ['Ana', 'Ben', 'Cai']);
-  await startMatch(host);
-  // Turn order is joining order, so Ana rolls first.
-  await expect(host.getByTestId('active-player')).toHaveText('Ana to roll');
+  const phones = await joinPhones(browser, 'CAMR', ['Ana', 'Ben', 'Cai']);
+  // The roll-off decides the order; startMatch reorders `phones` to match, so `ana` is whoever goes first
+  // and `ben` whoever goes second (the names below are placeholders for those roles).
+  await startMatch(host, phones);
+  const [ana, ben] = phones;
+  await expect(host.getByTestId('active-player')).toHaveText(`${ana.name} to roll`);
 
   // The bottom tab bar appears once the match starts, on Play by default (today's phone screen unchanged).
   await expect(ana.page.getByTestId('phone-tabs')).toBeVisible();
@@ -42,7 +44,7 @@ test('phone Board and Items tabs work, and the active player looking around move
   // Ana starts "looking around": the TV should show her name and follow her zoomed-in camera.
   await expect(ana.page.getByTestId('look-around-toggle')).toBeVisible();
   await ana.page.getByTestId('look-around-toggle').click();
-  await expect(host.getByTestId('camera-looking')).toHaveText('Ana is looking around 👀');
+  await expect(host.getByTestId('camera-looking')).toHaveText(`${ana.name} is looking around 👀`);
   await expect(host.getByTestId('board')).toHaveAttribute('data-camera-w', /^(?!1600$)\d+$/);
   const zoomedWidth = Number(await host.getByTestId('board').getAttribute('data-camera-w'));
   expect(zoomedWidth).toBeLessThan(initialWidth);

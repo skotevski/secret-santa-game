@@ -86,7 +86,8 @@ export function HostApp() {
                 DEBUG
               </span>
             )}
-            {s.phase !== 'matchEnd' && (
+            {s.phase === 'turnOrder' && <span> · Turn order</span>}
+            {s.phase !== 'matchEnd' && s.phase !== 'turnOrder' && (
               <span data-testid="round">
                 {' '}
                 · Round {s.round} of {s.totalRounds}
@@ -484,7 +485,80 @@ function HostPhasePanel({
   // both the away-skip and auto-end-turn timers running at once).
   const running = [awaySecs, rollSecs, turnEndSecs].filter((v): v is number => v !== null);
   const countdown = running.length ? Math.min(...running) : null;
+  const revealSecs = useCountdown(s.phase === 'turnOrder' ? (s.turnOrderReveal?.revealDeadline ?? null) : null, s.serverNow);
   switch (s.phase) {
+    case 'turnOrder': {
+      const reveal = s.turnOrderReveal;
+      if (!reveal) return null;
+      const rolledCount = Object.keys(reveal.rolls).length;
+      if (!reveal.order) {
+        return (
+          <div className="panel" data-testid="phase-panel">
+            <h2>Rolling for turn order…</h2>
+            <p className="muted" data-testid="order-roll-count">
+              {rolledCount} of {s.players.length} rolled
+            </p>
+            <ul className="members">
+              {s.players.map((p) => (
+                <li key={p.id} data-testid={`order-roll-${p.name}`}>
+                  {p.name}: {reveal.rolls[p.id] !== undefined ? `\u{1F3B2} ${reveal.rolls[p.id]}` : '…'}
+                </li>
+              ))}
+            </ul>
+            {s.debug && (
+              <div className="row debug-tools" data-testid="debug-act-as">
+                <span className="muted small">Debug, play for them:</span>
+                {s.players
+                  .filter((p) => reveal.rolls[p.id] === undefined)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      className="btn small"
+                      disabled={disabled}
+                      onClick={() => run({ type: 'actAs', playerId: p.id, command: { type: 'rollOrder' } })}
+                      data-testid={`debug-roll-order-${p.name}`}
+                    >
+                      Roll for {p.name}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <div className="phase-heading">
+            <h2>Turn order</h2>
+            {revealSecs !== null && (
+              <span className="countdown" data-testid="countdown">
+                {revealSecs}s
+              </span>
+            )}
+          </div>
+          <ol data-testid="turn-order-list">
+            {reveal.order.map((id) => {
+              const p = s.players.find((x) => x.id === id)!;
+              return (
+                <li key={id} data-testid={`turn-order-${p.name}`}>
+                  {p.name} (rolled {reveal.rolls[id]})
+                </li>
+              );
+            })}
+          </ol>
+          {reveal.notes.length > 0 && (
+            <ul className="muted small" data-testid="turn-order-notes">
+              {reveal.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          )}
+          <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'startRound' })} data-testid="start-round">
+            Start
+          </button>
+        </div>
+      );
+    }
     case 'awaitRoll':
     case 'starDecision':
     case 'turnEnd': {

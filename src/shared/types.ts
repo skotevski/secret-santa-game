@@ -5,6 +5,8 @@ export type TeamId = string;
 
 export type Phase =
   | 'lobby'
+  /** Roll-off for turn order, right after Start match and before round 1. See `PublicTurnOrder`. */
+  | 'turnOrder'
   | 'awaitRoll'
   | 'starDecision'
   /** The active player has moved and must end their turn (or the host ends it for them). */
@@ -22,7 +24,7 @@ export interface PublicPlayer {
   teamId: TeamId | null;
   connected: boolean;
   position: number;
-  /** Joining order; also the fixed turn order. */
+  /** Joining order. Used for lobby display and the wheel; turn order (see `PublicState.turnOrder`) governs board turns. */
   order: number;
 }
 
@@ -100,6 +102,25 @@ export interface WheelSpin {
   teamId: TeamId;
 }
 
+/**
+ * The turn-order roll-off, live: every player rolls once, then the match reveals the final order.
+ * Present only while `phase === 'turnOrder'`. See README "Turn order" for the ordering rule.
+ */
+export interface PublicTurnOrder {
+  /** Each player's roll so far (auto or manual); absent until that player has rolled. */
+  rolls: Record<PlayerId, number>;
+  /** Final turn order once everyone has rolled, else null. Same array as `PublicState.turnOrder`. */
+  order: PlayerId[] | null;
+  /** Tie-break explanations for the reveal screen, e.g. "Red and Blue tied on 6; Red won the tiebreak". */
+  notes: string[];
+  /** Absolute engine time the reveal auto-advances into round 1, once `order` is set; null until then. */
+  revealDeadline: number | null;
+  /** Per-player deadlines while still rolling: disconnected players auto-roll after `awaySkipSec`. */
+  awayDeadlines: Record<PlayerId, number | null>;
+  /** Per-player deadlines while still rolling: connected players auto-roll after `rollTimerSec`. */
+  rollDeadlines: Record<PlayerId, number | null>;
+}
+
 export interface PublicState {
   roomCode: string;
   version: number;
@@ -119,6 +140,10 @@ export interface PublicState {
   lobbyTeams: TeamDef[];
   /** Lobby only: the most recent wheel spin, or null. */
   lastSpin: WheelSpin | null;
+  /** Turn order for board turns, decided by the roll-off. Empty until it resolves; then fixed for the match. */
+  turnOrder: PlayerId[];
+  /** Live roll-off view while `phase === 'turnOrder'`; null otherwise. */
+  turnOrderReveal: PublicTurnOrder | null;
   rules: Rules;
   /** Where the star currently sits. Starts at `rules.starSpace` and relocates each time a team buys one. */
   starSpace: number;
@@ -130,7 +155,7 @@ export interface PublicState {
   log: string[];
 }
 
-export type PlayerAction = 'roll' | 'buyStar' | 'passStar' | 'endTurn' | 'minigameReady' | 'minigameInput';
+export type PlayerAction = 'rollOrder' | 'roll' | 'buyStar' | 'passStar' | 'endTurn' | 'minigameReady' | 'minigameInput';
 
 export interface PlayerPrivateState {
   playerId: PlayerId;
@@ -153,6 +178,8 @@ export type Snapshot =
   | { kind: 'guest'; public: PublicState };
 
 export type PlayerCommand =
+  /** Turn-order roll-off, once per player per match. */
+  | { type: 'rollOrder' }
   | { type: 'roll'; turnId: number }
   | { type: 'buyStar'; turnId: number }
   | { type: 'passStar'; turnId: number }
@@ -172,6 +199,8 @@ export type HostCommand =
   /** Lobby only: change match pacing settings (rounds, auto end turn, away skip, roll timer). */
   | { type: 'setSettings'; settings: Partial<MatchSettings> }
   | { type: 'startMatch' }
+  /** Turn-order phase: skip the reveal's hold and start round 1 immediately. No-op before the order is final. */
+  | { type: 'startRound' }
   | { type: 'pause' }
   | { type: 'resume' }
   | { type: 'skipTurn'; turnId: number }

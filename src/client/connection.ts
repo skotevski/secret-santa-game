@@ -148,6 +148,8 @@ export const ERROR_TEXT: Record<string, string> = {
   unassigned_players: 'Every player needs a team.',
   players_disconnected: 'Everyone must be connected to start.',
   no_players: 'Add at least one player.',
+  already_rolled: 'You already rolled for turn order.',
+  not_ready: 'Not everyone has rolled yet.',
   debug_only: 'Only available when the server runs with --debug.',
   invalid_settings: 'Those settings are not valid.',
   malformed: 'That request was not valid.',

@@ -7,6 +7,26 @@ import type { HostCommand, PlayerCommand } from '../src/shared/types';
 let idCounter = 0;
 const env = <C>(command: C, commandId = `c${++idCounter}`) => ({ commandId, command });
 
+/**
+ * Drives the turn-order roll-off so it reproduces joining order, then skips the reveal: `ids.length`
+ * must be at most the die's sides (6). Descending values (n, n-1, …, 1), rolled in join order, always
+ * resolve to join order regardless of how `autoAssign` paired players into teams — see the engine's
+ * `resolveTurnOrder`: a team's rank follows its *highest* roll, and within a team the higher roll goes
+ * first, so consecutively-descending rolls in join order can never disagree with join order itself.
+ */
+function rollOffInJoinOrder(
+  rng: ReturnType<typeof scriptedRng>,
+  player: (pid: string, c: PlayerCommand, now?: number, id?: string) => unknown,
+  host: (c: HostCommand, now?: number, id?: string) => unknown,
+  ids: string[],
+  now?: number,
+) {
+  if (ids.length > 6) throw new Error('rollOffInJoinOrder only supports up to 6 players (die sides)');
+  rng.next(...ids.map((_, i) => ids.length - i));
+  for (const pid of ids) expect((player(pid, { type: 'rollOrder' }, now) as { ok: boolean }).ok).toBe(true);
+  expect((host({ type: 'startRound' }, now) as { ok: boolean }).ok).toBe(true);
+}
+
 /** Builds a started match with `n` players paired in join order. Die rolls come from `rolls`. */
 function setup(n = 4, rolls: number[] = []) {
   const rng = scriptedRng(rolls);
@@ -22,6 +42,7 @@ function setup(n = 4, rolls: number[] = []) {
   const player = (pid: string, c: PlayerCommand, id?: string) => g.playerCommand(pid, env(c, id));
   expect(host({ type: 'autoAssign' }).ok).toBe(true);
   expect(host({ type: 'startMatch' })).toEqual({ ok: true });
+  rollOffInJoinOrder(rng, (pid, c, _now, id) => player(pid, c, id), (c, _now, id) => host(c, id), ids);
   const s = () => g.publicState();
   const team = (tid: string) => s().teams.find((t) => t.id === tid)!;
   const pos = (pid: string) => s().players.find((p) => p.id === pid)!.position;
@@ -153,10 +174,11 @@ describe('lobby', () => {
 
 describe('debug mode', () => {
   const debugEngine = (rolls: number[] = []) => {
-    const g = new GameEngine({ roomCode: 'DBG', rng: scriptedRng(rolls), debug: true });
+    const rng = scriptedRng(rolls);
+    const g = new GameEngine({ roomCode: 'DBG', rng, debug: true });
     g.setHostConnected(true);
     const host = (c: HostCommand) => g.hostCommand(env(c));
-    return { g, host };
+    return { g, host, rng };
   };
 
   it('is off by default and rejects debug-only commands', () => {
@@ -182,7 +204,7 @@ describe('debug mode', () => {
   });
 
   it('allows uneven teams and offline test players, and the host can play their turns', () => {
-    const { g, host } = debugEngine([4]);
+    const { g, host, rng } = debugEngine([4]);
     const me = (g.addPlayer('Me') as { playerId: string }).playerId;
     expect(host({ type: 'addTestPlayer' })).toEqual({ ok: true });
     expect(host({ type: 'addTestPlayer' })).toEqual({ ok: true });
@@ -195,6 +217,15 @@ describe('debug mode', () => {
     host({ type: 'autoAssign' });
     expect(host({ type: 'startMatch' })).toEqual({ ok: true });
     expect(g.publicState().teams.map((t) => t.id)).toEqual(['red', 'blue']);
+    // Turn-order roll-off: nobody has a phone, so the host rolls for everyone (descending, so the
+    // final order comes out as joining order: Me, Test 1, Test 2).
+    expect(g.publicState().phase).toBe('turnOrder');
+    rng.next(3, 2, 1);
+    for (const p of players) {
+      expect(host({ type: 'actAs', playerId: p.id, command: { type: 'rollOrder' } })).toEqual({ ok: true });
+    }
+    expect(g.publicState().turnOrder).toEqual(players.map((p) => p.id));
+    expect(host({ type: 'startRound' })).toEqual({ ok: true });
     // Me's turn, played by the host.
     const turnId = g.publicState().turn!.turnId;
     expect(host({ type: 'actAs', playerId: me, command: { type: 'roll', turnId } })).toEqual({ ok: true });
@@ -615,6 +646,7 @@ describe('pacing settings', () => {
     if (Object.keys(settings).length) expect(host({ type: 'setSettings', settings }, 0).ok).toBe(true);
     expect(host({ type: 'autoAssign' }, 0).ok).toBe(true);
     expect(host({ type: 'startMatch' }, 0)).toEqual({ ok: true });
+    rollOffInJoinOrder(rng, player, host, ids, 0);
     const s = () => g.publicState();
     const turnId = () => s().turn!.turnId;
     return { g, rng, ids, host, player, s, turnId };
@@ -831,5 +863,232 @@ describe('pacing settings', () => {
     // Retrying the identical command id replays the same rejection rather than re-evaluating anything.
     expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 31_000, 'late-roll')).toEqual({ ok: false, error: 'wrong_phase' });
     expect(t.g.version).toBe(before);
+  });
+});
+
+describe('turn order', () => {
+  /** A lobby with `n` players, auto-assigned into teams, ready to roll for turn order. */
+  function readyLobby(n: number, rolls: number[] = []) {
+    const rng = scriptedRng(rolls);
+    const g = new GameEngine({ roomCode: 'ORD', rng });
+    g.setHostConnected(true, 0);
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const r = g.addPlayer(`P${i + 1}`, 0);
+      if (!r.ok) throw new Error(r.error);
+      ids.push(r.playerId);
+    }
+    const host = (c: HostCommand, now?: number, id?: string) => g.hostCommand(env(c, id), now);
+    const player = (pid: string, c: PlayerCommand, now?: number, id?: string) => g.playerCommand(pid, env(c, id), now);
+    expect(host({ type: 'autoAssign' }, 0).ok).toBe(true);
+    expect(host({ type: 'startMatch' }, 0)).toEqual({ ok: true });
+    const s = () => g.publicState();
+    return { g, rng, ids, host, player, s };
+  }
+
+  it("orders by each team's best roll, and by the higher teammate first within a team", () => {
+    // autoAssign pairs consecutive joiners: red = [P1, P2], blue = [P3, P4].
+    const t = readyLobby(4, [3, 5, 6, 2]);
+    const [p1, p2, p3, p4] = t.ids;
+    expect(t.player(p1, { type: 'rollOrder' })).toEqual({ ok: true });
+    expect(t.player(p2, { type: 'rollOrder' })).toEqual({ ok: true });
+    expect(t.player(p3, { type: 'rollOrder' })).toEqual({ ok: true });
+    const res = t.player(p4, { type: 'rollOrder' });
+    expect(res).toEqual({ ok: true });
+    // Blue's best (P3=6) beats red's best (P2=5): blue goes first, higher roller (P3) before P4.
+    // Then red, P2 (5) before P1 (3).
+    expect(t.s().turnOrder).toEqual([p3, p4, p2, p1]);
+    expect(t.s().turnOrderReveal).toMatchObject({ order: [p3, p4, p2, p1], notes: [] });
+    expect(t.s().phase).toBe('turnOrder');
+  });
+
+  it('handles a mix of teams of one and two', () => {
+    // 5 players: red = [P1, P2], blue = [P3, P4], green = [P5] alone.
+    const t = readyLobby(5, [1, 2, 4, 3, 6]);
+    for (const id of t.ids) expect(t.player(id, { type: 'rollOrder' }).ok).toBe(true);
+    // Bests: red=2 (P2 > P1), blue=4 (P3 > P4), green=6 (P5 alone). Order: green, blue, red.
+    const [p1, p2, p3, p4, p5] = t.ids;
+    expect(t.s().turnOrder).toEqual([p5, p3, p4, p2, p1]);
+  });
+
+  it('breaks a team tie by comparing second rolls, then falls back to rng for a full tie', () => {
+    // Case 1: same best roll (6), different second roll (1 vs 3) - no rng needed to settle it.
+    {
+      const t = readyLobby(4, [6, 1, 6, 3]);
+      const [p1, p2, p3, p4] = t.ids;
+      for (const id of t.ids) t.player(id, { type: 'rollOrder' });
+      // Both teams' best is 6; blue's second (3) beats red's second (1).
+      expect(t.s().turnOrder).toEqual([p3, p4, p1, p2]);
+      expect(t.s().turnOrderReveal!.notes).toEqual([]);
+    }
+    // Case 2: both best (6) and second (3) tie exactly - the tie-break is a single rng.int(0, 1) draw,
+    // made the instant the last player rolls, so it must be queued *after* all four rolls (`push`, not
+    // `next`, which would jump the queue and corrupt the rolls themselves).
+    {
+      const t = readyLobby(4, [6, 3, 6, 3]);
+      const [p1, p2, p3, p4] = t.ids;
+      t.rng.push(0); // rng.int(0,1) -> 0: swaps the tied pair, so blue (second in join order) goes first.
+      for (const id of t.ids) t.player(id, { type: 'rollOrder' });
+      expect(t.s().turnOrder).toEqual([p3, p4, p1, p2]);
+      expect(t.s().turnOrderReveal!.notes).toEqual(['Blue, Red tied on 6 (and 3); Blue won the tiebreak']);
+    }
+  });
+
+  it('breaks a tie between teammates with rng', () => {
+    // Debug mode allows a two-player, one-team match, isolating the teammate tie-break from any
+    // team-vs-team comparison.
+    const rng = scriptedRng([4, 4]);
+    const g = new GameEngine({ roomCode: 'ORD', rng, debug: true });
+    g.setHostConnected(true, 0);
+    const p1 = (g.addPlayer('P1', 0) as { playerId: string }).playerId;
+    const p2 = (g.addPlayer('P2', 0) as { playerId: string }).playerId;
+    expect(g.hostCommand({ commandId: 'a', command: { type: 'autoAssign' } }, 0).ok).toBe(true);
+    expect(g.hostCommand({ commandId: 'b', command: { type: 'startMatch' } }, 0)).toEqual({ ok: true });
+    rng.push(1); // rng.int(0,1) -> 1: the second-listed teammate (P2, by join order) rolls first.
+    g.playerCommand(p1, { commandId: 'c', command: { type: 'rollOrder' } }, 0);
+    g.playerCommand(p2, { commandId: 'd', command: { type: 'rollOrder' } }, 0);
+    expect(g.publicState().turnOrder).toEqual([p2, p1]);
+    expect(g.publicState().turnOrderReveal!.notes).toEqual(['P1 and P2 tied on 4 for Red; P2 won the tiebreak']);
+  });
+
+  it("rejects a second roll, an unknown player, and a roll outside the phase", () => {
+    const t = readyLobby(3, [4, 3, 2]);
+    const [p1, p2, p3] = t.ids;
+    expect(t.player(p1, { type: 'rollOrder' })).toEqual({ ok: true });
+    expect(t.player(p1, { type: 'rollOrder' })).toEqual({ ok: false, error: 'already_rolled' });
+    expect(t.player('nobody', { type: 'rollOrder' })).toEqual({ ok: false, error: 'unknown_player' });
+    expect(t.player(p2, { type: 'rollOrder' })).toEqual({ ok: true });
+    expect(t.player(p3, { type: 'rollOrder' })).toEqual({ ok: true });
+    // The order is resolved now; nobody can roll again even though the phase is still 'turnOrder'.
+    expect(t.s().phase).toBe('turnOrder');
+    expect(t.s().turnOrderReveal!.order).not.toBeNull();
+    expect(t.player(p1, { type: 'rollOrder' })).toEqual({ ok: false, error: 'wrong_phase' });
+    // Once round 1 has started, the roll-off command is rejected outright.
+    expect(t.host({ type: 'startRound' }).ok).toBe(true);
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.player(p1, { type: 'rollOrder' })).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+
+  it('auto-rolls a disconnected player after awaySkipSec, and a slow connected player after rollTimerSec', () => {
+    const t = readyLobby(3, [5, 4, 3]);
+    const [p1, p2, p3] = t.ids;
+    // p1 disconnects: their away-skip deadline is armed from right now.
+    t.g.setPlayerConnected(p1, false, 0);
+    expect(t.s().turnOrderReveal!.awayDeadlines[p1]).toBe(30_000); // default awaySkipSec is 30s
+    expect(t.g.tick(29_999)).toBe(false);
+    expect(t.s().turnOrderReveal!.rolls[p1]).toBeUndefined();
+    expect(t.g.tick(30_000)).toBe(true);
+    expect(t.s().turnOrderReveal!.rolls[p1]).toBe(5);
+    expect(t.s().log.at(-1)).toBe('P1 rolled 5 for turn order (auto)');
+    // p2 and p3 roll for themselves; the match then reveals and starts as usual.
+    expect(t.player(p2, { type: 'rollOrder' }, 30_000)).toEqual({ ok: true });
+    expect(t.player(p3, { type: 'rollOrder' }, 30_000)).toEqual({ ok: true });
+    expect(t.s().turnOrder).toEqual([p1, p2, p3]);
+  });
+
+  it("auto-rolls a connected-but-slow player once the lobby's roll timer is set", () => {
+    const rng = scriptedRng([2, 5, 1]);
+    const g = new GameEngine({ roomCode: 'ORD2', rng });
+    g.setHostConnected(true, 0);
+    const ids = ['A', 'B', 'C'].map((n) => (g.addPlayer(n, 0) as { playerId: string }).playerId);
+    expect(g.hostCommand({ commandId: 'c1', command: { type: 'setSettings', settings: { rollTimerSec: 30 } } }, 0)).toEqual({ ok: true });
+    expect(g.hostCommand({ commandId: 'c2', command: { type: 'autoAssign' } }, 0)).toEqual({ ok: true });
+    expect(g.hostCommand({ commandId: 'c3', command: { type: 'startMatch' } }, 0)).toEqual({ ok: true });
+    expect(g.publicState().turnOrderReveal!.rollDeadlines[ids[0]]).toBe(30_000);
+    expect(g.tick(29_999)).toBe(false);
+    expect(g.tick(30_000)).toBe(true);
+    expect(g.publicState().turnOrderReveal!.rolls[ids[0]]).toBe(2);
+    expect(g.publicState().log.at(-1)).toBe('A rolled 2 for turn order (auto)');
+  });
+
+  it("reveals the final order, auto-advancing into round 1 at its deadline, but the host can start early", () => {
+    const t = readyLobby(3, [3, 2, 1]);
+    const [p1, p2, p3] = t.ids;
+    for (const id of t.ids) t.player(id, { type: 'rollOrder' }, 0);
+    expect(t.s().phase).toBe('turnOrder');
+    const deadline = t.s().turnOrderReveal!.revealDeadline!;
+    expect(t.g.tick(deadline - 1)).toBe(false);
+    expect(t.s().phase).toBe('turnOrder');
+    expect(t.g.tick(deadline)).toBe(true);
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().round).toBe(1);
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+    void p2;
+    void p3;
+  });
+
+  it('the host can skip the reveal and start round 1 immediately', () => {
+    const t = readyLobby(3, [3, 2, 1]);
+    for (const id of t.ids) t.player(id, { type: 'rollOrder' }, 0);
+    expect(t.host({ type: 'startRound' }, 100)).toEqual({ ok: true });
+    expect(t.s().phase).toBe('awaitRoll');
+    expect(t.s().round).toBe(1);
+    // Skipping ahead before everyone has rolled does nothing.
+    const t2 = readyLobby(3, [3, 2, 1]);
+    t2.player(t2.ids[0], { type: 'rollOrder' }, 0);
+    expect(t2.host({ type: 'startRound' }, 100)).toEqual({ ok: false, error: 'not_ready' });
+  });
+
+  it('turns follow the rolled order across every round, not joining order', () => {
+    // Rolls put P3 first, then P1, then P2 (see the first test in this block for the same shape).
+    const t = readyLobby(3, [4, 6, 2]);
+    const [p1, p2, p3] = t.ids;
+    for (const id of t.ids) t.player(id, { type: 'rollOrder' }, 0);
+    expect(t.s().turnOrder).toEqual([p2, p1, p3]);
+    expect(t.host({ type: 'startRound' }, 0)).toEqual({ ok: true });
+
+    const turnId = () => t.s().turn!.turnId;
+    const roll = (pid: string) => {
+      const res = t.player(pid, { type: 'roll', turnId: turnId() }, 0);
+      if (res.ok && t.s().phase === 'turnEnd') t.player(pid, { type: 'endTurn', turnId: turnId() }, 0);
+      return res;
+    };
+
+    // Round 1: the rolled order, not P1/P2/P3 joining order.
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+    expect(roll(p2).ok).toBe(true);
+    expect(t.s().turn!.activePlayerId).toBe(p1);
+    expect(roll(p1).ok).toBe(true);
+    expect(t.s().turn!.activePlayerId).toBe(p3);
+    expect(roll(p3).ok).toBe(true);
+    expect(t.s().phase).toBe('minigameInstructions');
+
+    // Finish round 1's minigame and check round 2 still follows the same order.
+    const mg = t.s().minigame!;
+    t.host({ type: 'startMinigame', instanceId: mg.instanceId }, 0);
+    if (t.s().phase === 'minigameSubmissions') {
+      for (const id of t.ids) t.player(id, { type: 'minigameInput', instanceId: mg.instanceId, input: { guess: 1 } }, 0);
+    }
+    if (t.s().phase === 'minigameSubmissions') t.host({ type: 'closeSubmissions', instanceId: mg.instanceId }, 0);
+    expect(t.s().phase).toBe('minigameResults');
+    t.host({ type: 'continue', instanceId: mg.instanceId }, 0);
+    expect(t.s().round).toBe(2);
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+  });
+
+  it('mid-match removal drops the player from the rolled turn order and keeps the rest consistent', () => {
+    const t = readyLobby(3, [4, 6, 2]);
+    const [p1, p2, p3] = t.ids;
+    for (const id of t.ids) t.player(id, { type: 'rollOrder' }, 0);
+    expect(t.s().turnOrder).toEqual([p2, p1, p3]);
+    t.host({ type: 'startRound' }, 0);
+    // p2 is active (first in the rolled order); removing p1 (later in the order, not active) just
+    // re-numbers, and the rolled order itself drops p1 rather than falling back to joining order.
+    expect(t.host({ type: 'removePlayer', playerId: p1 }, 0)).toEqual({ ok: true });
+    expect(t.s().turnOrder).toEqual([p2, p3]);
+    expect(t.s().players.map((p) => p.id)).toEqual([p2, p3]);
+    expect(t.s().turn!.activePlayerId).toBe(p2);
+  });
+
+  it('removing a player still rolling can complete the roll-off with those left', () => {
+    const t = readyLobby(3, [4, 6]);
+    const [p1, p2, p3] = t.ids;
+    expect(t.player(p1, { type: 'rollOrder' }, 0)).toEqual({ ok: true });
+    // p3 never rolls; removing them lets the roll-off resolve with just p1 and p2.
+    expect(t.host({ type: 'removePlayer', playerId: p3 }, 0)).toEqual({ ok: true });
+    expect(t.s().turnOrderReveal!.order).toBeNull();
+    expect(t.player(p2, { type: 'rollOrder' }, 0)).toEqual({ ok: true });
+    expect(t.s().turnOrder).toEqual([p2, p1]);
+    expect(t.s().players.map((p) => p.id)).toEqual([p2, p1]);
   });
 });

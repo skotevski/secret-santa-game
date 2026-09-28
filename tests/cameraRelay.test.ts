@@ -78,6 +78,11 @@ async function startedMatch() {
   expect(await command(host.socket, { type: 'autoAssign' })).toEqual({ ok: true });
   expect(await command(host.socket, { type: 'startMatch' })).toEqual({ ok: true });
   await tick();
+  // Turn-order roll-off: roll for everyone and skip the reveal. Tests below look up the active player
+  // from public state, so the resulting order doesn't matter here.
+  for (const p of players) expect(await command(p.c.socket, { type: 'rollOrder' })).toEqual({ ok: true });
+  expect(await command(host.socket, { type: 'startRound' })).toEqual({ ok: true });
+  await tick();
   return { host, players };
 }
 
