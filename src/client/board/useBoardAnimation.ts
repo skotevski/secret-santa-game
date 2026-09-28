@@ -1,5 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Phase, PublicState } from '../../shared/types';
+import type { BoardAudioEvent } from '../audio/boardEvents';
 import { coinGains, coinLosses, type CoinGain } from './coins';
 import { hopPath } from './path';
 
@@ -56,8 +57,14 @@ export function useReducedMotion(): boolean {
  * Anything that isn't a normal forward move (reconnect snapshot, new room, reduced motion) snaps instantly.
  * Coin gains rain onto whoever earned them: after the mover's last hop for a coin space, or on the whole team
  * once the board is visible again for minigame rewards.
+ *
+ * `onEvent`, if given, is called at each of these already-detected moments (a roll starting, its
+ * reveal, each hop, a coin shower starting, the star relocating) so sound can hook onto them without
+ * this hook needing to know anything about audio. Sound fires regardless of `reducedMotion` — audio
+ * isn't motion — but a hop that reduced motion skips (the piece just snaps) has no hop sound either,
+ * since no hop actually happened.
  */
-export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
+export function useBoardAnimation(state: PublicState, reducedMotion: boolean, onEvent?: (e: BoardAudioEvent) => void) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const shown = useRef<Record<string, number>>({});
   const hopCount = useRef<Record<string, number>>({});
@@ -95,6 +102,7 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
     pendingCoins.current = pendingCoins.current.filter((c) => !ready(c));
     for (const c of now) {
       coinShowers.current = [...coinShowers.current, c];
+      onEvent?.({ type: 'coin', kind: c.kind, amount: c.amount });
       // The dice block has done its job; clear it so the payout has the stage.
       if (dice.current && c.playerIds.includes(dice.current.playerId)) dice.current = null;
       later(COIN_CATCH_MS, () => {
@@ -124,6 +132,7 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
     if (now < holdUntil.current) return setTimer('step', holdUntil.current - now, step);
     if (dice.current?.spinning) {
       dice.current = { ...dice.current, spinning: false };
+      onEvent?.({ type: 'diceReveal', value: dice.current.value });
       rerender();
       return setTimer('step', DICE_REVEAL_MS, step);
     }
@@ -135,6 +144,7 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
       moved = true;
     }
     if (moved) {
+      onEvent?.({ type: 'hop' });
       rerender();
       return setTimer('step', HOP_MS, step);
     }
@@ -170,6 +180,9 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
         dice.current = { key: ++diceKey.current, playerId: pl.id, value: sameTurn ? state.turn!.lastRoll! : path.length, spinning: !reducedMotion };
         holdUntil.current = reducedMotion ? 0 : performance.now() + DICE_SPIN_MS;
         started = true;
+        onEvent?.({ type: 'diceRoll' });
+        // Under reduced motion there's no spin phase for `step()` to reveal later, so reveal now.
+        if (reducedMotion) onEvent?.({ type: 'diceReveal', value: dice.current.value });
       }
       if (!path || reducedMotion) {
         queues.current[pl.id] = [];
@@ -197,6 +210,7 @@ export function useBoardAnimation(state: PublicState, reducedMotion: boolean) {
     }
     if (!fresh && p && p.starSpace !== state.starSpace) {
       setStarMove({ key: ++starMoveKey.current, from: p.starSpace, to: state.starSpace });
+      onEvent?.({ type: 'starMoved' });
       later(STAR_MOVE_MS, () => setStarMove((m) => (m && m.to === state.starSpace ? null : m)));
     }
     prev.current = { room: state.roomCode, phase: state.phase, activeId: state.turn?.activePlayerId, coins, starSpace: state.starSpace };
