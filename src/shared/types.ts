@@ -32,6 +32,15 @@ export interface PublicTeam {
   color: string;
   coins: number;
   stars: number;
+  /** Empty until a future minigame or space grants one. Shared by the team, like coins and stars. */
+  items: Item[];
+}
+
+/** An item a team can hold. Nothing grants these yet; this is the shape the future feature plugs into. */
+export interface Item {
+  id: string;
+  name: string;
+  description: string;
 }
 
 export interface TurnInfo {
@@ -200,7 +209,22 @@ export const EV = {
   removed: 'removed',
   /** NTP-style ping used by `useServerClock`: client sends `t0`, server acks with its own clock reading. */
   clockSync: 'clock_sync',
+  /**
+   * "Look around on the TV": the active player's phone emits `CameraMessage` payloads (see
+   * `src/shared/camera.ts`); the server relays them (validated, clamped, and only from that player)
+   * to the host socket under the same event name, adding `playerId`/`name`. Presentational only —
+   * never a command, never journaled. See `src/server/room.ts`.
+   */
+  camera: 'camera',
 } as const;
+
+/** What the host receives after the server relays and annotates a player's `CameraMessage`. */
+export interface CameraFeedMessage {
+  playerId: PlayerId;
+  name: string;
+  active: boolean;
+  view?: { x: number; y: number; w: number; h: number };
+}
 
 export interface HandshakeAuth {
   role: 'host' | 'player';

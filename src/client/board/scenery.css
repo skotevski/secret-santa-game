@@ -101,3 +101,15 @@
   70% { opacity: 0.3; }
   100% { transform: translateY(-26px) scale(1.3); opacity: 0; }
 }
+
+/* Phone Board tab: same painted scenery, but the continuously-running loops (waves, clouds, smoke)
+   are frozen so a battery-powered screen isn't animating something the player barely looks at. */
+.island-phone .sc-wave,
+.island-phone .sc-cloud,
+.island-phone .sc-cloud-b,
+.island-phone .sc-cloud-c,
+.island-phone .sc-smoke-a,
+.island-phone .sc-smoke-b,
+.island-phone .sc-smoke-c {
+  animation: none;
+}
