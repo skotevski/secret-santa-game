@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { Socket } from 'socket.io-client';
 import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
 import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
@@ -6,6 +7,9 @@ import { errorText, useGameConnection } from './connection';
 import { useCountdown } from './countdown';
 import { CLIENT_MINIGAMES } from './minigames';
 import { useSpinReveal } from './wheel/useSpinReveal';
+import { BoardTab } from './phone/BoardTab';
+import { ItemsTab } from './phone/ItemsTab';
+import { PhoneTabs, type PhoneTab } from './phone/PhoneTabs';
 
 const tokenKey = (room: string) => `seat:${room}`;
 
@@ -86,6 +90,7 @@ export function PhoneApp({ room }: { room: string }) {
       status={status}
       send={send}
       serverNow={serverNow}
+      getSocket={getSocket}
     />
   );
 }
@@ -128,6 +133,7 @@ function PlayerView({
   status,
   send,
   serverNow,
+  getSocket,
 }: {
   s: PublicState;
   me: PlayerPrivateState;
@@ -135,11 +141,24 @@ function PlayerView({
   status: Parameters<typeof StatusPill>[0]['status'];
   send: (c: PlayerCommand) => Promise<{ ok: boolean; error?: string }>;
   serverNow: () => number;
+  getSocket: () => Socket | null | undefined;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<PhoneTab>('play');
   const { spin, landed } = useSpinReveal(s.lastSpin);
   const can = (a: string) => me.actions.includes(a as never);
+  // An action is waiting on Play (roll, end turn, star decision, minigame ready/input) regardless of
+  // which tab is open right now — shown as a badge so nobody misses their turn by browsing Board/Items.
+  const actionWaiting = me.actions.length > 0;
+  // Switch back to Play the moment it's this phone's turn, or a minigame starts, so nobody's stuck
+  // looking at the board or the items menu while their action is waiting.
+  useEffect(() => {
+    if (s.turn?.activePlayerId === me.playerId) setTab('play');
+  }, [s.turn?.activePlayerId, me.playerId]);
+  useEffect(() => {
+    if (s.phase === 'minigameInstructions' || s.phase === 'minigameSubmissions') setTab('play');
+  }, [s.phase, s.minigame?.instanceId]);
   // Only meaningful while it's this phone's turn to act; null the rest of the time so the label stays plain.
   const rollSecs = useCountdown(can('roll') ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
   const endTurnSecs = useCountdown(can('endTurn') ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
@@ -305,7 +324,7 @@ function PlayerView({
   }
 
   return (
-    <div className="phone" style={{ ['--team' as string]: teamColor }}>
+    <div className={`phone${s.phase !== 'lobby' ? ' with-tabs' : ''}`} style={{ ['--team' as string]: teamColor }}>
       <header className="phone-head">
         <div>
           <div className="me-name" data-testid="me-name">
@@ -336,10 +355,15 @@ function PlayerView({
           {s.pauseReason === 'hostDisconnected' ? 'Waiting for the shared screen to reconnect…' : 'Paused by the host'}
         </div>
       )}
-      <main className="phone-body" data-testid="phase" data-phase={s.phase}>
-        {body}
-      </main>
+      {tab === 'play' && (
+        <main className="phone-body" data-testid="phase" data-phase={s.phase}>
+          {body}
+        </main>
+      )}
+      {tab === 'board' && <BoardTab s={s} me={me} getSocket={getSocket} />}
+      {tab === 'items' && <ItemsTab team={team} />}
       {error && <p className="error">{error}</p>}
+      {s.phase !== 'lobby' && <PhoneTabs tab={tab} onChange={setTab} playBadge={actionWaiting} />}
     </div>
   );
 }

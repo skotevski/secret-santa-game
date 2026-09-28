@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
 import { RULES, type MatchSettings, type Rules } from '../shared/config';
+import { validateCameraMessage } from '../shared/camera';
 import {
   Journal,
   loadCurrentJournal,
@@ -14,6 +15,7 @@ import {
 } from './journal';
 import {
   EV,
+  type CameraFeedMessage,
   type CommandEnvelope,
   type CommandResult,
   type HandshakeAuth,
@@ -23,6 +25,14 @@ import {
   type PlayerId,
   type Snapshot,
 } from '../shared/types';
+
+/**
+ * Floor on the gap between two accepted camera messages from the same socket, in ms. The phone
+ * itself throttles to ~12/s (see `useCameraSender`); this is a server-side backstop against a
+ * misbehaving or hostile client, set a little looser so normal traffic is never dropped. A "stop"
+ * (`active: false`) always gets through immediately regardless, so the TV eases back promptly.
+ */
+const CAMERA_MIN_INTERVAL_MS = 60;
 
 type Session =
   | { role: 'host' }
@@ -64,6 +74,8 @@ export class RoomManager {
   private seatSockets = new Map<PlayerId, string>();
   private hostSocketId: string | null = null;
   private sessions = new Map<string, Session>();
+  /** Last accepted camera-message time per socket, for the server-side throttle backstop. */
+  private cameraThrottle = new Map<string, number>();
   private qrDataUrl = '';
   private joinUrl = '';
   private journal: Journal | null = null;
@@ -311,6 +323,30 @@ export class RoomManager {
 
     socket.on(EV.sync, () => this.sendSnapshot(socket));
 
+    // "Look around on the TV": relay a camera message on to the host, but only from the socket that is
+    // this room's current active player, and never through `hostCommand`/`playerCommand` — this is
+    // presentational only and must stay out of the journal and the crash-recovery replay entirely.
+    socket.on(EV.camera, (payload: unknown) => {
+      const session = this.sessions.get(socket.id);
+      if (session?.role !== 'player') return; // guests and the host itself never drive the camera
+      const activePlayerId = this.engine.publicState().turn?.activePlayerId;
+      if (!activePlayerId || session.playerId !== activePlayerId) return; // not their turn: ignore
+      const msg = validateCameraMessage(payload);
+      if (!msg) return; // malformed or out-of-range numbers
+      const now = Date.now();
+      if (msg.active) {
+        const last = this.cameraThrottle.get(socket.id) ?? 0;
+        if (now - last < CAMERA_MIN_INTERVAL_MS) return;
+      }
+      this.cameraThrottle.set(socket.id, now);
+      if (!this.hostSocketId) return;
+      const hostSocket = this.io.sockets.sockets.get(this.hostSocketId);
+      if (!hostSocket) return;
+      const name = this.engine.publicState().players.find((p) => p.id === session.playerId)?.name ?? '';
+      const out: CameraFeedMessage = msg.active ? { playerId: session.playerId, name, active: true, view: msg.view } : { playerId: session.playerId, name, active: false };
+      hostSocket.emit(EV.camera, out);
+    });
+
     // NTP-style clock sync (see `useServerClock` on the client): no auth needed, it reveals nothing but the
     // server's clock, and every connection kind (host, player, guest) needs it for real-time countdowns.
     socket.on(EV.clockSync, (payload: { t0?: unknown }, ack?: (r: { t0: number; serverNow: number }) => void) => {
@@ -321,6 +357,7 @@ export class RoomManager {
     socket.on('disconnect', () => {
       const session = this.sessions.get(socket.id);
       this.sessions.delete(socket.id);
+      this.cameraThrottle.delete(socket.id);
       if (session?.role === 'host' && this.hostSocketId === socket.id) {
         this.hostSocketId = null;
         const now = Date.now();

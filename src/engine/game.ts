@@ -13,6 +13,7 @@ import type {
   CommandEnvelope,
   CommandResult,
   HostCommand,
+  Item,
   Phase,
   PlayerAction,
   PlayerCommand,
@@ -43,6 +44,8 @@ interface Team {
   color: string;
   coins: number;
   stars: number;
+  /** Nothing grants these yet; see `PublicTeam.items` in shared/types.ts. */
+  items: Item[];
 }
 
 interface Turn {
@@ -499,7 +502,7 @@ export class GameEngine {
         const teamIds = new Set(this.players.map((p) => p.teamId!));
         this.teams = [...teamIds]
           .map((id) => teamDefById(id)!)
-          .map((t) => ({ id: t.id, name: t.name, color: t.color, coins: this.rules.startingCoins, stars: 0 }));
+          .map((t) => ({ id: t.id, name: t.name, color: t.color, coins: this.rules.startingCoins, stars: 0, items: [] }));
         // Keep the lobby's team order (Red, Blue, …) rather than the order teams were first used.
         const order = (id: string) => this.teamOrder(id);
         this.teams.sort((a, b) => order(a.id) - order(b.id));

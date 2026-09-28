@@ -10,6 +10,7 @@ import { CLIENT_MINIGAMES } from './minigames';
 import { TeamWheel } from './wheel/TeamWheel';
 import { useSpinReveal } from './wheel/useSpinReveal';
 import { EndedScreen, Standings, StatusPill } from './common';
+import { useEasedCamera } from './board/useCameraFeed';
 
 const HOST_KEY_STORAGE = 'hostKey';
 
@@ -31,6 +32,10 @@ export function HostApp() {
   const serverNow = useServerClock(getSocket);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Called unconditionally (rules of hooks): the early returns below happen before any hook in this
+  // component, never after, so this stays reachable on every render regardless of connection state.
+  const activePlayerId = snapshot?.kind === 'host' ? snapshot.public.turn?.activePlayerId : undefined;
+  const { camera, looking } = useEasedCamera(getSocket, activePlayerId);
 
   if (status === 'authError' || !hostKey)
     return (
@@ -56,7 +61,12 @@ export function HostApp() {
     const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision' || s.phase === 'turnEnd';
     return (
       <div className="stage">
-        <Board state={s} />
+        <Board state={s} camera={camera} />
+        {looking && (
+          <div className="camera-looking" data-testid="camera-looking">
+            {looking.name} is looking around 👀
+          </div>
+        )}
         <header className="hud-top">
           <div className="hud-pill">
             <b>Room {s.roomCode}</b>
