@@ -135,6 +135,10 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 }
 .hud-controls { gap: 0.6em; }
 
+.audio-controls { display: flex; align-items: center; gap: 0.4em; }
+.audio-controls input[type='range'] { width: 70px; accent-color: var(--ink); }
+.phone-mute { font-size: 1.1em; padding: 0.2em 0.5em; }
+
 .manage-players { position: relative; }
 .manage-players-menu {
   position: absolute;

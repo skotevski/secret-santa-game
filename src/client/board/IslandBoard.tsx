@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PublicState } from '../../shared/types';
+import { playBoardEvent } from '../audio/boardEvents';
 import { CoinLoss } from './CoinLoss';
 import { CoinShower } from './CoinShower';
 import { DiceBlock } from './DiceBlock';
@@ -47,7 +48,7 @@ export function IslandBoard({ state }: { state: PublicState }) {
   // The sign (and the gold space styling) follow the live star, not its starting position.
   const signAt = useMemo(() => priceSignAnchor(spaces, state.starSpace), [spaces, state.starSpace]);
   const reduced = useReducedMotion();
-  const { shownPos, hopCount, dice, coinShowers, starMove } = useBoardAnimation(state, reduced);
+  const { shownPos, hopCount, dice, coinShowers, starMove } = useBoardAnimation(state, reduced, playBoardEvent);
 
   const kindOf = (i: number): SpaceKind =>
     i === state.starSpace ? 'star' : rules.coinSpaces.includes(i) ? 'coin' : rules.loseSpaces.includes(i) ? 'lose' : i === 0 ? 'start' : 'plain';

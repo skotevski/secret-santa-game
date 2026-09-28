@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
+import { engine, PhoneMuteToggle, sfx, usePhoneCoinSound, usePhoneTurnAlert } from './audio';
 import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
@@ -99,6 +100,8 @@ function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<strin
       className="phone join"
       onSubmit={async (e) => {
         e.preventDefault();
+        engine.unlock();
+        sfx.buttonTap();
         setBusy(true);
         setError(await onJoin(name));
         setBusy(false);
@@ -153,11 +156,16 @@ function PlayerView({
   const disabled = busy || !online;
 
   const act = async (command: PlayerCommand) => {
+    // Roll counts as the first gesture for phones that skipped Join (e.g. already seated on reconnect).
+    engine.unlock();
+    sfx.buttonTap();
     setBusy(true);
     const res = await send(command);
     setBusy(false);
     setError(res.ok ? null : errorText(res.error ?? 'unknown'));
   };
+  usePhoneTurnAlert(s, me.playerId);
+  usePhoneCoinSound(team?.coins);
 
   // Clear stale errors when the game moves on.
   useEffect(() => setError(null), [s.phase, s.turn?.turnId]);
@@ -315,6 +323,7 @@ function PlayerView({
             {(team ?? lobbyTeam) ? `Team ${(team ?? lobbyTeam)!.name}${mate ? ` with ${mate.name}` : ''}` : 'No team yet'}
           </div>
         </div>
+        <PhoneMuteToggle />
         <StatusPill status={status} />
       </header>
       {team && (

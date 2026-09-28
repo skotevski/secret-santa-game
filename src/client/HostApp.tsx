@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { MatchSettings } from '../shared/config';
 import { nextSpinTeam, startProblem } from '../shared/lobby';
 import type { HostCommand, PublicPlayer, PublicState } from '../shared/types';
+import { AudioControls, engine, music, trackForPhase, useTvAudio, useWheelAudio } from './audio';
 import { Board } from './Board';
 import { useServerClock } from './clock';
 import { errorText, useGameConnection } from './connection';
@@ -31,6 +32,10 @@ export function HostApp() {
   const serverNow = useServerClock(getSocket);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Every other hook below needs `s`, which only exists past the early returns; audio hooks take the
+  // nullable public state instead so they can be called unconditionally (rules of hooks) this early.
+  const pub = snapshot?.kind === 'host' ? snapshot.public : null;
+  useTvAudio(pub);
 
   if (status === 'authError' || !hostKey)
     return (
@@ -51,11 +56,17 @@ export function HostApp() {
     setError(res.ok ? null : errorText(res.error));
   };
   const disabled = busy || offline;
+  // A click anywhere on the host page unlocks audio (the host clicks around here constantly anyway),
+  // and also starts the right music track immediately rather than waiting for the next phase change.
+  const handleUnlock = () => {
+    engine.unlock();
+    music.play(trackForPhase(s.phase));
+  };
 
   if (s.phase !== 'lobby') {
     const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision' || s.phase === 'turnEnd';
     return (
-      <div className="stage">
+      <div className="stage" onClick={handleUnlock}>
         <Board state={s} />
         <header className="hud-top">
           <div className="hud-pill">
@@ -74,6 +85,7 @@ export function HostApp() {
           </div>
           <Teams s={s} />
           <div className="hud-pill hud-controls">
+            <AudioControls onUnlock={handleUnlock} />
             {s.phase !== 'matchEnd' && (
               <button
                 className="btn small"
@@ -120,7 +132,7 @@ export function HostApp() {
   }
 
   return (
-    <div className="host lobby-screen">
+    <div className="host lobby-screen" onClick={handleUnlock}>
       <header className="topbar">
         <div className="hud-pill">
           <b>Room {s.roomCode}</b>
@@ -130,6 +142,7 @@ export function HostApp() {
             </span>
           )}
         </div>
+        <AudioControls onUnlock={handleUnlock} />
         <StatusPill status={status} />
       </header>
       {error && (
@@ -156,6 +169,7 @@ function Lobby({
   disabled: boolean;
 }) {
   const { spin, landed } = useSpinReveal(s.lastSpin);
+  useWheelAudio(spin, landed);
   // While the wheel turns, the player it picked still shows as waiting, so the screen doesn't give it away.
   const shownTeam = (p: PublicPlayer) => (spin && !landed && p.id === spin.playerId ? null : p.teamId);
   const players = s.players.map((p) => ({ ...p, teamId: shownTeam(p) }));
