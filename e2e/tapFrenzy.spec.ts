@@ -11,8 +11,11 @@ test('a short Tap Frenzy round scores teams by average taps and pays the winner'
   const { host } = await openHost(browser);
   const names = ['Ann', 'Bo', 'Cy', 'Di']; // autoAssign pairs Ann+Bo (red) and Cy+Di (blue)
   const phones = await joinPhones(browser, 'TAPQ', names);
-  await startMatch(host);
-  const [ann, , cy] = phones; // Bo and Di never tap in this test; see below.
+  // Capture by identity, not array position: `startMatch` reorders `phones` to match the rolled turn
+  // order, and Bo and Di never tap in this test either way (see below).
+  const ann = phones.find((p) => p.name === 'Ann')!;
+  const cy = phones.find((p) => p.name === 'Cy')!;
+  await startMatch(host, phones);
 
   // Play round 1's board turns (Number Guess is round 1; this test only cares about round 2's Tap Frenzy).
   for (const phone of phones) {

@@ -111,10 +111,26 @@ describe('persistence', () => {
     expect(await command(host1.socket, { type: 'startMatch' })).toEqual({ ok: true });
     await tick();
 
-    /** Rolls (seed 42), P0/P1/P2 in order: R1 = [4,3,6], R2 = [2,4,2]. P2's R2 roll lands exactly on
-     *  the star space (position 6 -> 8), which the team (13 coins) can afford: a real star decision. */
-    async function driveTurn(i: number, commandId: string) {
-      const p = players1[i];
+    // Turn-order roll-off: this server uses a real seed, so who goes first isn't ours to pick. Roll for
+    // everyone (in join order; the value each gets depends only on when they roll, not on this order),
+    // skip the reveal, then work out the resulting turn order so the rest of this test can drive it.
+    for (const [i, p] of players1.entries()) {
+      expect(await command(p.socket, { type: 'rollOrder' }, `order-${i}`)).toEqual({ ok: true });
+    }
+    expect(await command(host1.socket, { type: 'startRound' })).toEqual({ ok: true });
+    await tick();
+    const turnOrder = host1.last().public.turnOrder;
+    // Index into `seats`/`players1`/`names` (joining order) for each turn-order position.
+    const orderedSeatIdx = turnOrder.map((id) => seats.findIndex((s) => s.id === id));
+    const [firstIdx, secondIdx, thirdIdx] = orderedSeatIdx;
+
+    /**
+     * Rolls (seed 42) for this seed and this join order: with seat `firstIdx` going first in round 2, its
+     * roll lands exactly on the star space with enough team coins to afford it: a real star decision (see
+     * the manual round-2 driving below, which exercises that instead of using this generic helper).
+     */
+    async function driveTurn(seatIdx: number, commandId: string) {
+      const p = players1[seatIdx];
       const turnId = p.last().public.turn!.turnId;
       expect(await command(p.socket, { type: 'roll', turnId }, commandId)).toEqual({ ok: true });
       await host1.next((s) => s.public.turn?.turnId === turnId && (s.public.phase === 'starDecision' || s.public.phase === 'turnEnd'));
@@ -126,9 +142,9 @@ describe('persistence', () => {
     }
 
     // Round 1: reaches the first minigame.
-    await driveTurn(0, 'r1-p0-roll');
-    await driveTurn(1, 'r1-p1-roll');
-    await driveTurn(2, 'r1-p2-roll');
+    await driveTurn(firstIdx, 'r1-first-roll');
+    await driveTurn(secondIdx, 'r1-second-roll');
+    await driveTurn(thirdIdx, 'r1-third-roll');
     await host1.next((s) => s.public.phase === 'minigameInstructions');
 
     for (const p of players1) expect(await command(p.socket, { type: 'minigameReady', instanceId: host1.last().public.minigame!.instanceId })).toEqual({ ok: true });
@@ -145,15 +161,18 @@ describe('persistence', () => {
     await tick();
     expect(host1.last().public.round).toBe(2);
 
-    // Round 2: P0 and P1 roll normally; P2's roll lands on the star space (a real star decision).
-    await driveTurn(0, 'r2-p0-roll');
-    await driveTurn(1, 'r2-p1-roll');
-    const p2TurnId = players1[2].last().public.turn!.turnId;
-    expect(await command(players1[2].socket, { type: 'roll', turnId: p2TurnId }, 'r2-p2-roll')).toEqual({ ok: true });
+    // Round 2: whoever goes first this seed lands exactly on the star space (a real star decision);
+    // the other two roll normally.
+    const firstPlayer = players1[firstIdx];
+    const firstTurnId = firstPlayer.last().public.turn!.turnId;
+    expect(await command(firstPlayer.socket, { type: 'roll', turnId: firstTurnId }, 'r2-first-roll')).toEqual({ ok: true });
     await host1.next((s) => s.public.phase === 'starDecision');
     expect(host1.last().public.phase).toBe('starDecision');
-    expect(await command(players1[2].socket, { type: 'passStar', turnId: p2TurnId }, 'r2-p2-pass')).toEqual({ ok: true });
-    expect(await command(players1[2].socket, { type: 'endTurn', turnId: p2TurnId })).toEqual({ ok: true });
+    expect(await command(firstPlayer.socket, { type: 'passStar', turnId: firstTurnId }, 'r2-first-pass')).toEqual({ ok: true });
+    expect(await command(firstPlayer.socket, { type: 'endTurn', turnId: firstTurnId })).toEqual({ ok: true });
+    await tick();
+    await driveTurn(secondIdx, 'r2-second-roll');
+    await driveTurn(thirdIdx, 'r2-third-roll');
     await host1.next((s) => s.public.phase === 'minigameInstructions');
 
     const preCrash = stripConnection(host1.last().public);
@@ -192,13 +211,19 @@ describe('persistence', () => {
     expect(p0Snap.kind).toBe('player');
     expect(p0Snap.kind === 'player' && p0Snap.me.playerId).toBe(seats[0].id);
 
-    // A retried command id from before the restart is still a duplicate.
+    // Reconnect the other two seats (any order); one of them holds the retried command below.
     const p2Again = await connect(url2, { role: 'player', room: 'PERS', token: seats[2].token });
-    expect(await command(p2Again.socket, { type: 'roll', turnId: p2TurnId }, 'r2-p2-roll')).toEqual({ ok: true, duplicate: true });
+    const p1Again = await connect(url2, { role: 'player', room: 'PERS', token: seats[1].token });
+    const bySeatIdx = [p0Again, p1Again, p2Again];
+
+    // A retried command id from before the restart is still a duplicate, replayed against whichever
+    // seat actually sent it (the one that went first in round 2 - see `firstTurnId` above).
+    expect(
+      await command(bySeatIdx[firstIdx].socket, { type: 'roll', turnId: firstTurnId }, 'r2-first-roll'),
+    ).toEqual({ ok: true, duplicate: true });
 
     // Play continues normally: finish round 2's minigame and round 3.
-    const p1Again = await connect(url2, { role: 'player', room: 'PERS', token: seats[1].token });
-    const playersAgain = [p0Again, p1Again, p2Again];
+    const playersAgain = bySeatIdx;
     for (const p of playersAgain) {
       expect(await command(p.socket, { type: 'minigameReady', instanceId: host2.last().public.minigame!.instanceId })).toEqual({ ok: true });
     }
@@ -219,8 +244,8 @@ describe('persistence', () => {
     await tick();
     expect(host2.last().public.round).toBe(3);
 
-    async function driveTurn2(i: number) {
-      const p = playersAgain[i];
+    async function driveTurn2(seatIdx: number) {
+      const p = playersAgain[seatIdx];
       const turnId = p.last().public.turn!.turnId;
       expect(await command(p.socket, { type: 'roll', turnId })).toEqual({ ok: true });
       await host2.next((s) => s.public.turn?.turnId === turnId && (s.public.phase === 'starDecision' || s.public.phase === 'turnEnd'));
@@ -230,9 +255,9 @@ describe('persistence', () => {
       expect(await command(p.socket, { type: 'endTurn', turnId })).toEqual({ ok: true });
       await tick();
     }
-    await driveTurn2(0);
-    await driveTurn2(1);
-    await driveTurn2(2);
+    await driveTurn2(firstIdx);
+    await driveTurn2(secondIdx);
+    await driveTurn2(thirdIdx);
     await host2.next((s) => s.public.phase === 'minigameInstructions');
     for (const p of playersAgain) {
       expect(await command(p.socket, { type: 'minigameReady', instanceId: host2.last().public.minigame!.instanceId })).toEqual({ ok: true });
@@ -267,6 +292,8 @@ describe('persistence', () => {
     }
     await command(host1.socket, { type: 'autoAssign' });
     expect(await command(host1.socket, { type: 'startMatch' })).toEqual({ ok: true });
+    for (const c of players.values()) expect(await command(c.socket, { type: 'rollOrder' })).toEqual({ ok: true });
+    expect(await command(host1.socket, { type: 'startRound' })).toEqual({ ok: true });
     const first = await host1.next((s) => s.public.phase === 'awaitRoll');
     const active = players.get(first.public.turn!.activePlayerId)!;
     expect(await command(active.socket, { type: 'roll', turnId: first.public.turn!.turnId })).toEqual({ ok: true });
