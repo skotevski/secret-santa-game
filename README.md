@@ -58,21 +58,24 @@ Normal rules apply without the flag.
 
 1. Players scan the QR and enter a name. There's no player limit; a match needs at least 3.
 2. Everyone starts without a team. N players make ceil(N / 2) teams of at most two. The host presses **Spin the wheel**: the wheel picks a random waiting player for Team 1, the next spin fills Team 2, and so on round-robin until every team has its second player. With an odd count, the last team has one player. **Skip the wheel (join order)** pairs players in joining order instead, **Reset teams** starts over, and each player's team can also be changed by hand. The host presses **Start match** once everyone has a team and is connected. The roster is then locked.
-3. **Turn order roll-off**: every player taps **Roll** once to roll for turn order. A team's position is set by the higher of its players' rolls; the team with the highest roll goes first, and within a team the higher roller goes first, then their teammate. Ties between teams compare their second (lower) roll, then a coin flip; ties between teammates go straight to a coin flip, and the reveal screen explains any tie-break in words (e.g. "Red and Blue tied on 6; Red won the tiebreak"). The final order is shown for a few seconds (the host's **Start** button skips the wait) before round 1 begins. A disconnected player is rolled for automatically after the away-skip setting below; a connected player who doesn't roll is rolled for after the roll timer setting, if one is set.
-4. Each round, every player takes one turn in that rolled order (fixed for the whole match): tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
+3. **Turn order roll-off**: every player taps **Roll** once to roll for turn order. A team's position is set by the higher of its players' rolls; the team with the highest roll goes first, and within a team the higher roller goes first, then their teammate. Ties between teams compare their second (lower) roll, then a coin flip; ties between teammates go straight to a coin flip, and the reveal screen explains any tie-break in words (e.g. "Red and Blue tied on 6; Red won the tiebreak"). The final order is shown for a few seconds (the host's **Start** button skips the wait) before round 1 begins. A disconnected player is rolled for automatically after the away-skip setting below; a connected player who doesn't roll is rolled for after the roll timer setting (30 s by default; it can be turned off). During board turns the same timer rolls for a slow player and passes a Star Shop decision nobody answers.
+4. Each round, every player takes one turn: tap **Roll**, the server rolls a die and moves the piece around the 12-space loop. Odd rounds use the rolled order; even rounds reverse it by team (the last team goes first, teammates keep their order), so no team moves first every round.
    - Spaces 3, 6, 9: +3 team coins on landing.
-   - Space 8: when passing or landing, the team may buy one star for 10 coins (**Buy**/**Pass**); movement then finishes.
+   - Spaces 4, 7, 10: -3 team coins on landing. None sits within three spaces of START, so a first roll can't lose coins.
+   - Space 8: when passing or landing, the team may buy one star for 8 coins (**Buy**/**Pass**); movement then finishes.
+   - The phone says "Rolling… watch the TV!" while the shared screen plays the dice and hops. The result, the **End turn** button and its countdown only appear once that animation has finished.
    - Once the piece has moved, the player taps **End turn** to hand over to the next player.
-5. After the last player ends their turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
+5. After the last player ends their turn, the minigame instructions appear. The host starts it (the screen shows who is ready). Every minigame pays by place: 1st 6 coins, 2nd 4, 3rd 3, 4th 2, 5th 1, and tied teams share a place. A team scores the average of its players who took part; a team where nobody took part gets nothing.
 6. After round 3's minigame, teams are ranked by stars, then coins. Exact ties share a place.
 
 All numbers are in `src/shared/config.ts`.
 
 ### Host controls
 
-- **Pause/Resume**: blocks gameplay actions; phones can still reconnect.
+- **Pause/Resume**: blocks gameplay actions and freezes every countdown; phones can still reconnect.
 - **Skip turn**: for a player who is away. Before a roll it forfeits the turn; during a star decision it passes, finishes the move and ends the turn; after moving (**End turn for them**) it ends the turn.
-- **Close submissions**: reveals the minigame early. Missing answers count as 10.
+- **Close submissions**: reveals the minigame early. Players who haven't answered don't count towards their team's score.
+- **Players** → **Remove**: asks for confirmation first. A removed player's team keeps its score; a team left with nobody leaves the match.
 - If the shared screen disconnects or refreshes, the match pauses until it's back. Re-open `http://localhost:3000/host` in the same browser.
 - **New game (new room)** after the final standings creates a new room code; phones from the old room see "Session ended".
 
@@ -115,21 +118,22 @@ e2e/            Playwright: 10-phone full match, recovery and host controls
 ```
 
 - **Phases**: `lobby → turnOrder → awaitRoll → (starDecision →) turnEnd → awaitRoll … → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
-- **Turn order**: `turnOrder` is a roll-off right after Start match (`rollOrder` player command; `startRound` host command skips its reveal). The resulting order is published as `PublicState.turnOrder` (also reflected in `PublicState.players`, already sorted by it) and stays fixed for the match; `removePlayer` drops a player from it mid-match. A disconnected player auto-rolls after `awaySkipSec`, a slow connected one after `rollTimerSec` — the same settings and mechanism as the away-skip and roll timer during board turns.
+- **Turn order**: `turnOrder` is a roll-off right after Start match (`rollOrder` player command; `startRound` host command skips its reveal). The resulting order is published as `PublicState.turnOrder` (also reflected in `PublicState.players`, already sorted by it) and is the order for odd rounds; even rounds reverse it by team blocks (`roundOrderFor` in `game.ts`, review F2); `removePlayer` drops a player from it mid-match. A disconnected player auto-rolls after `awaySkipSec`, a slow connected one after `rollTimerSec` — the same settings and mechanism as the away-skip and roll timer during board turns.
 - **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
 - **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
 - **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.
 - **Time and randomness**: the engine never reads the clock or `Math.random`. The server passes `now` (ms) with every input and calls `engine.tick(now)` every 100 ms; deadlines and real-time minigames run there. Randomness comes from the injected `rng`. The same inputs in the same order always produce the same state — which is what makes the journal below a faithful replay rather than an approximation.
 - **Persistence**: every accepted or rejected engine input (join, connection change, host/player command, and any `tick` that changed state) is appended to that room's journal as it happens, along with the room's RNG seed. Restarting the server replays the journal into a fresh engine, then marks the host and all players disconnected (their sockets are gone), and keeps journaling from there. See "Server restart recovery" above.
+- **Move hold**: after a roll the engine sets `turn.holdUntil` to how long the shared screen needs for the dice, hops and landing (`diceAnimMs`, `hopAnimMs`, `landingAnimMs`, `starMoveAnimMs` in the rules). Until then End turn, Buy and Pass are refused (`animating`) and their deadlines aren't set; phones show "watch the TV" and keep their stats bar, and the TV its scores and log, on the pre-move values. Pause shifts the hold like every other deadline.
 - **Board animation**: the server moves a piece in one step. The shared screen replays it: a dice block spins, then the piece hops space by space. This is display only; reconnect snapshots, a new room and `prefers-reduced-motion` (used by the e2e tests) snap straight to the server position. Coin gains rain onto whoever earned them: the mover after landing on a coin space, or both teammates for minigame winnings once the board is back on screen.
 
 ## Adding a minigame
 
-1. Engine side: create `src/engine/minigames/<name>.ts` exporting a `MinigameDefinition` (see `types.ts`): `id`, `title`, `instructions`, `init`, `handleInput`, `hasSubmitted`, `isComplete`, `publicView`, `privateView`, and `finish` (returns `{ rewards: { teamId: coins }, details }`). Keep secrets out of `publicView`.
+1. Engine side: create `src/engine/minigames/<name>.ts` exporting a `MinigameDefinition` (see `types.ts`): `id`, `title`, `instructions`, `init`, `handleInput`, `hasSubmitted`, `isComplete`, `publicView`, `privateView`, and `finish` (returns `{ scores: { playerId: number | null }, lowerIsBetter?, details }`; `null` means the player didn't take part). Keep secrets out of `publicView`.
 2. Register it in `defaultRegistry()` in `src/engine/minigames/registry.ts`. Rounds cycle through registered games in order (`forRound`).
 3. Client side: add components to `CLIENT_MINIGAMES` in `src/client/minigames/index.tsx` under the same `id`: `Phone` (input), `Results`, and optionally `Screen` (shared-screen view during play).
 
-No board logic changes are needed: the engine handles phases, ready/start/close, and applies `rewards` once.
+No board logic changes are needed: the engine handles phases, ready/start/close, averages the scores per team, ranks the teams and pays `minigamePayouts` by place (`src/engine/minigames/scoring.ts`) once.
 
 ## Tests
 

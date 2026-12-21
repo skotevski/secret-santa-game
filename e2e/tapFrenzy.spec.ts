@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { joinPhones, openHost, resetRoom, startMatch, teamNumbers } from './helpers';
+import { joinPhones, openHost, playBoardRound, resetRoom, startMatch, teamNumbers } from './helpers';
 
 test('a short Tap Frenzy round scores teams by average taps and pays the winner', async ({ browser, request }) => {
   // A short countdown/duration keeps this test fast; the real-time framework itself doesn't care about scale.
@@ -18,14 +18,7 @@ test('a short Tap Frenzy round scores teams by average taps and pays the winner'
   await startMatch(host, phones);
 
   // Play round 1's board turns (Number Guess is round 1; this test only cares about round 2's Tap Frenzy).
-  for (const phone of phones) {
-    await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to roll`);
-    await phone.page.getByTestId('roll').click();
-    await expect(phone.page.getByTestId('roll')).toBeHidden();
-    if (await phone.page.getByTestId('buy-star').isVisible()) await phone.page.getByTestId('pass-star').click();
-    await expect(phone.page.getByTestId('end-turn')).toBeVisible();
-    await phone.page.getByTestId('end-turn').click();
-  }
+  await playBoardRound(host, phones);
   // Round 1's minigame: nobody answers, just move on (this test is about Tap Frenzy, not Number Guess).
   await expect(host.getByTestId('start-minigame')).toBeVisible();
   for (const p of phones) await p.page.getByTestId('ready').click();
@@ -35,15 +28,8 @@ test('a short Tap Frenzy round scores teams by average taps and pays the winner'
   const redBefore = await teamNumbers(host, 'red');
   await host.getByTestId('continue').click();
 
-  // Play round 2's board turns.
-  for (const phone of phones) {
-    await expect(host.getByTestId('active-player')).toHaveText(`${phone.name} to roll`);
-    await phone.page.getByTestId('roll').click();
-    await expect(phone.page.getByTestId('roll')).toBeHidden();
-    if (await phone.page.getByTestId('buy-star').isVisible()) await phone.page.getByTestId('pass-star').click();
-    await expect(phone.page.getByTestId('end-turn')).toBeVisible();
-    await phone.page.getByTestId('end-turn').click();
-  }
+  // Play round 2's board turns (in the reversed order).
+  await playBoardRound(host, phones);
 
   // Confirm round 2 really is Tap Frenzy before playing it as one.
   await expect(host.getByTestId('start-minigame')).toBeVisible();
@@ -70,7 +56,7 @@ test('a short Tap Frenzy round scores teams by average taps and pays the winner'
     }
   }
   await cy.page.getByTestId('tap-target').click({ timeout: 1000 }).catch(() => {});
-  // Red (Ann+Bo): (10 + 0) / 2 = 5 average. Blue (Cy+Di): (1 + 0) / 2 = 0.5 average. Red should win clearly.
+  // Averages count only the players who tapped: red (Ann) 10, blue (Cy) 1. Red should win clearly.
 
 
   await expect(host.getByTestId('tap-results')).toBeVisible({ timeout: 20_000 });
@@ -78,7 +64,12 @@ test('a short Tap Frenzy round scores teams by average taps and pays the winner'
   await expect(host.getByTestId('tap-row-blue')).not.toHaveClass(/winner/);
   for (const p of phones) await expect(p.page.getByTestId('minigame-result')).toBeVisible();
 
-  // Red's coins went up by at least the minigame reward; board coin spaces could add more, never less.
+  // 1st place pays 6 and 2nd place 4; the results table and the phones say so.
+  await expect(host.getByTestId('result-coins-red')).toHaveText('+6');
+  await expect(host.getByTestId('result-coins-blue')).toHaveText('+4');
+  await expect(ann.page.getByTestId('minigame-result')).toContainText('1st place! Your team won 6 coins!');
+  await expect(cy.page.getByTestId('minigame-result')).toContainText('2nd place! Your team won 4 coins!');
+  // Red's coins went up by the 1st-place payout; board coin spaces could add more, never less.
   const redAfter = await teamNumbers(host, 'red');
-  expect(redAfter.coins - redBefore.coins).toBeGreaterThanOrEqual(5);
+  expect(redAfter.coins - redBefore.coins).toBeGreaterThanOrEqual(6);
 });

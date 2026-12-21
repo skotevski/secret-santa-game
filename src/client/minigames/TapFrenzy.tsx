@@ -144,35 +144,44 @@ export function TapFrenzyScreen({
 
 export function TapFrenzyResults({ details, state }: { details: unknown; state: PublicState }) {
   const d = details as TapFrenzyResult;
+  const placements = state.minigame?.results?.placements ?? [];
   return (
     <div className="results" data-testid="tap-results">
       <table>
         <thead>
           <tr>
+            <th>Place</th>
             <th>Team</th>
             <th>Taps</th>
             <th>Average</th>
+            <th>Coins</th>
           </tr>
         </thead>
         <tbody>
-          {state.teams.map((t) => (
-            <tr key={t.id} className={d.winners.includes(t.id) ? 'winner' : ''} data-testid={`tap-row-${t.id}`}>
-              <td>
-                <span className="swatch" style={{ background: t.color }} /> {t.name}
-                {d.winners.includes(t.id) && ' 🏆'}
-              </td>
-              <td>
-                {state.players
-                  .filter((p) => p.teamId === t.id)
-                  .map((p) => `${p.name}: ${d.taps[p.id] ?? 0}`)
-                  .join(', ')}
-              </td>
-              <td>{d.teamAverages[t.id].toFixed(1)}</td>
-            </tr>
-          ))}
+          {placements.map((pl) => {
+            const t = state.teams.find((x) => x.id === pl.teamId);
+            if (!t) return null;
+            return (
+              <tr key={t.id} className={pl.place === 1 ? 'winner' : ''} data-testid={`tap-row-${t.id}`}>
+                <td>{pl.place === null ? '—' : `#${pl.place}`}</td>
+                <td>
+                  <span className="swatch" style={{ background: t.color }} /> {t.name}
+                  {pl.place === 1 && ' 🏆'}
+                </td>
+                <td>
+                  {state.players
+                    .filter((p) => p.teamId === t.id)
+                    .map((p) => `${p.name}: ${d.taps[p.id] ?? 0}`)
+                    .join(', ')}
+                </td>
+                <td>{pl.score === null ? 'no taps' : pl.score.toFixed(1)}</td>
+                <td data-testid={`result-coins-${t.id}`}>+{pl.coins}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      {d.winners.length === 0 && <p className="muted">Nobody tapped, so no coins were awarded.</p>}
+      {placements.every((pl) => pl.place === null) && <p className="muted">Nobody tapped, so no coins were awarded.</p>}
     </div>
   );
 }

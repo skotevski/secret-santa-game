@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Server } from 'socket.io';
+import type { Rules } from '../shared/config';
 import { RoomManager } from './room';
 
 export interface GameServerOptions {
@@ -29,6 +30,8 @@ export interface GameServerOptions {
   dataDir?: string;
   /** Ignore any saved journal for this data dir and start clean. */
   fresh?: boolean;
+  /** Rule overrides for every room this server creates (tests), unless a test reset passes its own. */
+  rules?: Partial<Rules>;
 }
 
 export async function startGameServer(opts: GameServerOptions) {
@@ -48,6 +51,7 @@ export async function startGameServer(opts: GameServerOptions) {
     debug: opts.debug,
     dataDir,
     fresh: opts.fresh,
+    rules: opts.rules,
   });
   await rooms.start();
 

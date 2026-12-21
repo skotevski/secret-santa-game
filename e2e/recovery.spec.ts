@@ -8,11 +8,11 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
   request,
 }) => {
   // Scripted draws: the turn-order roll-off (descending, so it reproduces joining order: Ana, Ben, Cai,
-  // Dee - see `startMatch`'s doc comment), then round 1 rolls, round 1 target, round 2's roll for Ana,
-  // then the star's relocation pick.
+  // Dee - see `startMatch`'s doc comment), then round 1 rolls, round 1 target, round 2's rolls (blue goes
+  // first in round 2: the order reverses by team), then the star's relocation pick.
   // Auto end turn is off: this test deliberately reloads mid-turn several times, which can take
   // longer than the default timer would allow.
-  await resetRoom(request, { roomCode: 'RECO', script: [4, 3, 2, 1, 6, 1, 1, 1, 5, 2, 1], settings: { autoEndTurnSec: null } });
+  await resetRoom(request, { roomCode: 'RECO', script: [4, 3, 2, 1, 6, 1, 1, 1, 5, 1, 1, 2, 1], settings: { autoEndTurnSec: null } });
   const { host } = await openHost(browser);
   const phones = await joinPhones(browser, 'RECO', NAMES);
   const [ana, ben, cai, dee] = phones;
@@ -78,13 +78,15 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
     await p.page.getByTestId('submit-guess').click();
   }
   await expect(host.getByTestId('target')).toHaveText('Target: 5');
-  // Red: 9 (above) - 3 (Ben lands on the lose space at 1) + 6 (minigame win, red guessed closer) = 12.
-  // Blue: 6 - 3 (Cai, lose space at 1) - 3 (Dee, lose space at 1) = 0, clamped, no minigame win.
-  expect(await teamNumbers(host, 'red')).toEqual({ coins: 12, stars: 0 });
-  expect(await teamNumbers(host, 'blue')).toEqual({ coins: 0, stars: 0 });
+  // Space 1 is plain. Red: 9 (above) + 6 (1st place: both exact). Blue: 6 + 4 (2nd place: 4 and 1 away).
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 15, stars: 0 });
+  expect(await teamNumbers(host, 'blue')).toEqual({ coins: 10, stars: 0 });
   await host.getByTestId('continue').click();
 
-  // Round 2: Ana lands on the star space; refresh mid-decision, then double-tap Buy.
+  // Round 2 reverses the order by team: Cai and Dee first (1 -> 2, plain).
+  await rollFor(host, cai);
+  await rollFor(host, dee);
+  // Ana lands on the star space; refresh mid-decision, then double-tap Buy.
   await rollFor(host, ana);
   await expect(ana.page.getByTestId('buy-star')).toBeVisible();
   await ana.page.reload();
@@ -92,8 +94,8 @@ test('refresh and disconnect during roll, purchase and minigame restore the seat
   await ana.page.getByTestId('buy-star').dblclick({ force: true }).catch(() => {});
   await endTurnFor(host, ana);
   await expect(host.getByTestId('active-player')).toHaveText('Ben to roll');
-  // 12 - starCost (8) = 4. Buying only once, even double-clicked, proves the dedupe.
-  expect(await teamNumbers(host, 'red')).toEqual({ coins: 4, stars: 1 });
+  // 15 - starCost (8) = 7. Buying only once, even double-clicked, proves the dedupe.
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 7, stars: 1 });
   // Ana herself doesn't move when the star does: she's still standing on space 8.
   await expect(host.getByTestId('space-8')).toContainText('Ana');
 });
@@ -143,7 +145,7 @@ test('host pause, skip, closing submissions, host reconnection, tab replacement 
   await rollFor(host, cai);
   await rollFor(host, dee);
 
-  // Host closes submissions with answers missing; each missing answer costs 10.
+  // Host closes submissions with answers missing; a team where nobody answered gets nothing.
   await host.getByTestId('start-minigame').click();
   await ana.page.getByTestId('guess-1').click();
   await ana.page.getByTestId('submit-guess').click();
@@ -152,8 +154,8 @@ test('host pause, skip, closing submissions, host reconnection, tab replacement 
   await expect(host.getByTestId('target')).toHaveText('Target: 1');
   await expect(host.locator('.results tr.winner')).toHaveCount(1);
   await expect(host.locator('.results tr.winner')).toContainText('Red');
-  // Ana forfeited (no roll, no coin change); Ben landed on the lose space at 1: 6 - 3 = 3, + 6 (minigame win) = 9.
-  expect(await teamNumbers(host, 'red')).toEqual({ coins: 9, stars: 0 });
+  // Ana forfeited (no roll, no coin change); Ben landed on space 1 (plain): 6, + 6 (1st place) = 12.
+  expect(await teamNumbers(host, 'red')).toEqual({ coins: 12, stars: 0 });
   await expect(ben.page.getByTestId('submit-guess')).toHaveCount(0);
 
   // A second tab for the same seat takes over; the old tab says so.

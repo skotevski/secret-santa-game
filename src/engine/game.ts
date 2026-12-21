@@ -14,6 +14,7 @@ import type {
   CommandResult,
   HostCommand,
   Item,
+  MinigameResultSummary,
   Phase,
   PlayerAction,
   PlayerCommand,
@@ -26,6 +27,7 @@ import type {
 } from '../shared/types';
 import { nextSpinTeam, startProblem } from '../shared/lobby';
 import { defaultRegistry, type MinigameRegistry } from './minigames/registry';
+import { scoreMinigame, sharedMinigameInstructions } from './minigames/scoring';
 import type { MinigameContext, MinigameDefinition } from './minigames/types';
 import { mathRng, type Rng } from './rng';
 
@@ -74,7 +76,10 @@ interface Turn {
   /** Absolute engine times; null when that timer isn't running right now. See `refreshTurnDeadlines`. */
   turnEndDeadline: number | null;
   awayDeadline: number | null;
+  /** The roll timer in `awaitRoll`; the same timer on the star decision in `starDecision`. */
   rollDeadline: number | null;
+  /** While the TV animates the move: the mover's next action and its timers wait until then. See `continueMove`. */
+  holdUntil: number | null;
 }
 
 interface MinigameRun {
@@ -83,7 +88,7 @@ interface MinigameRun {
   ctx: MinigameContext | null;
   state: unknown;
   ready: Set<PlayerId>;
-  results: { rewards: Record<TeamId, number>; details: unknown } | null;
+  results: MinigameResultSummary | null;
   /** Real-time games only: absolute server time for the live window, set once the host starts it. */
   realtime: { startsAt: number; endsAt: number } | null;
 }
@@ -133,8 +138,10 @@ export class GameEngine {
   /** Engine time when the match most recently became paused, or null while unpaused. See `syncPauseTracking`. */
   private pauseStartedAt: number | null = null;
   private round = 0;
-  /** Turn order for board turns, decided by the roll-off; empty until it resolves, then fixed for the match. */
+  /** The roll-off's turn order; empty until it resolves. Even rounds play it reversed, see `roundOrderFor`. */
   private turnOrder: PlayerId[] = [];
+  /** This round's turn order: `turnOrder`, reversed by whole teams in even rounds (see `roundOrderFor`). Empty before round 1. */
+  private roundOrder: PlayerId[] = [];
   /** Live only while `phase === 'turnOrder'`. See `TurnOrderState`. */
   private turnOrderState: TurnOrderState | null = null;
   private turn: Turn | null = null;
@@ -204,7 +211,7 @@ export class GameEngine {
     // the roll timer only ever runs for a connected player, so it starts fresh here too.
     if (this.turn && this.turn.activePlayerId === id) {
       this.turn.awayDeadline = !connected && this.settings.awaySkipSec !== null ? this.now + this.settings.awaySkipSec * 1000 : null;
-      if (this.phase === 'awaitRoll') {
+      if (this.phase === 'awaitRoll' || (this.phase === 'starDecision' && this.turn.holdUntil === null)) {
         this.turn.rollDeadline = connected && this.settings.rollTimerSec !== null ? this.now + this.settings.rollTimerSec * 1000 : null;
       }
     }
@@ -262,8 +269,16 @@ export class GameEngine {
       this.changed();
       return;
     }
+    if (turn.holdUntil !== null && this.now >= turn.holdUntil) {
+      // The TV has finished showing the move: the mover can act now, and their timers start.
+      turn.holdUntil = null;
+      this.refreshActionDeadlines();
+      this.changed();
+      return;
+    }
     if (turn.rollDeadline !== null && this.now >= turn.rollDeadline) {
-      this.performAutoRoll();
+      if (this.phase === 'starDecision') this.performAutoPass();
+      else this.performAutoRoll();
       this.changed();
       return;
     }
@@ -339,6 +354,7 @@ export class GameEngine {
     if (t.awayDeadline !== null) t.awayDeadline += delta;
     if (t.rollDeadline !== null) t.rollDeadline += delta;
     if (t.turnEndDeadline !== null) t.turnEndDeadline += delta;
+    if (t.holdUntil !== null) t.holdUntil += delta;
   }
 
   /** Time never runs backwards, even if inputs arrive with an older timestamp. */
@@ -438,7 +454,7 @@ export class GameEngine {
         this.turn!.lastRoll = roll;
         this.turn!.stepsRemaining = roll;
         this.addLog(`${me.name} rolled ${roll}`);
-        this.continueMove();
+        this.continueMove({ fromRoll: true });
         return OK;
       }
       case 'buyStar':
@@ -446,6 +462,8 @@ export class GameEngine {
         if (this.phase !== 'starDecision') return fail('wrong_phase');
         if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
         if (this.turn!.activePlayerId !== playerId) return fail('not_your_turn');
+        if (this.turn!.holdUntil !== null) return fail('animating');
+        const bought = cmd.type === 'buyStar';
         if (cmd.type === 'buyStar') {
           const team = this.team(me.teamId)!;
           if (team.coins < this.rules.starCost) return fail('cannot_afford');
@@ -457,13 +475,14 @@ export class GameEngine {
         } else {
           this.addLog(`${me.name} passed on the star`);
         }
-        this.continueMove();
+        this.continueMove({ boughtStar: bought });
         return OK;
       }
       case 'endTurn': {
         if (this.phase !== 'turnEnd') return fail('wrong_phase');
         if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
         if (this.turn!.activePlayerId !== playerId) return fail('not_your_turn');
+        if (this.turn!.holdUntil !== null) return fail('animating');
         this.advanceTurn();
         return OK;
       }
@@ -558,14 +577,25 @@ export class GameEngine {
               this.resolveTurnOrder();
             }
           }
+          this.dropEmptyTeams();
+          if (this.players.length === 0) this.endMatch();
           return OK;
         }
-        // Mid-match: they leave the turn order but their team keeps its coins and stars.
+        // Mid-match: they leave the turn order but their team keeps its coins and stars, unless they
+        // were its last player: then the team leaves the match too (see `dropEmptyTeams`).
         const wasActive = this.turn?.activePlayerId === p.id;
         const activeIndex = this.turn?.index ?? null;
         this.players = this.players.filter((o) => o !== p);
         this.turnOrder = this.turnOrder.filter((id) => id !== p.id);
+        this.roundOrder = this.roundOrder.filter((id) => id !== p.id);
         this.addLog(`${p.name} was removed from the match`);
+        this.dropEmptyTeams();
+        if (this.players.length === 0) {
+          this.turn = null;
+          this.endMatch();
+          return OK;
+        }
+        if (this.minigame) this.refreshMinigamePlayers();
         if (wasActive && activeIndex !== null) {
           // Whoever now sits at the same slot (everyone after them shifted down) takes the turn.
           this.turn = null;
@@ -679,7 +709,7 @@ export class GameEngine {
         } else {
           this.round += 1;
           this.minigame = null;
-          this.startTurn(0);
+          this.beginRound();
         }
         return OK;
       default:
@@ -802,13 +832,45 @@ export class GameEngine {
   private beginFirstRound(): void {
     this.turnOrderState = null;
     this.round = 1;
+    this.beginRound();
+  }
+
+  /** Starts `this.round`'s board turns, in that round's order. */
+  private beginRound(): void {
+    this.roundOrder = this.roundOrderFor(this.round);
+    const first = this.orderedPlayers()[0];
+    if (first && this.round > 1) this.addLog(`Round ${this.round}: ${first.name} goes first`);
     this.startTurn(0);
+  }
+
+  /**
+   * Round `round`'s turn order: the roll-off order in odd rounds, and the same order reversed by whole
+   * teams in even rounds (teammates still play back to back, in their rolled order). Turn order is worth
+   * a lot while the star moves after each purchase (review F2). `scripts/simulate-economy.ts` compared
+   * this with rotating one team per round: reversing leaves every roll-off position closest to a fair
+   * share of wins at 6, 7 and 10 players, while rotating pushed the first team below its share.
+   */
+  private roundOrderFor(round: number): PlayerId[] {
+    const blocks: PlayerId[][] = [];
+    for (const id of this.turnOrder) {
+      const teamId = this.player(id)?.teamId;
+      const last = blocks[blocks.length - 1];
+      if (last && this.player(last[0])?.teamId === teamId) last.push(id);
+      else blocks.push([id]);
+    }
+    return (round % 2 === 0 ? [...blocks].reverse() : blocks).flat();
   }
 
   // ---------- board flow ----------
 
   private startTurn(index: number): void {
     const order = this.orderedPlayers();
+    if (order.length === 0) {
+      // Nobody left to play (everyone was removed): there is no turn to start.
+      this.turn = null;
+      this.endMatch();
+      return;
+    }
     this.turn = {
       turnId: ++this.turnCounter,
       index,
@@ -819,6 +881,7 @@ export class GameEngine {
       turnEndDeadline: null,
       awayDeadline: null,
       rollDeadline: null,
+      holdUntil: null,
     };
     this.phase = 'awaitRoll';
     this.refreshTurnDeadlines();
@@ -835,52 +898,82 @@ export class GameEngine {
     if (!turn) return;
     const connected = this.player(turn.activePlayerId)?.connected ?? false;
     turn.awayDeadline = !connected && this.settings.awaySkipSec !== null ? this.now + this.settings.awaySkipSec * 1000 : null;
+    this.refreshActionDeadlines();
+  }
+
+  /**
+   * The timers on the mover's own action: the roll timer (rolling, or deciding at the Star Shop) and auto
+   * end turn. Neither runs while the TV is still animating the move (`holdUntil`); they start when it ends.
+   */
+  private refreshActionDeadlines(): void {
+    const turn = this.turn;
+    if (!turn) return;
+    const connected = this.player(turn.activePlayerId)?.connected ?? false;
+    const held = turn.holdUntil !== null;
     turn.rollDeadline =
-      this.phase === 'awaitRoll' && connected && this.settings.rollTimerSec !== null
+      (this.phase === 'awaitRoll' || this.phase === 'starDecision') && !held && connected && this.settings.rollTimerSec !== null
         ? this.now + this.settings.rollTimerSec * 1000
         : null;
     turn.turnEndDeadline =
-      this.phase === 'turnEnd' && this.settings.autoEndTurnSec !== null ? this.now + this.settings.autoEndTurnSec * 1000 : null;
+      this.phase === 'turnEnd' && !held && this.settings.autoEndTurnSec !== null ? this.now + this.settings.autoEndTurnSec * 1000 : null;
   }
 
   /**
    * Moves the active piece one space at a time, pausing at the (current) star space if a purchase is possible.
    * Once the move is done the turn waits in `turnEnd` for the player (or the host) to end it.
+   *
+   * The engine jumps straight to the result, but the shared screen takes a while to show it. Whatever the
+   * mover does next (the star decision, or End turn) is held until then (`holdUntil`), with its timers, so
+   * nobody acts on, or is told, a result the TV hasn't shown yet. `fromRoll` means this move starts with the
+   * dice (and its spin); `boughtStar` that it resumes after a purchase (and the star flies away meanwhile).
    */
-  private continueMove(): void {
+  private continueMove(opts: { fromRoll?: boolean; boughtStar?: boolean } = {}): void {
     const turn = this.turn!;
     const p = this.player(turn.activePlayerId)!;
     const team = this.team(p.teamId)!;
+    let steps = 0;
+    const hold = (landing: boolean) => {
+      const r = this.rules;
+      let ms = (opts.fromRoll ? r.diceAnimMs : 0) + steps * r.hopAnimMs + (landing ? r.landingAnimMs : 0);
+      if (opts.boughtStar) ms = Math.max(ms, r.starMoveAnimMs);
+      turn.holdUntil = ms > 0 ? this.now + ms : null;
+    };
     while ((turn.stepsRemaining ?? 0) > 0) {
       p.position = (p.position + 1) % this.rules.boardSize;
       turn.stepsRemaining! -= 1;
+      steps += 1;
       if (p.position === this.starSpace && !turn.starOffered) {
         turn.starOffered = true;
         if (team.coins >= this.rules.starCost) {
           this.phase = 'starDecision';
+          hold(false);
           this.refreshTurnDeadlines();
           return;
         }
         this.addLog(`${team.name} needs ${this.rules.starCost} coins for a star (has ${team.coins})`);
       }
     }
-    this.applyLanding(p, team);
+    const coinsChanged = this.applyLanding(p, team);
     this.phase = 'turnEnd';
+    hold(coinsChanged);
     this.refreshTurnDeadlines();
   }
 
-  /** A space's landing effect (coin gain or coin loss), independent of whether the star also sits there. */
-  private applyLanding(p: Player, team: Team): void {
+  /** A space's landing effect (coin gain or coin loss), independent of whether the star also sits there. Returns true if coins changed. */
+  private applyLanding(p: Player, team: Team): boolean {
     if (this.rules.coinSpaces.includes(p.position)) {
       team.coins += this.rules.coinSpaceReward;
       this.addLog(`${p.name} landed on ${p.position}: +${this.rules.coinSpaceReward} coins for ${team.name}`);
+      return true;
     } else if (this.rules.loseSpaces.includes(p.position)) {
       const lost = Math.min(this.rules.loseSpaceAmount, team.coins);
       if (lost > 0) {
         team.coins -= lost;
         this.addLog(`${p.name} landed on ${p.position}: -${lost} coins for ${team.name}`);
+        return true;
       }
     }
+    return false;
   }
 
   /**
@@ -923,6 +1016,13 @@ export class GameEngine {
     turn.lastRoll = roll;
     turn.stepsRemaining = roll;
     this.addLog(`${p.name} rolled ${roll} (auto)`);
+    this.continueMove({ fromRoll: true });
+  }
+
+  /** The roll timer ran out at the Star Shop: passes for the active player, as their own `passStar` would. */
+  private performAutoPass(): void {
+    const p = this.player(this.turn!.activePlayerId)!;
+    this.addLog(`${p.name} ran out of time at the Star Shop (pass)`);
     this.continueMove();
   }
 
@@ -962,15 +1062,46 @@ export class GameEngine {
   private finishMinigame(): void {
     const mg = this.minigame!;
     const outcome = mg.def.finish(mg.state, mg.ctx!);
-    for (const [teamId, coins] of Object.entries(outcome.rewards)) {
-      const team = this.team(teamId);
-      if (team && coins > 0) {
-        team.coins += coins;
-        this.addLog(`${team.name} won ${coins} coins`);
+    // The shared rules: team averages over who took part, placement, payout (see `scoreMinigame`).
+    const { placements, rewards } = scoreMinigame(outcome, mg.ctx!.players, mg.ctx!.teamIds, this.rules);
+    for (const pl of placements) {
+      const team = this.team(pl.teamId);
+      if (team && pl.coins > 0) {
+        team.coins += pl.coins;
+        this.addLog(`${team.name} placed #${pl.place} and won ${pl.coins} coins`);
       }
     }
-    mg.results = outcome;
+    mg.results = { rewards, placements, details: outcome.details };
     this.phase = 'minigameResults';
+  }
+
+  /**
+   * Teams whose last player was removed leave the match: they no longer play, score or place in the
+   * standings (review R4). Their coins and stars go with them.
+   */
+  private dropEmptyTeams(): void {
+    const gone = this.teams.filter((t) => !this.players.some((p) => p.teamId === t.id));
+    if (gone.length === 0) return;
+    this.teams = this.teams.filter((t) => !gone.includes(t));
+    for (const t of gone) this.addLog(`Team ${t.name} left the match`);
+    if (this.minigame?.ctx) this.refreshMinigamePlayers();
+  }
+
+  /**
+   * After a removal mid-minigame: the minigame's players and teams follow the match's (review R5), and a
+   * turn-based game that was only waiting on the removed player finishes on its own.
+   */
+  private refreshMinigamePlayers(): void {
+    const mg = this.minigame;
+    if (!mg) return;
+    for (const id of [...mg.ready]) if (!this.player(id)) mg.ready.delete(id);
+    if (!mg.ctx) return;
+    mg.ctx = {
+      ...mg.ctx,
+      players: this.orderedPlayers().map((p) => ({ id: p.id, teamId: p.teamId! })),
+      teamIds: this.teams.map((t) => t.id),
+    };
+    if (this.phase === 'minigameSubmissions' && !mg.realtime && mg.def.isComplete(mg.state, mg.ctx)) this.finishMinigame();
   }
 
   private endMatch(): void {
@@ -998,6 +1129,7 @@ export class GameEngine {
       settings: { ...this.settings },
       phase: this.phase,
       paused: this.isPaused,
+      pausedAt: this.isPaused ? (this.pauseStartedAt ?? this.now) : null,
       pauseReason: !this.isPaused ? null : this.hostConnected ? 'host' : 'hostDisconnected',
       hostConnected: this.hostConnected,
       players: this.orderedPlayers().map((p) => ({ ...p })),
@@ -1026,12 +1158,13 @@ export class GameEngine {
         turnEndDeadline: this.turn.turnEndDeadline,
         awayDeadline: this.turn.awayDeadline,
         rollDeadline: this.turn.rollDeadline,
+        holdUntil: this.turn.holdUntil,
       },
       minigame: mg && {
         instanceId: mg.instanceId,
         gameId: mg.def.id,
         title: mg.def.title,
-        instructions: mg.def.instructions(this.rules),
+        instructions: [...mg.def.instructions(this.rules), ...sharedMinigameInstructions(this.rules)],
         ready: [...mg.ready],
         submitted: mg.ctx ? mg.ctx.players.filter((p) => mg.def.hasSubmitted(mg.state, p.id)).map((p) => p.id) : [],
         view: mg.ctx && !mg.results ? mg.def.publicView(mg.state, mg.ctx) : null,
@@ -1067,9 +1200,9 @@ export class GameEngine {
       case 'awaitRoll':
         return mine ? ['roll'] : [];
       case 'starDecision':
-        return mine ? ['buyStar', 'passStar'] : [];
+        return mine && this.turn!.holdUntil === null ? ['buyStar', 'passStar'] : [];
       case 'turnEnd':
-        return mine ? ['endTurn'] : [];
+        return mine && this.turn!.holdUntil === null ? ['endTurn'] : [];
       case 'minigameInstructions':
         return this.minigame!.ready.has(p.id) ? [] : ['minigameReady'];
       case 'minigameSubmissions':
@@ -1082,14 +1215,16 @@ export class GameEngine {
   // ---------- helpers ----------
 
   /**
-   * Players in turn order once the roll-off has resolved (`this.turnOrder`), else in joining order
+   * Players in this round's turn order (`roundOrder`), else the roll-off's order once it has resolved
+   * (`turnOrder`, during the reveal), else in joining order
    * (lobby, and while the roll-off is still in progress). Used for board turns, the players list in
    * `PublicState`, and anything else that walks players by turn.
    */
   private orderedPlayers(): Player[] {
-    if (this.turnOrder.length === 0) return this.orderedByJoin();
+    const ids = this.roundOrder.length > 0 ? this.roundOrder : this.turnOrder;
+    if (ids.length === 0) return this.orderedByJoin();
     const byId = new Map(this.players.map((p) => [p.id, p]));
-    return this.turnOrder.map((id) => byId.get(id)).filter((p): p is Player => !!p);
+    return ids.map((id) => byId.get(id)).filter((p): p is Player => !!p);
   }
 
   /** Always joining order, regardless of the roll-off. Used to seed the roll-off itself. */

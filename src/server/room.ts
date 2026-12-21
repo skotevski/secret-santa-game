@@ -53,6 +53,8 @@ export interface RoomManagerOptions {
   dataDir: string;
   /** Ignore any saved journal and start clean. */
   fresh?: boolean;
+  /** Rule overrides for every new room (tests), unless `newRoom` is given its own. */
+  rules?: Partial<Rules>;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -85,8 +87,20 @@ export class RoomManager {
   constructor(private io: Server, private opts: RoomManagerOptions) {
     io.on('connection', (socket) => this.onConnection(socket));
     this.ticker = setInterval(() => {
+      if (!this.engine) return;
       const now = Date.now();
-      if (this.engine?.tick(now)) {
+      const before = this.engine.version;
+      let changed: boolean;
+      try {
+        changed = this.engine.tick(now);
+      } catch (err) {
+        // An engine bug must not take the server (and every phone) down with it. The tick may have
+        // changed state before throwing, so it is still journaled when the version moved: replaying it
+        // throws at the same point and reaches the same state (see `replay`).
+        this.logEngineError('tick', err);
+        changed = this.engine.version !== before;
+      }
+      if (changed) {
         // A tick that changed nothing needn't be replayed.
         this.journal?.append({ kind: 'tick', now });
         this.broadcast();
@@ -126,7 +140,8 @@ export class RoomManager {
     // dice. Scripted rooms (tests) aren't replayable; see journal.ts.
     const seed = scripted ? undefined : overrides.seed ?? this.opts.seed ?? randomInt(0, 0x100000000);
     const rng: Rng = scripted ? scriptedRng(overrides.script!) : seededRng(seed!);
-    const rules = overrides.rules ? { ...RULES, ...overrides.rules } : undefined;
+    const ruleOverrides = overrides.rules ?? this.opts.rules;
+    const rules = ruleOverrides ? { ...RULES, ...ruleOverrides } : undefined;
     const hostWasConnected = this.hostSocketId !== null;
     // Every existing player/guest connection belongs to the expired room.
     for (const [socketId, s] of this.sessions) {
@@ -144,7 +159,7 @@ export class RoomManager {
       seed,
       scripted,
       debug: !!this.opts.debug,
-      rules: overrides.rules,
+      rules: ruleOverrides,
       createdAt,
     });
     this.engine.setHostConnected(hostWasConnected, createdAt);
@@ -159,6 +174,31 @@ export class RoomManager {
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     this.broadcast();
     return code;
+  }
+
+  /**
+   * Runs one engine input, turning an exception into a rejected command instead of an unhandled error
+   * that would end the process. The input is journaled either way by the caller: the engine is
+   * deterministic, so a replay throws at the same point and leaves the same state.
+   */
+  private guarded(what: string, fn: () => CommandResult): CommandResult {
+    try {
+      return fn();
+    } catch (err) {
+      this.logEngineError(what, err);
+      return { ok: false, error: 'internal_error' };
+    }
+  }
+
+  private lastEngineError = { message: '', at: 0 };
+
+  /** Logs an engine exception, at most once a minute for the same message (a throwing tick repeats 10×/s). */
+  private logEngineError(what: string, err: unknown): void {
+    const message = err instanceof Error ? err.message : String(err);
+    const now = Date.now();
+    if (message === this.lastEngineError.message && now - this.lastEngineError.at < 60_000) return;
+    this.lastEngineError = { message, at: now };
+    console.error(`Engine error during ${what}:`, err);
   }
 
   /** Tries to replay the journal the "current" pointer names. Returns false to fall back to a fresh room. */
@@ -206,6 +246,15 @@ export class RoomManager {
       rules: header.rules ? { ...RULES, ...header.rules } : undefined,
     });
     const tokens = new Map<string, PlayerId>();
+    // Engine exceptions were caught live (see `guarded`), so they are caught here too: replay must reach
+    // the same state the live room had, including whatever a throwing input changed before it threw.
+    const live = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch {
+        /* same as live: the input was rejected after a partial change */
+      }
+    };
     for (const e of entries) {
       switch (e.kind) {
         case 'join': {
@@ -221,13 +270,13 @@ export class RoomManager {
           engine.setPlayerConnected(e.playerId, e.connected, e.now);
           break;
         case 'hostCommand':
-          engine.hostCommand({ commandId: e.commandId, command: e.command }, e.now);
+          live(() => engine.hostCommand({ commandId: e.commandId, command: e.command }, e.now));
           break;
         case 'playerCommand':
-          engine.playerCommand(e.playerId, { commandId: e.commandId, command: e.command }, e.now);
+          live(() => engine.playerCommand(e.playerId, { commandId: e.commandId, command: e.command }, e.now));
           break;
         case 'tick':
-          engine.tick(e.now);
+          live(() => engine.tick(e.now));
           break;
         default:
           throw new Error(`replay: unknown journal entry ${JSON.stringify(e)}`);
@@ -292,11 +341,16 @@ export class RoomManager {
       if (session?.role === 'host') {
         const hostCmd = (env?.command as HostCommand | undefined)?.type === 'newRoom' ? null : (env as CommandEnvelope<HostCommand>);
         if (!hostCmd) {
-          await this.newRoom();
-          result = { ok: true };
+          try {
+            await this.newRoom();
+            result = { ok: true };
+          } catch (err) {
+            this.logEngineError('new room', err);
+            result = { ok: false, error: 'internal_error' };
+          }
         } else {
           const now = Date.now();
-          result = this.engine.hostCommand(hostCmd, now);
+          result = this.guarded('host command', () => this.engine.hostCommand(hostCmd, now));
           // Rejected commands are journaled too: the engine's duplicate-command map records
           // failures, so a replay has to see them to reproduce the same "duplicate" answers.
           this.journal?.append({ kind: 'hostCommand', now, commandId: hostCmd.commandId, command: hostCmd.command });
@@ -304,7 +358,7 @@ export class RoomManager {
         }
       } else if (session?.role === 'player') {
         const now = Date.now();
-        result = this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now);
+        result = this.guarded('player command', () => this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now));
         this.journal?.append({
           kind: 'playerCommand',
           now,

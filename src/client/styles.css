@@ -122,6 +122,10 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 .stage > .hud-toasts,
 .stage > .hud-bottom,
 .stage > .ticker { position: absolute; pointer-events: none; z-index: 2; }
+/* The top bar (Pause, Players, sound) and its toasts stay above a phase card's backdrop (z-index 3), so the
+   host can pause or remove a player during the roll-off, any minigame phase and the standings (review H1). */
+.stage > .hud-top,
+.stage > .hud-toasts { z-index: 4; }
 .stage .hud-pill, .stage .team, .stage .hud-bottom > *, .stage .ticker, .stage .hud-toasts > * { pointer-events: auto; }
 
 .hud-top {
@@ -156,6 +160,8 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 }
 .manage-players-row { display: flex; align-items: center; gap: 0.5em; padding: 0.3em 0; font-weight: 700; white-space: nowrap; }
 .manage-players-row .name { flex: 1; }
+.btn.danger { background: #e5484d; color: #fff; }
+.confirm-remove { display: inline-flex; align-items: center; gap: 0.4em; white-space: nowrap; }
 
 .teams { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .team {
@@ -514,3 +520,46 @@ select { font: inherit; font-weight: 700; padding: 0.3em; border-radius: 10px; b
 .item-slot.filled { border-style: solid; background: var(--card); color: var(--ink); }
 .item-empty { font-size: 0.85em; }
 .item-name { font-weight: 900; }
+
+/* ---------- phone: your turn (review M3) ---------- */
+/* A one-off full-screen flash in the team colour when the turn starts; taps go straight through it. */
+.turn-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: var(--team, var(--ink));
+  color: #fff;
+  font-size: 3.2em;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: turn-flash 1.8s ease-out forwards;
+}
+@keyframes turn-flash {
+  0% { opacity: 0; transform: scale(1.15); }
+  12% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No movement, but the flash still clears itself. */
+  .turn-flash { animation: turn-flash-still 1.8s steps(1, end) forwards; }
+  @keyframes turn-flash-still { 0% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+}
+.your-turn-title { font-size: 2.4em; font-weight: 900; text-shadow: 0 3px 0 var(--ink); margin: 0.2em 0; }
+/* Roll sits low, just above the tab bar, where a thumb reaches it. */
+.roll-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(64px + 18px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 0 1em;
+}
+.roll-dock .btn.huge { min-height: 7rem; font-size: 2.2em; }
+.watch-tv { font-size: 1.6em; font-weight: 900; text-shadow: 0 2px 0 var(--ink); }

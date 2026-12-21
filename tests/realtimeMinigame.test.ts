@@ -5,6 +5,7 @@ import { tapFrenzy } from '../src/engine/minigames/tapFrenzy';
 import { scriptedRng } from '../src/engine/rng';
 import { RULES, type Rules } from '../src/shared/config';
 import type { HostCommand, PlayerCommand } from '../src/shared/types';
+import { INSTANT_RULES } from './instantRules';
 
 let idCounter = 0;
 const env = <C>(command: C, commandId = `rt${++idCounter}`) => ({ commandId, command });
@@ -21,7 +22,7 @@ function setup(n = 4, rulesOverride: Partial<Rules> = {}) {
     roomCode: 'RT',
     rng,
     registry,
-    rules: { ...RULES, ...rulesOverride },
+    rules: { ...INSTANT_RULES, ...rulesOverride },
   });
   g.setHostConnected(true, 0);
   const ids: string[] = [];
@@ -115,7 +116,7 @@ describe('real-time minigame framework (Tap Frenzy)', () => {
     expect(myTaps()).toBe(8);
   });
 
-  it('scores each team by the average taps of its players, including a team of one', () => {
+  it('scores each team by the average taps of the players who took part, including a team of one, and pays by place', () => {
     // teamSize=2 with 5 players makes teams of [2, 2, 1] in join order.
     const t = setup(5, { tapFrenzyCountdownMs: 0, tapFrenzyDurationMs: 5000 });
     const instanceId = toMinigame(t, 0);
@@ -123,18 +124,18 @@ describe('real-time minigame framework (Tap Frenzy)', () => {
     const teams = t.s().teams.map((x) => x.id);
     expect(teams).toHaveLength(3);
 
-    input(t, t.ids[0], instanceId, 10, 1000); // team 0, player A: 10 (teammate never reports: 0)
+    input(t, t.ids[0], instanceId, 10, 1000); // team 0, player A: 10 (teammate never reports: didn't take part)
     input(t, t.ids[2], instanceId, 6, 1000); // team 1, player A
     input(t, t.ids[3], instanceId, 4, 1000); // team 1, player B
     input(t, t.ids[4], instanceId, 8, 1000); // team 2: a lone player
 
     expect(t.host({ type: 'closeSubmissions', instanceId }, 1000)).toEqual({ ok: true });
     expect(t.s().phase).toBe('minigameResults');
-    const d = t.s().minigame!.results!.details as { teamAverages: Record<string, number>; winners: string[] };
-    expect(d.teamAverages[teams[0]]).toBe(5); // (10 + 0) / 2
-    expect(d.teamAverages[teams[1]]).toBe(5); // (6 + 4) / 2
-    expect(d.teamAverages[teams[2]]).toBe(8); // a team of one is scored on the same per-player scale
-    expect(d.winners).toEqual([teams[2]]);
+    expect(t.s().minigame!.results!.placements).toEqual([
+      { teamId: teams[0], score: 10, place: 1, coins: RULES.minigamePayouts[0] }, // 10 over the one who tapped
+      { teamId: teams[2], score: 8, place: 2, coins: RULES.minigamePayouts[1] }, // a team of one, same scale
+      { teamId: teams[1], score: 5, place: 3, coins: RULES.minigamePayouts[2] }, // (6 + 4) / 2
+    ]);
   });
 
   it('lets the host close submissions early, before the live window would end on its own', () => {

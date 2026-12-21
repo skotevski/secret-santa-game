@@ -58,11 +58,30 @@ export interface TurnInfo {
    */
   turnEndDeadline: number | null;
   awayDeadline: number | null;
+  /** The roll timer while in `awaitRoll`, and the same timer on the star decision in `starDecision`. */
   rollDeadline: number | null;
+  /**
+   * While the shared screen is still animating the move (dice, hops, coin shower), the engine time
+   * that animation is expected to end; null otherwise. Until then the mover's next action (star
+   * decision or End turn) is held and its timers have not started. Cleared by the engine itself.
+   */
+  holdUntil: number | null;
+}
+
+/** One team's result in a minigame, as scored by the engine's shared rules (see `scoreMinigame`). */
+export interface MinigamePlacement {
+  teamId: TeamId;
+  /** Average score over the team's players who took part; null if nobody on the team took part. */
+  score: number | null;
+  /** 1-based place; tied teams share a place. Null if nobody on the team took part. */
+  place: number | null;
+  coins: number;
 }
 
 export interface MinigameResultSummary {
   rewards: Record<TeamId, number>;
+  /** Every team, best first; teams where nobody took part come last. */
+  placements: MinigamePlacement[];
   /** Minigame-specific public result payload, rendered by the client's minigame view. */
   details: unknown;
 }
@@ -132,6 +151,11 @@ export interface PublicState {
   settings: MatchSettings;
   phase: Phase;
   paused: boolean;
+  /**
+   * Engine time the current pause began, or null when not paused. Countdowns freeze at
+   * `deadline - pausedAt` while paused (the engine shifts every deadline by the pause on resume).
+   */
+  pausedAt: number | null;
   pauseReason: PauseReason | null;
   hostConnected: boolean;
   players: PublicPlayer[];

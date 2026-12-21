@@ -6,6 +6,7 @@ import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
 import { useCountdown } from './countdown';
+import { useHeldWhile } from './hold';
 import { CLIENT_MINIGAMES } from './minigames';
 import { useSpinReveal } from './wheel/useSpinReveal';
 import { BoardTab } from './phone/BoardTab';
@@ -112,6 +113,15 @@ export function PhoneApp({ room }: { room: string }) {
   );
 }
 
+/** Shown to the mover while the TV is still playing their dice, hops and coins (review M4). */
+function WatchTv() {
+  return (
+    <div className="center" data-testid="watch-tv">
+      <p className="watch-tv">Rolling… watch the TV!</p>
+    </div>
+  );
+}
+
 function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<string | null>; offline: boolean }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -179,8 +189,13 @@ function PlayerView({
     if (s.phase === 'minigameInstructions' || s.phase === 'minigameSubmissions') setTab('play');
   }, [s.phase, s.minigame?.instanceId]);
   // Only meaningful while it's this phone's turn to act; null the rest of the time so the label stays plain.
-  const rollSecs = useCountdown(can('roll') ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
-  const endTurnSecs = useCountdown(can('endTurn') ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
+  const rollSecs = useCountdown(can('roll') || can('passStar') ? (s.turn?.rollDeadline ?? null) : null, s.serverNow, s.pausedAt);
+  const endTurnSecs = useCountdown(can('endTurn') ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow, s.pausedAt);
+  // A real-time minigame's own clock stops where it was while paused (review H4).
+  const clock = s.pausedAt !== null ? () => s.pausedAt! : serverNow;
+  // The TV is still showing the move (dice, hops, coins): don't give the result away yet (review P3/M4).
+  const moving = (s.phase === 'starDecision' || s.phase === 'turnEnd') && s.turn?.holdUntil != null;
+  const myMove = moving && s.turn?.activePlayerId === me.playerId;
   // Keep a fresh wheel result hidden until the shared screen's wheel stops on it.
   const hidden = (id: string) => !!spin && !landed && spin.playerId === id;
   const myTeamId = hidden(me.playerId) ? null : me.teamId;
@@ -200,16 +215,19 @@ function PlayerView({
     setError(res.ok ? null : errorText(res.error ?? 'unknown'));
   };
   usePhoneTurnAlert(s, me.playerId);
-  usePhoneCoinSound(team?.coins);
+  // The stats bar keeps the pre-move score and space until the TV has shown the move (review M4).
+  const shownStats = useHeldWhile(team ? { stars: team.stars, coins: team.coins } : undefined, moving);
+  usePhoneCoinSound(shownStats?.coins);
 
   // Clear stale errors when the game moves on.
   useEffect(() => setError(null), [s.phase, s.turn?.turnId]);
 
   const activeName = s.players.find((p) => p.id === s.turn?.activePlayerId)?.name;
   const myPos = s.players.find((p) => p.id === me.playerId)?.position;
+  const shownPos = useHeldWhile(myPos, moving);
   const activePos = s.players.find((p) => p.id === s.turn?.activePlayerId)?.position;
   // The mover just landed on a red coin-loss space: shown to them and their teammate alike during turnEnd.
-  const lostOnLanding = s.phase === 'turnEnd' && activePos !== undefined && s.rules.loseSpaces.includes(activePos);
+  const lostOnLanding = s.phase === 'turnEnd' && !moving && activePos !== undefined && s.rules.loseSpaces.includes(activePos);
 
   let body: ReactElement;
   switch (s.phase) {
@@ -265,15 +283,29 @@ function PlayerView({
     }
     case 'awaitRoll':
       body = can('roll') ? (
-        <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
-          {rollSecs !== null ? `Roll (${rollSecs})` : 'Roll'}
-        </button>
+        <div className="center" data-testid="your-turn">
+          {/* Keyed by turn so the flash plays once when the turn starts (review M3). */}
+          <div key={s.turn!.turnId} className="turn-flash" data-testid="turn-flash" aria-hidden="true">
+            YOUR TURN!
+          </div>
+          <p className="your-turn-title">Your turn!</p>
+          <p className="muted">Roll the dice, then watch the TV.</p>
+          <div className="roll-dock">
+            <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
+              {rollSecs !== null ? `Roll (${rollSecs})` : 'Roll'}
+            </button>
+          </div>
+        </div>
       ) : (
         <p className="center muted">Waiting for {activeName} to roll…</p>
       );
       break;
     case 'starDecision':
-      body = can('buyStar') ? (
+      body = myMove ? (
+        <WatchTv />
+      ) : moving ? (
+        <p className="center muted">Watch the TV: {activeName} is moving…</p>
+      ) : can('buyStar') ? (
         <div className="center">
           <p className="big">Buy a ★ for {s.rules.starCost} coins?</p>
           <p className="muted">You rolled {s.turn!.lastRoll}.</p>
@@ -286,7 +318,7 @@ function PlayerView({
               Buy ★ for {s.rules.starCost}
             </button>
             <button className="btn huge" disabled={disabled} onClick={() => act({ type: 'passStar', turnId: s.turn!.turnId })} data-testid="pass-star">
-              Pass
+              {rollSecs !== null ? `Pass (${rollSecs})` : 'Pass'}
             </button>
           </div>
         </div>
@@ -295,7 +327,11 @@ function PlayerView({
       );
       break;
     case 'turnEnd':
-      body = can('endTurn') ? (
+      body = myMove ? (
+        <WatchTv />
+      ) : moving ? (
+        <p className="center muted">Watch the TV: {activeName} is moving…</p>
+      ) : can('endTurn') ? (
         <div className="center">
           <p className="big">
             You rolled {s.turn!.lastRoll} and moved to space {myPos}.
@@ -356,7 +392,7 @@ function PlayerView({
             void send({ type: 'minigameInput', instanceId: s.minigame!.instanceId, input });
           }}
           realtime={s.minigame!.realtime}
-          serverNow={serverNow}
+          serverNow={clock}
         />
       ) : (
         <p>Unknown minigame</p>
@@ -364,10 +400,14 @@ function PlayerView({
       break;
     }
     case 'minigameResults': {
-      const won = s.minigame!.results!.rewards[me.teamId ?? ''] ?? 0;
+      const mine = s.minigame!.results!.placements.find((pl) => pl.teamId === me.teamId);
+      const won = mine?.coins ?? 0;
       body = (
         <div className="center" data-testid="minigame-result">
-          <p className="big">{won > 0 ? `Your team won ${won} coins!` : 'No coins this time.'}</p>
+          <p className="big">
+            {mine?.place ? `${ordinal(mine.place)} place! ` : ''}
+            {won > 0 ? `Your team won ${won} coins!` : 'No coins this time.'}
+          </p>
           <p className="muted">Results are on the shared screen.</p>
         </div>
       );
@@ -400,12 +440,13 @@ function PlayerView({
       {team && (
         <div className="phone-stats">
           <span>
-            ★ {team.stars} · {team.coins} coins <span className="muted">(★ costs {s.rules.starCost})</span>
-            {team.coins >= s.rules.starCost && <span className="afford-badge">can buy</span>}
+            ★ {(shownStats ?? team).stars} · {(shownStats ?? team).coins} coins{' '}
+            <span className="muted">(★ costs {s.rules.starCost})</span>
+            {(shownStats ?? team).coins >= s.rules.starCost && <span className="afford-badge">can buy</span>}
           </span>
           {s.phase !== 'lobby' && s.phase !== 'matchEnd' && s.phase !== 'turnOrder' && (
             <span>
-              Round {s.round}/{s.totalRounds} · space {myPos}
+              Round {s.round}/{s.totalRounds} · space {shownPos}
             </span>
           )}
         </div>

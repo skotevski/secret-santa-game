@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { io as ioc, type Socket } from 'socket.io-client';
 import { startGameServer } from '../src/server/app';
 import { EV, type CameraFeedMessage, type CommandResult, type JoinResult, type Snapshot } from '../src/shared/types';
+import { NO_ANIM } from './instantRules';
 
 // Same connect()/command()/tick() shape as tests/server.test.ts, kept local so this file stands alone.
 
@@ -12,7 +13,7 @@ const sockets: Socket[] = [];
 let n = 0;
 
 beforeEach(async () => {
-  srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'ROOM', seed: 1 });
+  srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'ROOM', seed: 1, rules: NO_ANIM });
   url = `http://127.0.0.1:${srv.port}`;
 });
 afterEach(async () => {
