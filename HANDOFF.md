@@ -117,6 +117,8 @@ See README "Architecture" for the full picture. The invariants that bite:
 - The STAR SHOP sign can overlap a hut near the lighthouse.
 - On the TV, "Answers in: x of y" is shown even for Tap Frenzy, where the wording is odd.
 
+**Review fixes (REVIEW.md H1, H2, H4, F2, F3, D3, D4, P2, P3, M3, M4, R3, R4, R5, E4)** are in the README rules. Left open on purpose: the phone's Board tab still shows the new position during the move hold; the TV plays the landing coin sound before its counter moves; payouts for fewer than five teams use the top of the table (2 teams: 6 and 4); the 10-player cap isn't enforced in the lobby; solo teams win less often since the even-round reversal (7 players: 15.9% vs 28.0% per pair team, see `npx tsx scripts/simulate-economy.ts`).
+
 **Not built yet**, from Steve's earlier list and its leftovers:
 - the **items system** (the placeholder tab and item type are ready);
 - a **bigger board** (the camera is designed to clamp to any board size; the trail layout is in `board/path.ts`);
