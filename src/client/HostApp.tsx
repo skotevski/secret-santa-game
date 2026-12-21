@@ -7,6 +7,7 @@ import { Board } from './Board';
 import { useServerClock } from './clock';
 import { errorText, useGameConnection } from './connection';
 import { useCountdown } from './countdown';
+import { isHeld, useHeldWhile } from './hold';
 import { CLIENT_MINIGAMES } from './minigames';
 import { TeamWheel } from './wheel/TeamWheel';
 import { useSpinReveal } from './wheel/useSpinReveal';
@@ -41,6 +42,9 @@ export function HostApp() {
   // nullable public state instead so they can be called unconditionally (rules of hooks) this early.
   const pub = snapshot?.kind === 'host' ? snapshot.public : null;
   useTvAudio(pub);
+  // Scores and the log wait for the move animation, like the phones do (review M4).
+  const heldTeams = useHeldWhile(pub?.teams, isHeld(pub));
+  const heldLog = useHeldWhile(pub?.log, isHeld(pub));
 
   if (status === 'authError' || !hostKey)
     return (
@@ -94,7 +98,7 @@ export function HostApp() {
               </span>
             )}
           </div>
-          <Teams s={s} />
+          <Teams s={heldTeams ? { ...s, teams: heldTeams } : s} />
           <div className="hud-pill hud-controls">
             <AudioControls onUnlock={handleUnlock} />
             {s.phase !== 'matchEnd' && (
@@ -132,7 +136,7 @@ export function HostApp() {
         )}
         <div className="ticker">
           <ul className="log" data-testid="log">
-            {s.log.slice(-3).map((l, i) => (
+            {(heldLog ?? s.log).slice(-3).map((l, i) => (
               <li key={i}>{l}</li>
             ))}
           </ul>
@@ -212,9 +216,7 @@ function Lobby({
           </option>
         ))}
       </select>
-      <button className="btn small" disabled={disabled} onClick={() => run({ type: 'removePlayer', playerId: p.id })}>
-        Remove
-      </button>
+      <RemoveButton name={p.name} disabled={disabled} onRemove={() => run({ type: 'removePlayer', playerId: p.id })} testId={`lobby-remove-${p.name}`} />
     </li>
   );
 
@@ -365,7 +367,7 @@ function SettingsPanel({ s, run, disabled }: { s: PublicState; run: (c: HostComm
         </select>
       </label>
       <label className="settings-row">
-        <span>Roll timer</span>
+        <span>Roll &amp; star timer</span>
         <select
           value={optValue(s.settings.rollTimerSec)}
           disabled={disabled}
@@ -435,22 +437,53 @@ function ManagePlayers({ s, run, disabled }: { s: PublicState; run: (c: HostComm
             <div key={p.id} className="manage-players-row" data-testid={`manage-player-${p.name}`}>
               <span className={`dot ${p.connected ? 'on' : 'off'}`} />
               <span className="name">{p.name}</span>
-              <button
-                className="btn small"
+              <RemoveButton
+                name={p.name}
                 disabled={disabled}
-                onClick={() => {
+                onRemove={() => {
                   run({ type: 'removePlayer', playerId: p.id });
                   setOpen(false);
                 }}
-                data-testid={`remove-player-${p.name}`}
-              >
-                Remove
-              </button>
+                testId={`remove-player-${p.name}`}
+              />
             </div>
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Remove, with a confirmation step (review H2): the first click asks "Remove Ana?", and only
+ * "Yes, remove" sends the command. Removing a player can't be undone.
+ */
+function RemoveButton({ name, disabled, onRemove, testId }: { name: string; disabled: boolean; onRemove: () => void; testId: string }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <button className="btn small" disabled={disabled} onClick={() => setAsking(true)} data-testid={testId}>
+        Remove
+      </button>
+    );
+  return (
+    <span className="confirm-remove" data-testid={`confirm-remove-${name}`}>
+      <span className="small">Remove {name}?</span>
+      <button
+        className="btn small danger"
+        disabled={disabled}
+        onClick={() => {
+          setAsking(false);
+          onRemove();
+        }}
+        data-testid={`confirm-remove-yes-${name}`}
+      >
+        Yes, remove
+      </button>
+      <button className="btn small" onClick={() => setAsking(false)} data-testid={`confirm-remove-no-${name}`}>
+        Cancel
+      </button>
+    </span>
   );
 }
 
@@ -478,14 +511,21 @@ function HostPhasePanel({
   const mg = s.minigame;
   // At most one of these applies at a time in practice (away only while disconnected, roll only in
   // awaitRoll while connected, turn-end only in turnEnd); showing whichever is running is enough.
-  const awaySecs = useCountdown(s.turn?.awayDeadline ?? null, s.serverNow);
-  const rollSecs = useCountdown(s.phase === 'awaitRoll' ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
-  const turnEndSecs = useCountdown(s.phase === 'turnEnd' ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
+  const awaySecs = useCountdown(s.turn?.awayDeadline ?? null, s.serverNow, s.pausedAt);
+  // The roll timer also runs on the star decision (review P2).
+  const rollSecs = useCountdown(
+    s.phase === 'awaitRoll' || s.phase === 'starDecision' ? (s.turn?.rollDeadline ?? null) : null,
+    s.serverNow,
+    s.pausedAt,
+  );
+  const turnEndSecs = useCountdown(s.phase === 'turnEnd' ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow, s.pausedAt);
   // Show whichever timer will actually fire first (e.g. a disconnected player in turnEnd can have
   // both the away-skip and auto-end-turn timers running at once).
   const running = [awaySecs, rollSecs, turnEndSecs].filter((v): v is number => v !== null);
   const countdown = running.length ? Math.min(...running) : null;
-  const revealSecs = useCountdown(s.phase === 'turnOrder' ? (s.turnOrderReveal?.revealDeadline ?? null) : null, s.serverNow);
+  const revealSecs = useCountdown(s.phase === 'turnOrder' ? (s.turnOrderReveal?.revealDeadline ?? null) : null, s.serverNow, s.pausedAt);
+  // A real-time minigame's own countdown and clock stop where they were while paused (review H4).
+  const clock = s.pausedAt !== null ? () => s.pausedAt! : serverNow;
   switch (s.phase) {
     case 'turnOrder': {
       const reveal = s.turnOrderReveal;
@@ -628,7 +668,7 @@ function HostPhasePanel({
               </span>
             ))}
           </div>
-          {Screen && <Screen view={mg!.view} state={s} realtime={mg!.realtime} serverNow={serverNow} />}
+          {Screen && <Screen view={mg!.view} state={s} realtime={mg!.realtime} serverNow={clock} />}
           <button className="btn" disabled={disabled} onClick={() => run({ type: 'closeSubmissions', instanceId: mg!.instanceId })} data-testid="close-submissions">
             Close submissions
           </button>
@@ -676,6 +716,8 @@ function DebugActAs({
 }) {
   const turnId = s.turn!.turnId;
   const act = (type: 'roll' | 'buyStar' | 'passStar' | 'endTurn') => run({ type: 'actAs', playerId, command: { type, turnId } });
+  // While the board is still showing the move, the mover's next action is held by the engine (review P3).
+  if (s.turn!.holdUntil !== null) disabled = true;
   return (
     <div className="row debug-tools" data-testid="debug-act-as">
       <span className="muted small">Debug, play for them:</span>

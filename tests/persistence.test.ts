@@ -6,6 +6,7 @@ import { io as ioc, type Socket } from 'socket.io-client';
 import { startGameServer } from '../src/server/app';
 import { resolveHostKey, readJournal, currentPointerPath, journalsDir } from '../src/server/journal';
 import { EV, type CommandResult, type JoinResult, type PublicState, type Snapshot } from '../src/shared/types';
+import { NO_ANIM } from './instantRules';
 
 type Srv = Awaited<ReturnType<typeof startGameServer>>;
 
@@ -76,7 +77,7 @@ const tick = () => new Promise((r) => setTimeout(r, 80));
  */
 function stripConnection(pub: PublicState) {
   // serverNow is the server's clock at snapshot time, so it always moves on across a restart.
-  const { hostConnected, paused, pauseReason, players, version, serverNow, ...rest } = pub;
+  const { hostConnected, paused, pausedAt, pauseReason, players, version, serverNow, ...rest } = pub;
   return { ...rest, players: players.map(({ connected, ...p }) => p) };
 }
 
@@ -92,6 +93,7 @@ describe('persistence', () => {
       roomCode: 'PERS',
       seed: 42,
       dataDir,
+      rules: NO_ANIM,
     });
     openServers.push(srv1);
     const url1 = `http://127.0.0.1:${srv1.port}`;
@@ -161,18 +163,11 @@ describe('persistence', () => {
     await tick();
     expect(host1.last().public.round).toBe(2);
 
-    // Round 2: whoever goes first this seed lands exactly on the star space (a real star decision);
-    // the other two roll normally.
-    const firstPlayer = players1[firstIdx];
-    const firstTurnId = firstPlayer.last().public.turn!.turnId;
-    expect(await command(firstPlayer.socket, { type: 'roll', turnId: firstTurnId }, 'r2-first-roll')).toEqual({ ok: true });
-    await host1.next((s) => s.public.phase === 'starDecision');
-    expect(host1.last().public.phase).toBe('starDecision');
-    expect(await command(firstPlayer.socket, { type: 'passStar', turnId: firstTurnId }, 'r2-first-pass')).toEqual({ ok: true });
-    expect(await command(firstPlayer.socket, { type: 'endTurn', turnId: firstTurnId })).toEqual({ ok: true });
-    await tick();
-    await driveTurn(secondIdx, 'r2-second-roll');
-    await driveTurn(thirdIdx, 'r2-third-roll');
+    // Round 2 plays the order reversed by team; drive whoever is up.
+    const round2 = host1.last().public.players.map((pl) => seats.findIndex((s) => s.id === pl.id));
+    expect(round2).not.toEqual(orderedSeatIdx);
+    const firstTurnId = players1[round2[0]].last().public.turn!.turnId;
+    for (const [i, seatIdx] of round2.entries()) await driveTurn(seatIdx, `r2-roll-${i}`);
     await host1.next((s) => s.public.phase === 'minigameInstructions');
 
     const preCrash = stripConnection(host1.last().public);
@@ -186,7 +181,7 @@ describe('persistence', () => {
     const hostKeyAgain = resolveHostKey(dataDir, undefined, () => 'should-not-be-used');
     expect(hostKeyAgain).toBe(hostKey);
 
-    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: hostKeyAgain, dataDir });
+    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: hostKeyAgain, dataDir, rules: NO_ANIM });
     openServers.push(srv2);
     const url2 = `http://127.0.0.1:${srv2.port}`;
 
@@ -219,7 +214,7 @@ describe('persistence', () => {
     // A retried command id from before the restart is still a duplicate, replayed against whichever
     // seat actually sent it (the one that went first in round 2 - see `firstTurnId` above).
     expect(
-      await command(bySeatIdx[firstIdx].socket, { type: 'roll', turnId: firstTurnId }, 'r2-first-roll'),
+      await command(bySeatIdx[round2[0]].socket, { type: 'roll', turnId: firstTurnId }, 'r2-roll-0'),
     ).toEqual({ ok: true, duplicate: true });
 
     // Play continues normally: finish round 2's minigame and round 3.
@@ -278,7 +273,7 @@ describe('persistence', () => {
 
   it('counts the outage as paused, so turn timers keep the time they had left', async () => {
     const dataDir = tmpDataDir();
-    const opts = { port: 0, lanAddress: '127.0.0.1', hostKey: 'k', roomCode: 'TIME', seed: 7, dataDir };
+    const opts = { port: 0, lanAddress: '127.0.0.1', hostKey: 'k', roomCode: 'TIME', seed: 7, dataDir, rules: NO_ANIM };
     const srv1 = await startGameServer(opts);
     openServers.push(srv1);
     const url1 = `http://127.0.0.1:${srv1.port}`;
@@ -306,7 +301,7 @@ describe('persistence', () => {
     await srv1.close();
     openServers.splice(openServers.indexOf(srv1), 1);
     await new Promise((r) => setTimeout(r, 1500));
-    const srv2 = await startGameServer({ ...opts, port: 0 });
+    const srv2 = await startGameServer({ ...opts, port: 0, rules: NO_ANIM });
     openServers.push(srv2);
     const host2 = await connect(`http://127.0.0.1:${srv2.port}`, { role: 'host', hostKey: 'k' });
     const back = await host2.next((s) => s.public.phase === 'turnEnd' && s.public.hostConnected);
@@ -318,7 +313,7 @@ describe('persistence', () => {
 
   it('ignores a truncated last journal line (a crash mid-write)', async () => {
     const dataDir = tmpDataDir();
-    const srv1 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'TRNC', seed: 7, dataDir });
+    const srv1 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'TRNC', seed: 7, dataDir, rules: NO_ANIM });
     openServers.push(srv1);
     const url1 = `http://127.0.0.1:${srv1.port}`;
     const host1 = await connect(url1, { role: 'host', hostKey: 'hk' });
@@ -340,7 +335,7 @@ describe('persistence', () => {
     expect(after.entries.length).toBe(before.entries.length);
 
     // ...and so does a full server restore.
-    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', dataDir });
+    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', dataDir, rules: NO_ANIM });
     openServers.push(srv2);
     const url2 = `http://127.0.0.1:${srv2.port}`;
     const guest = await connect(url2, { role: 'player', room: 'TRNC' });
@@ -351,7 +346,7 @@ describe('persistence', () => {
 
   it('--fresh / FRESH ignores saved state and starts a clean room', async () => {
     const dataDir = tmpDataDir();
-    const srv1 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'FRSH', seed: 3, dataDir });
+    const srv1 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'FRSH', seed: 3, dataDir, rules: NO_ANIM });
     openServers.push(srv1);
     const url1 = `http://127.0.0.1:${srv1.port}`;
     const c = await connect(url1, { role: 'player', room: 'FRSH' });
@@ -361,7 +356,7 @@ describe('persistence', () => {
     await srv1.close();
     openServers.splice(openServers.indexOf(srv1), 1);
 
-    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'FRSH', dataDir, fresh: true });
+    const srv2 = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'FRSH', dataDir, fresh: true, rules: NO_ANIM });
     openServers.push(srv2);
     const url2 = `http://127.0.0.1:${srv2.port}`;
     const guest = await connect(url2, { role: 'player', room: 'FRSH' });

@@ -3,6 +3,7 @@ import { GameEngine } from '../src/engine/game';
 import { scriptedRng } from '../src/engine/rng';
 import { RULES, type MatchSettings } from '../src/shared/config';
 import type { HostCommand, PlayerCommand } from '../src/shared/types';
+import { INSTANT_RULES } from './instantRules';
 
 let idCounter = 0;
 const env = <C>(command: C, commandId = `c${++idCounter}`) => ({ commandId, command });
@@ -30,7 +31,7 @@ function rollOffInJoinOrder(
 /** Builds a started match with `n` players paired in join order. Die rolls come from `rolls`. */
 function setup(n = 4, rolls: number[] = []) {
   const rng = scriptedRng(rolls);
-  const g = new GameEngine({ roomCode: 'TEST', rng });
+  const g = new GameEngine({ roomCode: 'TEST', rules: INSTANT_RULES, rng });
   g.setHostConnected(true);
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
@@ -54,7 +55,19 @@ function setup(n = 4, rolls: number[] = []) {
     if (res.ok && s().phase === 'turnEnd') endTurn(pid);
     return res;
   };
-  return { g, rng, ids, host, player, s, team, pos, turnId, roll, endTurn };
+  /** Whoever's turn it is (turn order reverses by team in even rounds). */
+  const active = () => s().turn!.activePlayerId;
+  /** The active player rolls exactly `value` (it jumps the scripted queue), then ends the turn as `roll` does. */
+  const rollAs = (pid: string, value: number) => {
+    expect(active()).toBe(pid);
+    rng.next(value);
+    return roll(pid);
+  };
+  /** Every remaining board turn of this round, rolling whatever the script gives. */
+  const finishBoard = () => {
+    while (s().turn) expect(roll(active()).ok).toBe(true);
+  };
+  return { g, rng, ids, host, player, s, team, pos, turnId, roll, endTurn, active, rollAs, finishBoard };
 }
 
 /**
@@ -81,7 +94,7 @@ function playMinigame(t: ReturnType<typeof setup>, guesses: Record<string, numbe
 
 describe('lobby', () => {
   const lobby = (rolls: number[] = []) => {
-    const g = new GameEngine({ roomCode: 'X', rng: scriptedRng(rolls) });
+    const g = new GameEngine({ roomCode: 'X', rules: INSTANT_RULES, rng: scriptedRng(rolls) });
     g.setHostConnected(true);
     const host = (c: HostCommand) => g.hostCommand(env(c));
     const add = (...names: string[]) => names.map((n) => (g.addPlayer(n) as { playerId: string }).playerId);
@@ -90,7 +103,7 @@ describe('lobby', () => {
   };
 
   it('validates names and has no player limit', () => {
-    const g = new GameEngine({ roomCode: 'X' });
+    const g = new GameEngine({ roomCode: 'X', rules: INSTANT_RULES });
     expect(g.addPlayer('  ')).toEqual({ ok: false, error: 'name_required' });
     expect(g.addPlayer('x'.repeat(17))).toEqual({ ok: false, error: 'name_too_long' });
     expect(g.addPlayer('Ann').ok).toBe(true);
@@ -175,14 +188,14 @@ describe('lobby', () => {
 describe('debug mode', () => {
   const debugEngine = (rolls: number[] = []) => {
     const rng = scriptedRng(rolls);
-    const g = new GameEngine({ roomCode: 'DBG', rng, debug: true });
+    const g = new GameEngine({ roomCode: 'DBG', rules: INSTANT_RULES, rng, debug: true });
     g.setHostConnected(true);
     const host = (c: HostCommand) => g.hostCommand(env(c));
     return { g, host, rng };
   };
 
   it('is off by default and rejects debug-only commands', () => {
-    const g = new GameEngine({ roomCode: 'X' });
+    const g = new GameEngine({ roomCode: 'X', rules: INSTANT_RULES });
     g.setHostConnected(true);
     expect(g.publicState().debug).toBe(false);
     expect(g.hostCommand(env({ type: 'addTestPlayer' }))).toEqual({ ok: false, error: 'debug_only' });
@@ -294,51 +307,61 @@ describe('board turns', () => {
   });
 
   it('awards coins on 3, 6 and 9 only when landing', () => {
-    const t = setup(4, [3, 4, 2, 4]);
+    const t = setup(4, [3, 5, 2, 5]);
     t.roll(t.ids[0]); // lands 3 (coin): +3
-    t.roll(t.ids[1]); // passes 3, lands 4 (plain): no change
+    t.roll(t.ids[1]); // passes 3, lands 5 (plain): no change
     expect(t.team('red').coins).toBe(RULES.startingCoins + RULES.coinSpaceReward);
     t.roll(t.ids[2]); // lands 2 (plain)
-    t.roll(t.ids[3]); // lands 4 (plain)
+    t.roll(t.ids[3]); // lands 5 (plain)
     expect(t.team('blue').coins).toBe(RULES.startingCoins);
   });
 
   it('loses coins on red spaces when landing, but never below zero', () => {
-    // loseSpaces are [1, 5, 10]; coinSpaces [3, 6, 9] are only crossed, never landed on, below.
-    const t = setup(4, [1, 5, 2, 4, 4]);
-    t.roll(t.ids[0]); // P1: 0 -> 1 (lose): startingCoins - 3
+    // loseSpaces are [4, 7, 10]; coinSpaces [3, 6, 9] are only crossed, never landed on, below.
+    const t = setup(4, [4, 4, 2, 2]);
+    t.roll(t.ids[0]); // P1: 0 -> 4 (lose, crossing coin space 3 on the way): startingCoins - 3
     expect(t.team('red').coins).toBe(RULES.startingCoins - RULES.loseSpaceAmount);
-    t.roll(t.ids[1]); // P2: 0 -> 5 (lose, crossing coin space 3 on the way): another -3
+    t.roll(t.ids[1]); // P2: 0 -> 4 (lose): another -3
     expect(t.team('red').coins).toBe(Math.max(0, RULES.startingCoins - 2 * RULES.loseSpaceAmount));
     t.roll(t.ids[2]); // P3, P4 (blue): harmless plain landings
     t.roll(t.ids[3]);
     expect(t.team('blue').coins).toBe(RULES.startingCoins);
     playMinigame(t, {}, 5);
     t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
-    // Round 2, P1's turn: 1 -> 5 (lose again). Red is already at 0 (or below the loss amount): clamped, not negative.
-    t.roll(t.ids[0]);
+    // Round 2 starts with blue (even rounds reverse the order by team): plain landings at 5.
+    t.rollAs(t.ids[2], 3);
+    t.rollAs(t.ids[3], 3);
+    // P1: 4 -> 7 (lose again). Red is already at 0 (or below the loss amount): clamped, not negative.
+    t.rollAs(t.ids[0], 3);
     expect(t.team('red').coins).toBe(0);
+  });
+
+  it('keeps the first three spaces after START free of coin-loss spaces', () => {
+    for (const space of [1, 2, 3]) expect(RULES.loseSpaces).not.toContain(space);
   });
 
   it('passes over an unaffordable star without stopping, and the final landing space still applies', () => {
     // Starting coins are below the star cost, so a fresh team can't buy on its very first encounter.
-    const t = setup(4, [5, 4, 2, 2, 6]);
+    const t = setup(4, [5, 2, 2, 2]);
     expect(RULES.startingCoins).toBeLessThan(RULES.starCost);
-    t.roll(t.ids[0]); // P1: 0 -> 5 (lose): startingCoins - 3
-    const afterLoss = RULES.startingCoins - RULES.loseSpaceAmount;
-    expect(t.team('red').coins).toBe(afterLoss);
+    t.roll(t.ids[0]); // P1: 0 -> 5 (plain)
+    const coins = RULES.startingCoins;
+    expect(t.team('red').coins).toBe(coins);
     t.roll(t.ids[1]); // P2-4: harmless plain landings
     t.roll(t.ids[2]);
     t.roll(t.ids[3]);
     playMinigame(t, {}, 5);
     t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
-    // Round 2, P1: 5 -> 11, crossing the coin space at 6, the star at 8 (unaffordable: no stop), and the
-    // coin space at 9, landing on the plain space 11. Only the final landing space (11, plain) applies.
-    expect(afterLoss).toBeLessThan(RULES.starCost);
-    expect(t.roll(t.ids[0]).ok).toBe(true);
+    // Round 2 starts with blue.
+    t.rollAs(t.ids[2], 3);
+    t.rollAs(t.ids[3], 3);
+    // P1: 5 -> 11, crossing the coin space at 6, the lose space at 7, the star at 8 (unaffordable: no stop),
+    // and 9 and 10, landing on the plain space 11. Only the final landing space (11, plain) applies.
+    expect(coins).toBeLessThan(RULES.starCost);
+    expect(t.rollAs(t.ids[0], 6).ok).toBe(true);
     expect(t.s().phase).toBe('awaitRoll');
     expect(t.pos(t.ids[0])).toBe(11);
-    expect(t.team('red').coins).toBe(afterLoss);
+    expect(t.team('red').coins).toBe(coins);
     expect(t.team('red').stars).toBe(0);
     expect(t.s().log.some((l) => l.includes('needs') && l.includes('coins for a star'))).toBe(true);
     expect(t.s().starSpace).toBe(RULES.starSpace);
@@ -346,16 +369,21 @@ describe('board turns', () => {
 
   describe('buying relocates the star', () => {
     /** Gets P1's team to `RULES.starCost + 1` coins and lands them exactly on the (still-starting) star space. */
-    function reachStarAffordably(extraRolls: number[] = []) {
-      const t = setup(4, [RULES.coinSpaces[1], 4, 2, 2, RULES.starSpace - RULES.coinSpaces[1], ...extraRolls]);
+    function reachStarAffordably() {
+      const t = setup(4, [RULES.coinSpaces[1], 2, 1, 2]);
       t.roll(t.ids[0]); // P1: 0 -> a coin space: startingCoins + reward
-      t.roll(t.ids[1]);
-      t.roll(t.ids[2]);
-      t.roll(t.ids[3]);
+      t.roll(t.ids[1]); // P2: 0 -> 2 (plain)
+      t.roll(t.ids[2]); // P3: 0 -> 1 (plain)
+      t.roll(t.ids[3]); // P4: 0 -> 2 (plain)
       playMinigame(t, {}, 5);
       t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
-      // Round 2, P1: coin space -> star space exactly.
+      // Round 2 starts with blue: P3 1 -> 3 (coin), P4 2 -> 5 (plain).
+      t.rollAs(t.ids[2], 2);
+      t.rollAs(t.ids[3], 3);
+      // P1: coin space -> star space exactly.
       const tid = t.turnId();
+      expect(t.active()).toBe(t.ids[0]);
+      t.rng.next(RULES.starSpace - RULES.coinSpaces[1]);
       expect(t.player(t.ids[0], { type: 'roll', turnId: tid }).ok).toBe(true);
       expect(t.s().phase).toBe('starDecision');
       expect(t.pos(t.ids[0])).toBe(RULES.starSpace);
@@ -384,34 +412,38 @@ describe('board turns', () => {
     });
 
     it('offers the decision again at the relocated space, for any team that reaches it', () => {
-      // P1 buys and the star relocates to space 4 (see the determinism test above for the pool math).
-      const { t, tid } = reachStarAffordably([4, 1, 2]);
-      t.rng.next(3);
+      // P1 buys and the star relocates to space 5 (pool [1, 2, 3, 4, 5, 6, 10, 11], index 4).
+      const { t, tid } = reachStarAffordably();
+      t.rng.next(4);
       t.player(t.ids[0], { type: 'buyStar', turnId: tid });
       t.endTurn(t.ids[0]);
-      expect(t.s().starSpace).toBe(4);
-      // P2 (red, same team): 4 -> 8, the old star space, now a plain space nobody moved into it.
-      t.roll(t.ids[1]);
-      // P3 (blue): 2 -> 3, a coin space, banking enough to afford the relocated star.
-      t.roll(t.ids[2]);
+      expect(t.s().starSpace).toBe(5);
+      // P2 (red, same team): 2 -> 3, a coin space.
+      t.rollAs(t.ids[1], 1);
+      playMinigame(t, {}, 5);
+      t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
+      // Round 3 (two teams: red first again): P1 8 -> 9, P2 3 -> 4.
+      t.rollAs(t.ids[0], 1);
+      t.rollAs(t.ids[1], 1);
+      // P3 (blue, 9 coins): 3 -> 5, landing exactly on the relocated star, affordably.
       expect(t.team('blue').coins).toBeGreaterThanOrEqual(RULES.starCost);
-      // P4 (blue): 2 -> 4, landing exactly on the relocated star, affordably.
       const tid2 = t.turnId();
-      expect(t.player(t.ids[3], { type: 'roll', turnId: tid2 }).ok).toBe(true);
+      t.rng.next(2);
+      expect(t.player(t.ids[2], { type: 'roll', turnId: tid2 }).ok).toBe(true);
       expect(t.s().phase).toBe('starDecision');
-      expect(t.pos(t.ids[3])).toBe(4);
+      expect(t.pos(t.ids[2])).toBe(5);
       const blueCoins = t.team('blue').coins;
       // Passing leaves the relocated star exactly where it is.
-      expect(t.player(t.ids[3], { type: 'passStar', turnId: tid2 }).ok).toBe(true);
+      expect(t.player(t.ids[2], { type: 'passStar', turnId: tid2 }).ok).toBe(true);
       expect(t.team('blue').coins).toBe(blueCoins);
-      expect(t.s().starSpace).toBe(4);
+      expect(t.s().starSpace).toBe(5);
     });
   });
 
   it('ends after three rounds and ranks by stars then coins with shared places', () => {
     const t = setup(6, [1]);
     for (let round = 1; round <= 3; round++) {
-      for (const id of t.ids) t.roll(id);
+      t.finishBoard();
       // Nobody answers: no coins.
       const res = playMinigame(t, {}, 5);
       expect(res.rewards).toEqual({});
@@ -425,21 +457,24 @@ describe('board turns', () => {
 });
 
 describe('number guessing', () => {
-  it('scores total distance, penalizes missing answers, and rewards tied winners', () => {
+  it('scores distance averaged over the teammates who answered, and pays tied teams the same place', () => {
     const t = setup(6, [1, 1, 1, 1, 1, 1]);
     for (const id of t.ids) t.roll(id);
     const [a1, a2, b1, b2, c1, c2] = t.ids;
-    // target 6, averaged per team: red 5,7 → (1+1)/2 = 1; blue 6,8 → (0+2)/2 = 1; green 6 + missing → (0+10)/2 = 5
+    // target 6, averaged per team over who answered: red 5,7 → (1+1)/2 = 1; blue 6,8 → (0+2)/2 = 1;
+    // green 6 and no answer → 0 (the missing teammate doesn't count against them).
     const res = playMinigame(t, { [a1]: 5, [a2]: 7, [b1]: 6, [b2]: 8, [c1]: 6 }, 6);
-    const d = res.details as { teamScores: Record<string, number>; winners: string[]; guesses: Record<string, number | null> };
-    expect(d.teamScores).toEqual({ red: 1, blue: 1, green: 5 });
-    expect(d.winners).toEqual(['red', 'blue']);
-    expect(d.guesses[c2]).toBeNull();
-    // Everyone rolled onto space 1 (a lose space): both teammates land there, so each team loses the
-    // amount twice (6 -> 3 -> 0) before the minigame reward is added.
-    expect(t.team('red').coins).toBe(RULES.minigameWinReward);
-    expect(t.team('blue').coins).toBe(RULES.minigameWinReward);
-    expect(t.team('green').coins).toBe(0);
+    expect(res.placements).toEqual([
+      { teamId: 'green', score: 0, place: 1, coins: RULES.minigamePayouts[0] },
+      { teamId: 'red', score: 1, place: 2, coins: RULES.minigamePayouts[1] },
+      { teamId: 'blue', score: 1, place: 2, coins: RULES.minigamePayouts[1] },
+    ]);
+    expect(res.rewards).toEqual({ green: 6, red: 4, blue: 4 });
+    expect((res.details as { guesses: Record<string, number | null> }).guesses[c2]).toBeNull();
+    // Everyone rolled onto space 1 (plain), so coins are the starting coins plus the payout.
+    expect(t.team('green').coins).toBe(RULES.startingCoins + 6);
+    expect(t.team('red').coins).toBe(RULES.startingCoins + 4);
+    expect(t.team('blue').coins).toBe(RULES.startingCoins + 4);
   });
 
   it('auto-reveals when everyone has answered, and answers are final and validated', () => {
@@ -460,8 +495,9 @@ describe('number guessing', () => {
     input(t.ids[2], 3);
     input(t.ids[3], 10);
     expect(t.s().phase).toBe('minigameResults');
-    // Everyone rolled onto space 1 (a lose space) first, so red is at 0 before the reward is added.
-    expect(t.team('red').coins).toBe(RULES.minigameWinReward);
+    // Red (both exact) places 1st, blue (0 and 7 → 3.5) 2nd.
+    expect(t.team('red').coins).toBe(RULES.startingCoins + RULES.minigamePayouts[0]);
+    expect(t.team('blue').coins).toBe(RULES.startingCoins + RULES.minigamePayouts[1]);
   });
 
   it('never leaks the target or other guesses before results', () => {
@@ -541,7 +577,7 @@ describe('host controls', () => {
   });
 
   it('host disconnect does not pause the lobby', () => {
-    const g = new GameEngine({ roomCode: 'X' });
+    const g = new GameEngine({ roomCode: 'X', rules: INSTANT_RULES });
     expect(g.publicState().paused).toBe(false);
   });
 
@@ -555,13 +591,16 @@ describe('host controls', () => {
   });
 
   it('skipping a star decision passes and finishes the rolled movement', () => {
-    const t = setup(4, [6, 4, 2, 2, 5]);
+    const t = setup(4, [6, 2, 2, 2]);
     t.roll(t.ids[0]); // P1: 0 -> 6 (coin): startingCoins + reward
     for (const id of t.ids.slice(1)) t.roll(id); // P2-4: harmless plain landings
     playMinigame(t, {}, 5);
     t.host({ type: 'continue', instanceId: t.s().minigame!.instanceId });
-    // Round 2, P1 rolls 5 from 6: passes the star at 8 (affordable, 3 steps left), then 9 and 10 on
+    t.rollAs(t.ids[2], 3); // round 2 starts with blue
+    t.rollAs(t.ids[3], 3);
+    // P1 rolls 5 from 6: passes the star at 8 (affordable, 3 steps left), then 9 and 10 on
     // the way to 11 (plain) — passing through doesn't trigger their landing effects, only 11's does.
+    t.rng.next(5);
     t.roll(t.ids[0]);
     expect(t.s().phase).toBe('starDecision');
     const stale = t.turnId();
@@ -573,13 +612,16 @@ describe('host controls', () => {
     expect(t.host({ type: 'skipTurn', turnId: stale })).toEqual({ ok: false, error: 'stale' });
   });
 
-  it('closing submissions scores missing answers as penalties', () => {
+  it('closing submissions pays nothing to a team where nobody answered', () => {
     const t = setup(4, [1, 1, 1, 1]);
     for (const id of t.ids) t.roll(id);
+    // Only P1 answers, 0 away from the target: red is scored on P1 alone; blue didn't take part.
     const res = playMinigame(t, { [t.ids[0]]: 5 }, 5);
-    const d = res.details as { teamScores: Record<string, number>; winners: string[] };
-    expect(d.teamScores).toEqual({ red: 5, blue: 10 });
-    expect(d.winners).toEqual(['red']);
+    expect(res.placements).toEqual([
+      { teamId: 'red', score: 0, place: 1, coins: RULES.minigamePayouts[0] },
+      { teamId: 'blue', score: null, place: null, coins: 0 },
+    ]);
+    expect(res.rewards).toEqual({ red: RULES.minigamePayouts[0] });
   });
 
   it('stale minigame ids cannot close or continue a later minigame', () => {
@@ -588,7 +630,7 @@ describe('host controls', () => {
     const first = t.s().minigame!.instanceId;
     playMinigame(t, {}, 5);
     t.host({ type: 'continue', instanceId: first });
-    for (const id of t.ids) t.roll(id);
+    t.finishBoard();
     expect(t.host({ type: 'startMinigame', instanceId: first })).toEqual({ ok: false, error: 'stale' });
   });
 });
@@ -602,7 +644,7 @@ describe('rules config', () => {
       startingCoins: 6,
       rounds: 3,
       coinSpaces: [3, 6, 9],
-      loseSpaces: [1, 5, 10],
+      loseSpaces: [4, 7, 10],
       loseSpaceAmount: 3,
     });
     // Starting below the star cost is the point: nobody can buy a star before earning anything.
@@ -612,7 +654,7 @@ describe('rules config', () => {
 
 describe('game clock', () => {
   it('takes time only from its inputs and never runs backwards', () => {
-    const g = new GameEngine({ roomCode: 'CLK' });
+    const g = new GameEngine({ roomCode: 'CLK', rules: INSTANT_RULES });
     expect(g.clock).toBe(0);
     g.addPlayer('Ann', 1_000);
     expect(g.clock).toBe(1_000);
@@ -623,7 +665,7 @@ describe('game clock', () => {
   });
 
   it('tick advances the clock and reports whether anything changed', () => {
-    const g = new GameEngine({ roomCode: 'CLK' });
+    const g = new GameEngine({ roomCode: 'CLK', rules: INSTANT_RULES });
     expect(g.tick(5_000)).toBe(false);
     expect(g.clock).toBe(5_000);
   });
@@ -633,7 +675,7 @@ describe('pacing settings', () => {
   /** A started match with `n` players, explicit `now` on every command so deadlines are exact. */
   function setupTimed(n = 4, rolls: number[] = [], settings: Partial<MatchSettings> = {}) {
     const rng = scriptedRng(rolls);
-    const g = new GameEngine({ roomCode: 'CLK', rng });
+    const g = new GameEngine({ roomCode: 'CLK', rules: INSTANT_RULES, rng });
     g.setHostConnected(true, 0);
     const ids: string[] = [];
     for (let i = 0; i < n; i++) {
@@ -643,7 +685,8 @@ describe('pacing settings', () => {
     }
     const host = (c: HostCommand, now?: number, id?: string) => g.hostCommand(env(c, id), now);
     const player = (pid: string, c: PlayerCommand, now?: number, id?: string) => g.playerCommand(pid, env(c, id), now);
-    if (Object.keys(settings).length) expect(host({ type: 'setSettings', settings }, 0).ok).toBe(true);
+    // The roll timer (on by default) stays off unless a test asks for it, so it never fires unseen.
+    expect(host({ type: 'setSettings', settings: { rollTimerSec: null, ...settings } }, 0).ok).toBe(true);
     expect(host({ type: 'autoAssign' }, 0).ok).toBe(true);
     expect(host({ type: 'startMatch' }, 0)).toEqual({ ok: true });
     rollOffInJoinOrder(rng, player, host, ids, 0);
@@ -653,9 +696,9 @@ describe('pacing settings', () => {
   }
 
   it('settings default to the documented values, and rejects settings outside the lobby and out of range', () => {
-    const g = new GameEngine({ roomCode: 'X' });
+    const g = new GameEngine({ roomCode: 'X', rules: INSTANT_RULES });
     g.setHostConnected(true, 0);
-    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: null });
+    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: 30 });
     const host = (c: HostCommand) => g.hostCommand(env(c), 0);
     expect(host({ type: 'setSettings', settings: { rounds: 0 } })).toEqual({ ok: false, error: 'invalid_settings' });
     expect(host({ type: 'setSettings', settings: { rounds: 11 } })).toEqual({ ok: false, error: 'invalid_settings' });
@@ -663,9 +706,9 @@ describe('pacing settings', () => {
     expect(host({ type: 'setSettings', settings: { awaySkipSec: 99 as never } })).toEqual({ ok: false, error: 'invalid_settings' });
     expect(host({ type: 'setSettings', settings: { rollTimerSec: 1 as never } })).toEqual({ ok: false, error: 'invalid_settings' });
     // Rejected attempts never change anything.
-    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: null });
+    expect(g.publicState().settings).toEqual({ rounds: 3, autoEndTurnSec: 10, awaySkipSec: 30, rollTimerSec: 30 });
     expect(host({ type: 'setSettings', settings: { rounds: 5, autoEndTurnSec: null } })).toEqual({ ok: true });
-    expect(g.publicState().settings).toEqual({ rounds: 5, autoEndTurnSec: null, awaySkipSec: 30, rollTimerSec: null });
+    expect(g.publicState().settings).toEqual({ rounds: 5, autoEndTurnSec: null, awaySkipSec: 30, rollTimerSec: 30 });
 
     g.addPlayer('A', 0);
     g.addPlayer('B', 0);
@@ -741,6 +784,12 @@ describe('pacing settings', () => {
     expect(t.host({ type: 'startMinigame', instanceId: inst }, 0)).toEqual({ ok: true });
     expect(t.host({ type: 'closeSubmissions', instanceId: inst }, 0)).toEqual({ ok: true });
     expect(t.host({ type: 'continue', instanceId: inst }, 0)).toEqual({ ok: true });
+    // Round 2 starts with blue (even rounds reverse the order by team): both roll 5, from 1 to the coin space at 6.
+    for (const id of [t.ids[2], t.ids[3]]) {
+      const btid = t.turnId();
+      expect(t.player(id, { type: 'roll', turnId: btid }, 0)).toEqual({ ok: true });
+      expect(t.player(id, { type: 'endTurn', turnId: btid }, 0)).toEqual({ ok: true });
+    }
 
     const tid = t.turnId();
     expect(t.player(t.ids[0], { type: 'roll', turnId: tid }, 0)).toEqual({ ok: true });
@@ -818,8 +867,9 @@ describe('pacing settings', () => {
     expect(t.s().phase).toBe('minigameInstructions');
     expect(t.s().turn).toBeNull();
     expect(t.s().players.map((p) => p.id)).toEqual([p2]);
-    // Teams keep their scores even once empty.
-    expect(t.s().teams).toHaveLength(2);
+    // Blue's only player is gone, so Blue leaves the match; Red keeps its score.
+    expect(t.s().teams.map((x) => x.id)).toEqual(['red']);
+    expect(t.s().log).toContain('Team Blue left the match');
 
     // The old turn id is dead either way.
     expect(t.player(p2, { type: 'roll', turnId: tid2 }, 0)).toEqual({ ok: false, error: 'wrong_phase' });
@@ -870,7 +920,7 @@ describe('turn order', () => {
   /** A lobby with `n` players, auto-assigned into teams, ready to roll for turn order. */
   function readyLobby(n: number, rolls: number[] = []) {
     const rng = scriptedRng(rolls);
-    const g = new GameEngine({ roomCode: 'ORD', rng });
+    const g = new GameEngine({ roomCode: 'ORD', rules: INSTANT_RULES, rng });
     g.setHostConnected(true, 0);
     const ids: string[] = [];
     for (let i = 0; i < n; i++) {
@@ -938,7 +988,7 @@ describe('turn order', () => {
     // Debug mode allows a two-player, one-team match, isolating the teammate tie-break from any
     // team-vs-team comparison.
     const rng = scriptedRng([4, 4]);
-    const g = new GameEngine({ roomCode: 'ORD', rng, debug: true });
+    const g = new GameEngine({ roomCode: 'ORD', rules: INSTANT_RULES, rng, debug: true });
     g.setHostConnected(true, 0);
     const p1 = (g.addPlayer('P1', 0) as { playerId: string }).playerId;
     const p2 = (g.addPlayer('P2', 0) as { playerId: string }).playerId;
@@ -988,7 +1038,7 @@ describe('turn order', () => {
 
   it("auto-rolls a connected-but-slow player once the lobby's roll timer is set", () => {
     const rng = scriptedRng([2, 5, 1]);
-    const g = new GameEngine({ roomCode: 'ORD2', rng });
+    const g = new GameEngine({ roomCode: 'ORD2', rules: INSTANT_RULES, rng });
     g.setHostConnected(true, 0);
     const ids = ['A', 'B', 'C'].map((n) => (g.addPlayer(n, 0) as { playerId: string }).playerId);
     expect(g.hostCommand({ commandId: 'c1', command: { type: 'setSettings', settings: { rollTimerSec: 30 } } }, 0)).toEqual({ ok: true });
@@ -1029,7 +1079,7 @@ describe('turn order', () => {
     expect(t2.host({ type: 'startRound' }, 100)).toEqual({ ok: false, error: 'not_ready' });
   });
 
-  it('turns follow the rolled order across every round, not joining order', () => {
+  it('turns follow the rolled order, reversed by team in even rounds, not joining order', () => {
     // Rolls put P3 first, then P1, then P2 (see the first test in this block for the same shape).
     const t = readyLobby(3, [4, 6, 2]);
     const [p1, p2, p3] = t.ids;
@@ -1063,7 +1113,11 @@ describe('turn order', () => {
     expect(t.s().phase).toBe('minigameResults');
     t.host({ type: 'continue', instanceId: mg.instanceId }, 0);
     expect(t.s().round).toBe(2);
-    expect(t.s().turn!.activePlayerId).toBe(p2);
+    // Round 2 reverses the rolled order by team: Blue (p3) first, then Red in its rolled order.
+    expect(t.s().players.map((p) => p.id)).toEqual([p3, p2, p1]);
+    expect(t.s().turn!.activePlayerId).toBe(p3);
+    expect(t.s().log).toContain('Round 2: P3 goes first');
+    expect(t.s().turnOrder).toEqual([p2, p1, p3]);
   });
 
   it('mid-match removal drops the player from the rolled turn order and keeps the rest consistent', () => {

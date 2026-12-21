@@ -11,9 +11,16 @@ export interface MinigameContext {
 
 export type InputResult<S> = { ok: true; state: S } | { ok: false; error: string };
 
+/**
+ * What a minigame reports when it finishes: one score per player, never coins. The engine turns these
+ * into team scores, placements and payouts with the same rules for every minigame (see `scoreMinigame`
+ * in `scoring.ts`): a team scores the average of its players who took part, and is paid by placement.
+ */
 export interface MinigameOutcome {
-  /** Coins to add per team. Omitted teams get nothing. */
-  rewards: Record<TeamId, number>;
+  /** Score per player in `ctx.players`; null (or absent) means that player didn't take part. */
+  scores: Record<PlayerId, number | null>;
+  /** Whether a lower score is better (e.g. a distance). Defaults to higher is better. */
+  lowerIsBetter?: boolean;
   /** Public result details, shown once the minigame completes. */
   details: unknown;
 }
@@ -28,7 +35,7 @@ export interface RealtimeConfig {
 
 /**
  * A minigame plugs into the board engine through this interface only.
- * The board engine owns phases (instructions → submissions → results) and applies rewards.
+ * The board engine owns phases (instructions → submissions → results), team scoring and payouts.
  *
  * Turn-based games (e.g. Number Guess) omit `realtime` and `tick`, and work exactly as before: everyone
  * submits secretly, then the host closes submissions or the game auto-completes once `isComplete` is true.
@@ -43,6 +50,7 @@ export interface RealtimeConfig {
 export interface MinigameDefinition<S = any> {
   id: string;
   title: string;
+  /** How to play. The engine appends the shared scoring and payout lines itself. */
   instructions: (rules: Rules) => string[];
   /** Present only for real-time minigames. Rules-driven so tests (and future tuning) can override timing. */
   realtime?: (rules: Rules) => RealtimeConfig;

@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { io as ioc, type Socket } from 'socket.io-client';
 import { startGameServer } from '../src/server/app';
 import { EV, type CommandResult, type JoinResult, type Snapshot } from '../src/shared/types';
+import { NO_ANIM } from './instantRules';
 
 type Srv = Awaited<ReturnType<typeof startGameServer>>;
 let srv: Srv;
@@ -10,7 +11,7 @@ const sockets: Socket[] = [];
 let n = 0;
 
 beforeEach(async () => {
-  srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'ROOM', seed: 1 });
+  srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'ROOM', seed: 1, rules: NO_ANIM });
   url = `http://127.0.0.1:${srv.port}`;
 });
 afterEach(async () => {
@@ -85,6 +86,31 @@ async function startedMatch() {
 }
 
 describe('server', () => {
+  it('survives an engine exception in a command or a tick (review R3)', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { host } = await startedMatch();
+      const engine = srv.rooms.engine;
+      const hostCommand = engine.hostCommand.bind(engine);
+      engine.hostCommand = () => {
+        throw new Error('boom');
+      };
+      expect(await command(host.socket, { type: 'pause' })).toEqual({ ok: false, error: 'internal_error' });
+      engine.hostCommand = hostCommand;
+      const tick = engine.tick.bind(engine);
+      engine.tick = () => {
+        throw new Error('tick boom');
+      };
+      await new Promise((r) => setTimeout(r, 350));
+      engine.tick = tick;
+      // Still serving: commands work and the error was logged once, not on every tick.
+      expect(await command(host.socket, { type: 'pause' })).toEqual({ ok: true });
+      expect(quiet.mock.calls.filter((c) => String(c[0]).includes('during tick'))).toHaveLength(1);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
   it('rejects a wrong host key and an unknown room', async () => {
     const bad = await connect({ role: 'host', hostKey: 'nope' });
     await tick();

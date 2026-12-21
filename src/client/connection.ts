@@ -153,6 +153,8 @@ export const ERROR_TEXT: Record<string, string> = {
   debug_only: 'Only available when the server runs with --debug.',
   invalid_settings: 'Those settings are not valid.',
   malformed: 'That request was not valid.',
+  animating: 'Watch the TV first!',
+  internal_error: 'Something went wrong on the game server. Try again, or skip this turn from the TV.',
 };
 
 export const errorText = (code: string) => ERROR_TEXT[code] ?? `Not allowed (${code}).`;

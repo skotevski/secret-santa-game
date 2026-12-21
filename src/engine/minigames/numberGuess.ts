@@ -1,4 +1,4 @@
-import type { PlayerId, TeamId } from '../../shared/types';
+import type { PlayerId } from '../../shared/types';
 import type { MinigameDefinition } from './types';
 
 export interface NumberGuessState {
@@ -9,8 +9,6 @@ export interface NumberGuessState {
 export interface NumberGuessResult {
   target: number;
   guesses: Record<PlayerId, number | null>;
-  teamScores: Record<TeamId, number>;
-  winners: TeamId[];
 }
 
 export interface NumberGuessPrivate {
@@ -24,8 +22,7 @@ export const numberGuess: MinigameDefinition<NumberGuessState> = {
   title: 'Number Guess',
   instructions: (r) => [
     `Secretly pick a whole number from ${r.guessMin} to ${r.guessMax}. Your answer is final.`,
-    `Your team scores the average distance of its guesses from a hidden target. Lower is better.`,
-    `No answer counts as ${r.missingGuessPenalty} points. The lowest team wins ${r.minigameWinReward} coins; tied teams all win.`,
+    `Your score is how far your guess is from a hidden target. Lower is better.`,
   ],
   init: (ctx) => ({ target: ctx.rng.int(ctx.rules.guessMin, ctx.rules.guessMax), guesses: {} }),
   handleInput(state, playerId, input, ctx) {
@@ -45,26 +42,14 @@ export const numberGuess: MinigameDefinition<NumberGuessState> = {
   }),
   finish(state, ctx) {
     const guesses: Record<PlayerId, number | null> = {};
-    // Average per team, so a team of one (odd player counts) is scored on the same scale as a pair.
-    const totals: Record<TeamId, { sum: number; n: number }> = Object.fromEntries(ctx.teamIds.map((t) => [t, { sum: 0, n: 0 }]));
+    // Distance from the target per player; no answer means that player didn't take part.
+    const scores: Record<PlayerId, number | null> = {};
     for (const p of ctx.players) {
       const g = state.guesses[p.id];
       guesses[p.id] = g ?? null;
-      totals[p.teamId].sum += g === undefined ? ctx.rules.missingGuessPenalty : Math.abs(g - state.target);
-      totals[p.teamId].n += 1;
+      scores[p.id] = g === undefined ? null : Math.abs(g - state.target);
     }
-    const teamScores: Record<TeamId, number> = Object.fromEntries(
-      ctx.teamIds.map((t) => [t, totals[t].n ? totals[t].sum / totals[t].n : ctx.rules.missingGuessPenalty]),
-    );
-    let winners: TeamId[] = [];
-    if (Object.keys(state.guesses).length > 0) {
-      const best = Math.min(...ctx.teamIds.map((t) => teamScores[t]));
-      winners = ctx.teamIds.filter((t) => teamScores[t] === best);
-    }
-    const details: NumberGuessResult = { target: state.target, guesses, teamScores, winners };
-    return {
-      rewards: Object.fromEntries(winners.map((t) => [t, ctx.rules.minigameWinReward])),
-      details,
-    };
+    const details: NumberGuessResult = { target: state.target, guesses };
+    return { scores, lowerIsBetter: true, details };
   },
 };

@@ -48,6 +48,7 @@ export function NumberGuessPhone({ priv, submit, disabled, canSubmit }: PhoneInp
 export function NumberGuessResults({ details, state }: { details: unknown; state: PublicState }) {
   const d = details as NumberGuessResult;
   const name = (id: string) => state.players.find((p) => p.id === id)?.name ?? id;
+  const placements = state.minigame?.results?.placements ?? [];
   return (
     <div className="results">
       <p className="big" data-testid="target">
@@ -56,30 +57,38 @@ export function NumberGuessResults({ details, state }: { details: unknown; state
       <table>
         <thead>
           <tr>
+            <th>Place</th>
             <th>Team</th>
             <th>Guesses</th>
             <th>Avg. distance</th>
+            <th>Coins</th>
           </tr>
         </thead>
         <tbody>
-          {state.teams.map((t) => (
-            <tr key={t.id} className={d.winners.includes(t.id) ? 'winner' : ''}>
-              <td>
-                <span className="swatch" style={{ background: t.color }} /> {t.name}
-                {d.winners.includes(t.id) && ' 🏆'}
-              </td>
-              <td>
-                {state.players
-                  .filter((p) => p.teamId === t.id)
-                  .map((p) => `${name(p.id)}: ${d.guesses[p.id] ?? '—'}`)
-                  .join(', ')}
-              </td>
-              <td>{Number.isInteger(d.teamScores[t.id]) ? d.teamScores[t.id] : d.teamScores[t.id].toFixed(1)}</td>
-            </tr>
-          ))}
+          {placements.map((pl) => {
+            const t = state.teams.find((x) => x.id === pl.teamId);
+            if (!t) return null;
+            return (
+              <tr key={t.id} className={pl.place === 1 ? 'winner' : ''} data-testid={`result-row-${t.id}`}>
+                <td>{pl.place === null ? '—' : `#${pl.place}`}</td>
+                <td>
+                  <span className="swatch" style={{ background: t.color }} /> {t.name}
+                  {pl.place === 1 && ' 🏆'}
+                </td>
+                <td>
+                  {state.players
+                    .filter((p) => p.teamId === t.id)
+                    .map((p) => `${name(p.id)}: ${d.guesses[p.id] ?? '—'}`)
+                    .join(', ')}
+                </td>
+                <td>{pl.score === null ? 'no answers' : Number.isInteger(pl.score) ? pl.score : pl.score.toFixed(1)}</td>
+                <td data-testid={`result-coins-${t.id}`}>+{pl.coins}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      {d.winners.length === 0 && <p className="muted">Nobody answered, so no coins were awarded.</p>}
+      {placements.every((pl) => pl.place === null) && <p className="muted">Nobody answered, so no coins were awarded.</p>}
     </div>
   );
 }

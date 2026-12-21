@@ -14,8 +14,12 @@ export const RULES = {
   boardSize: 12,
   coinSpaces: [3, 6, 9] as number[],
   coinSpaceReward: 3,
-  /** Red "coin-loss" spaces (Mario Party style): landing here costs a team coins, never below 0. */
-  loseSpaces: [1, 5, 10] as number[],
+  /**
+   * Red "coin-loss" spaces (Mario Party style): landing here costs a team coins, never below 0.
+   * None within the first three spaces after START, so a low first roll can't cost a team before it has
+   * done anything (review F3).
+   */
+  loseSpaces: [4, 7, 10] as number[],
   loseSpaceAmount: 3,
   starSpace: 8,
   startingCoins: 6,
@@ -26,17 +30,31 @@ export const RULES = {
   minPlayers: 3,
   /** Most players on one team. A team of one is fine (odd player counts). */
   teamSize: 2,
-  /** Slightly richer than the coin-space reward so a minigame win is worth chasing on its own. */
-  minigameWinReward: 6,
+  /**
+   * Minigame payout by team placement: 1st, 2nd, 3rd, … (ties share a place and each get its payout).
+   * Places past the end of the list get nothing, and so does a team where nobody took part. Applied by
+   * the engine for every minigame (see `scoreMinigame`), never by a minigame itself.
+   */
+  minigamePayouts: [6, 4, 3, 2, 1] as number[],
   guessMin: 1,
   guessMax: 10,
-  missingGuessPenalty: 10,
   /** Tap Frenzy: countdown before taps count, then the live tapping window (both ms). */
   tapFrenzyCountdownMs: 3_000,
   tapFrenzyDurationMs: 10_000,
   /** A tap-rate report above this (taps/second, since the window opened) is clamped, not trusted. */
   tapFrenzyMaxTapsPerSecond: 15,
   maxNameLength: 16,
+  /**
+   * How long the shared screen takes to show a move, so the engine can hold the mover's next action
+   * (star decision, End turn) and its timers until the TV has caught up (review P3/M4). These mirror the
+   * client's animation in `useBoardAnimation.ts`: dice spin + reveal, one hop per space, and the coin
+   * shower on a coin or coin-loss landing. A purchase's star flight runs alongside the remaining hops.
+   * Set all of them to 0 to turn the hold off (unit and most e2e tests do).
+   */
+  diceAnimMs: 1_100,
+  hopAnimMs: 320,
+  landingAnimMs: 1_500,
+  starMoveAnimMs: 1_400,
 };
 
 export type Rules = typeof RULES;
@@ -52,7 +70,10 @@ export interface MatchSettings {
   autoEndTurnSec: number | null;
   /** Seconds a disconnected active player is given before their turn (or pending star decision) is skipped for them. `null` = off. */
   awaySkipSec: number | null;
-  /** Seconds a connected active player is given to roll before the server rolls for them. `null` = off. */
+  /**
+   * Seconds a connected active player is given to roll before the server rolls for them, and also to
+   * decide at the Star Shop before the server passes for them. `null` = off.
+   */
   rollTimerSec: number | null;
 }
 
@@ -69,7 +90,7 @@ export const DEFAULT_SETTINGS: MatchSettings = {
   rounds: RULES.rounds,
   autoEndTurnSec: 10,
   awaySkipSec: 30,
-  rollTimerSec: null,
+  rollTimerSec: 30,
 };
 
 /**

@@ -9,8 +9,6 @@ export interface TapFrenzyState {
 
 export interface TapFrenzyResult {
   taps: Record<PlayerId, number | null>;
-  teamAverages: Record<TeamId, number>;
-  winners: TeamId[];
 }
 
 export interface TapFrenzyPrivate {
@@ -33,8 +31,9 @@ function teamAverage(state: TapFrenzyState, teamId: TeamId, players: { id: Playe
 }
 
 /**
- * Tap as fast as you can for the live window. A team's score is the average of its players' taps (a missing
- * or absent player counts 0), so a team of one is scored on the same scale as a pair.
+ * Tap as fast as you can for the live window. Each player's score is their tap count; the engine averages
+ * them per team over the players who took part (see `scoring.ts`). The live bar race (`publicView`) still
+ * averages over every teammate.
  *
  * Real-time: phones count taps locally for instant feedback and report their running total every ~150–250ms
  * (see the client), not on every tap. The server never trusts the reported number outright: `handleInput`
@@ -48,8 +47,7 @@ export const tapFrenzy: MinigameDefinition<TapFrenzyState> = {
   realtime: (rules) => ({ countdownMs: rules.tapFrenzyCountdownMs, durationMs: rules.tapFrenzyDurationMs }),
   instructions: (rules) => [
     `When the countdown ends, tap as fast as you can for ${Math.round(rules.tapFrenzyDurationMs / 1000)} seconds.`,
-    `Your team's score is the average taps of its players. A missing player scores 0.`,
-    `The team with the most taps wins ${rules.minigameWinReward} coins; tied teams all win.`,
+    `Your score is your number of taps. More is better.`,
   ],
   init: (ctx, now) => ({ startsAt: now + ctx.rules.tapFrenzyCountdownMs, taps: {} }),
   handleInput(state, playerId, input, ctx, now) {
@@ -71,14 +69,8 @@ export const tapFrenzy: MinigameDefinition<TapFrenzyState> = {
   }),
   privateView: (state, playerId): TapFrenzyPrivate => ({ myTaps: state.taps[playerId] ?? 0 }),
   finish(state, ctx) {
-    const teamAverages: Record<TeamId, number> = Object.fromEntries(ctx.teamIds.map((t) => [t, teamAverage(state, t, ctx.players)]));
     const taps: Record<PlayerId, number | null> = Object.fromEntries(ctx.players.map((p) => [p.id, state.taps[p.id] ?? null]));
-    let winners: TeamId[] = [];
-    if (Object.keys(state.taps).length > 0) {
-      const best = Math.max(...ctx.teamIds.map((t) => teamAverages[t]));
-      if (best > 0) winners = ctx.teamIds.filter((t) => teamAverages[t] === best);
-    }
-    const details: TapFrenzyResult = { taps, teamAverages, winners };
-    return { rewards: Object.fromEntries(winners.map((t) => [t, ctx.rules.minigameWinReward])), details };
+    // A player with no tap report didn't take part.
+    return { scores: { ...taps }, details: { taps } satisfies TapFrenzyResult };
   },
 };

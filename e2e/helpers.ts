@@ -3,11 +3,18 @@ import type { MatchSettings } from '../src/shared/config';
 
 export const HOST_KEY = 'e2e-host';
 
+/** The move-animation hold (`RULES.diceAnimMs` and friends) off: tests snap animations anyway (reduced motion). */
+export const NO_ANIM = { diceAnimMs: 0, hopAnimMs: 0, landingAnimMs: 0, starMoveAnimMs: 0 };
+
+/**
+ * Starts a fresh test room. Unless a test passes its own animation timings in `rules`, the hold is off
+ * (`NO_ANIM`), so a turn can end as soon as the roll lands. Settings default to the game's own.
+ */
 export async function resetRoom(
   request: APIRequestContext,
   body: { roomCode: string; seed?: number; script?: number[]; settings?: Partial<MatchSettings>; rules?: Record<string, unknown> },
 ) {
-  const res = await request.post('/__test/reset', { data: body });
+  const res = await request.post('/__test/reset', { data: { ...body, rules: { ...NO_ANIM, ...body.rules } } });
   expect(res.ok()).toBeTruthy();
 }
 
@@ -81,6 +88,29 @@ export async function rollFor(host: Page, phone: Phone) {
   const endTurn = phone.page.getByTestId('end-turn');
   await expect(endTurn.or(phone.page.getByTestId('buy-star'))).toBeVisible();
   if (await endTurn.isVisible()) await endTurnFor(host, phone);
+}
+
+/** The name of whoever the TV says is up to roll (turn order changes from round to round). */
+export async function activeToRoll(host: Page): Promise<string> {
+  const heading = host.getByTestId('active-player');
+  await expect(heading).toHaveText(/ to roll$/);
+  return (await heading.textContent())!.replace(/ to roll$/, '');
+}
+
+/** Plays every board turn of the current round, in whatever order the TV shows, passing on any star. */
+export async function playBoardRound(host: Page, phones: Phone[]) {
+  for (let i = 0; i < phones.length; i++) {
+    const name = await activeToRoll(host);
+    const phone = phones.find((p) => p.name === name)!;
+    await phone.page.getByTestId('roll').click();
+    await expect(phone.page.getByTestId('roll')).toBeHidden();
+    const endTurn = phone.page.getByTestId('end-turn');
+    await expect(endTurn.or(phone.page.getByTestId('pass-star'))).toBeVisible();
+    if (await phone.page.getByTestId('pass-star').isVisible()) await phone.page.getByTestId('pass-star').click();
+    await expect(endTurn).toBeVisible();
+    await endTurn.click();
+    await expect(endTurn).toBeHidden();
+  }
 }
 
 /** Ends the phone's turn once the host shows it waiting to end. */
