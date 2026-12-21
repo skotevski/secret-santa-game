@@ -2,10 +2,13 @@ import { expect, test } from '@playwright/test';
 import { joinPhones, openHost, resetRoom, startMatch } from './helpers';
 
 test('auto end turn ends a turn on its own, with no tap', async ({ browser, request }) => {
-  await resetRoom(request, { roomCode: 'PACE', script: [1], settings: { autoEndTurnSec: 5 } });
+  // Roll-off first (distinct, descending so it reproduces joining order: Ana, Ben, Cai), then every
+  // other draw is 1 (the fallback repeats the array's own last value, unchanged from before).
+  await resetRoom(request, { roomCode: 'PACE', script: [3, 2, 1, 1], settings: { autoEndTurnSec: 5 } });
   const { host } = await openHost(browser);
-  const [ana, ben] = await joinPhones(browser, 'PACE', ['Ana', 'Ben', 'Cai']);
-  await startMatch(host);
+  const phones = await joinPhones(browser, 'PACE', ['Ana', 'Ben', 'Cai']);
+  const [ana, ben] = phones;
+  await startMatch(host, phones);
 
   await expect(host.getByTestId('active-player')).toHaveText('Ana to roll');
   await ana.page.getByTestId('roll').click();

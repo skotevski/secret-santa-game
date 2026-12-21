@@ -58,12 +58,13 @@ Normal rules apply without the flag.
 
 1. Players scan the QR and enter a name. There's no player limit; a match needs at least 3.
 2. Everyone starts without a team. N players make ceil(N / 2) teams of at most two. The host presses **Spin the wheel**: the wheel picks a random waiting player for Team 1, the next spin fills Team 2, and so on round-robin until every team has its second player. With an odd count, the last team has one player. **Skip the wheel (join order)** pairs players in joining order instead, **Reset teams** starts over, and each player's team can also be changed by hand. The host presses **Start match** once everyone has a team and is connected. The roster is then locked.
-3. Each round, every player takes one turn in joining order: tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
+3. **Turn order roll-off**: every player taps **Roll** once to roll for turn order. A team's position is set by the higher of its players' rolls; the team with the highest roll goes first, and within a team the higher roller goes first, then their teammate. Ties between teams compare their second (lower) roll, then a coin flip; ties between teammates go straight to a coin flip, and the reveal screen explains any tie-break in words (e.g. "Red and Blue tied on 6; Red won the tiebreak"). The final order is shown for a few seconds (the host's **Start** button skips the wait) before round 1 begins. A disconnected player is rolled for automatically after the away-skip setting below; a connected player who doesn't roll is rolled for after the roll timer setting, if one is set.
+4. Each round, every player takes one turn in that rolled order (fixed for the whole match): tap **Roll**, the server rolls a die and moves the piece around the 12-space loop.
    - Spaces 3, 6, 9: +3 team coins on landing.
    - Space 8: when passing or landing, the team may buy one star for 10 coins (**Buy**/**Pass**); movement then finishes.
    - Once the piece has moved, the player taps **End turn** to hand over to the next player.
-4. After the last player ends their turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
-5. After round 3's minigame, teams are ranked by stars, then coins. Exact ties share a place.
+5. After the last player ends their turn, the minigame instructions appear. The host starts it (the screen shows who is ready).
+6. After round 3's minigame, teams are ranked by stars, then coins. Exact ties share a place.
 
 All numbers are in `src/shared/config.ts`.
 
@@ -113,7 +114,8 @@ tests/          Vitest: engine rules, socket-level server tests
 e2e/            Playwright: 10-phone full match, recovery and host controls
 ```
 
-- **Phases**: `lobby → awaitRoll → (starDecision →) turnEnd → awaitRoll … → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
+- **Phases**: `lobby → turnOrder → awaitRoll → (starDecision →) turnEnd → awaitRoll … → minigameInstructions → minigameSubmissions → minigameResults → … → matchEnd`. Pause is a flag on top.
+- **Turn order**: `turnOrder` is a roll-off right after Start match (`rollOrder` player command; `startRound` host command skips its reveal). The resulting order is published as `PublicState.turnOrder` (also reflected in `PublicState.players`, already sorted by it) and stays fixed for the match; `removePlayer` drops a player from it mid-match. A disconnected player auto-rolls after `awaySkipSec`, a slow connected one after `rollTimerSec` — the same settings and mechanism as the away-skip and roll timer during board turns.
 - **Commands**: clients send `{ commandId, command }`. The server resolves the actor from the socket's seat (never from the payload), validates phase, actor and the `turnId` / `instanceId` the command was made for, and records each `commandId` so a retry or double send applies once. Stale or out-of-phase commands are rejected.
 - **Snapshots**: after every accepted change each socket gets its own snapshot: public state for everyone plus private state for that player (e.g. your own guess). Seat tokens, the host key, unrevealed guesses and the hidden target are never in public state.
 - **Reconnect**: Socket.IO reconnection alone doesn't replay missed events, so the server sends a full snapshot on every (re)connection, and clients drop anything buffered while offline.

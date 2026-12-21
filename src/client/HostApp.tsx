@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { MatchSettings } from '../shared/config';
 import { nextSpinTeam, startProblem } from '../shared/lobby';
 import type { HostCommand, PublicPlayer, PublicState } from '../shared/types';
+import { AudioControls, engine, music, trackForPhase, useTvAudio, useWheelAudio } from './audio';
 import { Board } from './Board';
 import { useServerClock } from './clock';
 import { errorText, useGameConnection } from './connection';
@@ -10,6 +11,7 @@ import { CLIENT_MINIGAMES } from './minigames';
 import { TeamWheel } from './wheel/TeamWheel';
 import { useSpinReveal } from './wheel/useSpinReveal';
 import { EndedScreen, Standings, StatusPill } from './common';
+import { useEasedCamera } from './board/useCameraFeed';
 
 const HOST_KEY_STORAGE = 'hostKey';
 
@@ -31,6 +33,14 @@ export function HostApp() {
   const serverNow = useServerClock(getSocket);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Called unconditionally (rules of hooks): the early returns below happen before any hook in this
+  // component, never after, so this stays reachable on every render regardless of connection state.
+  const activePlayerId = snapshot?.kind === 'host' ? snapshot.public.turn?.activePlayerId : undefined;
+  const { camera, looking } = useEasedCamera(getSocket, activePlayerId);
+  // Every other hook below needs `s`, which only exists past the early returns; audio hooks take the
+  // nullable public state instead so they can be called unconditionally (rules of hooks) this early.
+  const pub = snapshot?.kind === 'host' ? snapshot.public : null;
+  useTvAudio(pub);
 
   if (status === 'authError' || !hostKey)
     return (
@@ -51,12 +61,23 @@ export function HostApp() {
     setError(res.ok ? null : errorText(res.error));
   };
   const disabled = busy || offline;
+  // A click anywhere on the host page unlocks audio (the host clicks around here constantly anyway),
+  // and also starts the right music track immediately rather than waiting for the next phase change.
+  const handleUnlock = () => {
+    engine.unlock();
+    music.play(trackForPhase(s.phase));
+  };
 
   if (s.phase !== 'lobby') {
     const boardPhase = s.phase === 'awaitRoll' || s.phase === 'starDecision' || s.phase === 'turnEnd';
     return (
-      <div className="stage">
-        <Board state={s} />
+      <div className="stage" onClick={handleUnlock}>
+        <Board state={s} camera={camera} />
+        {looking && (
+          <div className="camera-looking" data-testid="camera-looking">
+            {looking.name} is looking around 👀
+          </div>
+        )}
         <header className="hud-top">
           <div className="hud-pill">
             <b>Room {s.roomCode}</b>
@@ -65,7 +86,8 @@ export function HostApp() {
                 DEBUG
               </span>
             )}
-            {s.phase !== 'matchEnd' && (
+            {s.phase === 'turnOrder' && <span> · Turn order</span>}
+            {s.phase !== 'matchEnd' && s.phase !== 'turnOrder' && (
               <span data-testid="round">
                 {' '}
                 · Round {s.round} of {s.totalRounds}
@@ -74,6 +96,7 @@ export function HostApp() {
           </div>
           <Teams s={s} />
           <div className="hud-pill hud-controls">
+            <AudioControls onUnlock={handleUnlock} />
             {s.phase !== 'matchEnd' && (
               <button
                 className="btn small"
@@ -120,7 +143,7 @@ export function HostApp() {
   }
 
   return (
-    <div className="host lobby-screen">
+    <div className="host lobby-screen" onClick={handleUnlock}>
       <header className="topbar">
         <div className="hud-pill">
           <b>Room {s.roomCode}</b>
@@ -130,6 +153,7 @@ export function HostApp() {
             </span>
           )}
         </div>
+        <AudioControls onUnlock={handleUnlock} />
         <StatusPill status={status} />
       </header>
       {error && (
@@ -156,6 +180,7 @@ function Lobby({
   disabled: boolean;
 }) {
   const { spin, landed } = useSpinReveal(s.lastSpin);
+  useWheelAudio(spin, landed);
   // While the wheel turns, the player it picked still shows as waiting, so the screen doesn't give it away.
   const shownTeam = (p: PublicPlayer) => (spin && !landed && p.id === spin.playerId ? null : p.teamId);
   const players = s.players.map((p) => ({ ...p, teamId: shownTeam(p) }));
@@ -460,7 +485,80 @@ function HostPhasePanel({
   // both the away-skip and auto-end-turn timers running at once).
   const running = [awaySecs, rollSecs, turnEndSecs].filter((v): v is number => v !== null);
   const countdown = running.length ? Math.min(...running) : null;
+  const revealSecs = useCountdown(s.phase === 'turnOrder' ? (s.turnOrderReveal?.revealDeadline ?? null) : null, s.serverNow);
   switch (s.phase) {
+    case 'turnOrder': {
+      const reveal = s.turnOrderReveal;
+      if (!reveal) return null;
+      const rolledCount = Object.keys(reveal.rolls).length;
+      if (!reveal.order) {
+        return (
+          <div className="panel" data-testid="phase-panel">
+            <h2>Rolling for turn order…</h2>
+            <p className="muted" data-testid="order-roll-count">
+              {rolledCount} of {s.players.length} rolled
+            </p>
+            <ul className="members">
+              {s.players.map((p) => (
+                <li key={p.id} data-testid={`order-roll-${p.name}`}>
+                  {p.name}: {reveal.rolls[p.id] !== undefined ? `\u{1F3B2} ${reveal.rolls[p.id]}` : '…'}
+                </li>
+              ))}
+            </ul>
+            {s.debug && (
+              <div className="row debug-tools" data-testid="debug-act-as">
+                <span className="muted small">Debug, play for them:</span>
+                {s.players
+                  .filter((p) => reveal.rolls[p.id] === undefined)
+                  .map((p) => (
+                    <button
+                      key={p.id}
+                      className="btn small"
+                      disabled={disabled}
+                      onClick={() => run({ type: 'actAs', playerId: p.id, command: { type: 'rollOrder' } })}
+                      data-testid={`debug-roll-order-${p.name}`}
+                    >
+                      Roll for {p.name}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+      return (
+        <div className="panel" data-testid="phase-panel">
+          <div className="phase-heading">
+            <h2>Turn order</h2>
+            {revealSecs !== null && (
+              <span className="countdown" data-testid="countdown">
+                {revealSecs}s
+              </span>
+            )}
+          </div>
+          <ol data-testid="turn-order-list">
+            {reveal.order.map((id) => {
+              const p = s.players.find((x) => x.id === id)!;
+              return (
+                <li key={id} data-testid={`turn-order-${p.name}`}>
+                  {p.name} (rolled {reveal.rolls[id]})
+                </li>
+              );
+            })}
+          </ol>
+          {reveal.notes.length > 0 && (
+            <ul className="muted small" data-testid="turn-order-notes">
+              {reveal.notes.map((n, i) => (
+                <li key={i}>{n}</li>
+              ))}
+            </ul>
+          )}
+          <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'startRound' })} data-testid="start-round">
+            Start
+          </button>
+        </div>
+      );
+    }
     case 'awaitRoll':
     case 'starDecision':
     case 'turnEnd': {

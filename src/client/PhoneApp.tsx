@@ -1,13 +1,34 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { Socket } from 'socket.io-client';
 import type { PlayerCommand, PlayerPrivateState, PublicState } from '../shared/types';
+import { engine, PhoneMuteToggle, sfx, usePhoneCoinSound, usePhoneTurnAlert } from './audio';
 import { useServerClock } from './clock';
 import { EndedScreen, Standings, StatusPill } from './common';
 import { errorText, useGameConnection } from './connection';
 import { useCountdown } from './countdown';
 import { CLIENT_MINIGAMES } from './minigames';
 import { useSpinReveal } from './wheel/useSpinReveal';
+import { BoardTab } from './phone/BoardTab';
+import { ItemsTab } from './phone/ItemsTab';
+import { PhoneTabs, type PhoneTab } from './phone/PhoneTabs';
 
 const tokenKey = (room: string) => `seat:${room}`;
+
+/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11-13 -> "11th"/"12th"/"13th", … */
+function ordinal(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
 
 function safeGet(key: string): string | null {
   try {
@@ -86,6 +107,7 @@ export function PhoneApp({ room }: { room: string }) {
       status={status}
       send={send}
       serverNow={serverNow}
+      getSocket={getSocket}
     />
   );
 }
@@ -99,6 +121,8 @@ function JoinForm({ onJoin, offline }: { onJoin: (name: string) => Promise<strin
       className="phone join"
       onSubmit={async (e) => {
         e.preventDefault();
+        engine.unlock();
+        sfx.buttonTap();
         setBusy(true);
         setError(await onJoin(name));
         setBusy(false);
@@ -128,6 +152,7 @@ function PlayerView({
   status,
   send,
   serverNow,
+  getSocket,
 }: {
   s: PublicState;
   me: PlayerPrivateState;
@@ -135,11 +160,24 @@ function PlayerView({
   status: Parameters<typeof StatusPill>[0]['status'];
   send: (c: PlayerCommand) => Promise<{ ok: boolean; error?: string }>;
   serverNow: () => number;
+  getSocket: () => Socket | null | undefined;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<PhoneTab>('play');
   const { spin, landed } = useSpinReveal(s.lastSpin);
   const can = (a: string) => me.actions.includes(a as never);
+  // An action is waiting on Play (roll, end turn, star decision, minigame ready/input) regardless of
+  // which tab is open right now — shown as a badge so nobody misses their turn by browsing Board/Items.
+  const actionWaiting = me.actions.length > 0;
+  // Switch back to Play the moment it's this phone's turn, or a minigame starts, so nobody's stuck
+  // looking at the board or the items menu while their action is waiting.
+  useEffect(() => {
+    if (s.turn?.activePlayerId === me.playerId) setTab('play');
+  }, [s.turn?.activePlayerId, me.playerId]);
+  useEffect(() => {
+    if (s.phase === 'minigameInstructions' || s.phase === 'minigameSubmissions') setTab('play');
+  }, [s.phase, s.minigame?.instanceId]);
   // Only meaningful while it's this phone's turn to act; null the rest of the time so the label stays plain.
   const rollSecs = useCountdown(can('roll') ? (s.turn?.rollDeadline ?? null) : null, s.serverNow);
   const endTurnSecs = useCountdown(can('endTurn') ? (s.turn?.turnEndDeadline ?? null) : null, s.serverNow);
@@ -153,11 +191,16 @@ function PlayerView({
   const disabled = busy || !online;
 
   const act = async (command: PlayerCommand) => {
+    // Roll counts as the first gesture for phones that skipped Join (e.g. already seated on reconnect).
+    engine.unlock();
+    sfx.buttonTap();
     setBusy(true);
     const res = await send(command);
     setBusy(false);
     setError(res.ok ? null : errorText(res.error ?? 'unknown'));
   };
+  usePhoneTurnAlert(s, me.playerId);
+  usePhoneCoinSound(team?.coins);
 
   // Clear stale errors when the game moves on.
   useEffect(() => setError(null), [s.phase, s.turn?.turnId]);
@@ -184,6 +227,42 @@ function PlayerView({
         </div>
       );
       break;
+    case 'turnOrder': {
+      const reveal = s.turnOrderReveal;
+      const myRoll = reveal?.rolls[me.playerId];
+      if (reveal?.order) {
+        const place = reveal.order.indexOf(me.playerId) + 1;
+        body = (
+          <div className="center">
+            <p className="big">Turn order is set!</p>
+            <p className="muted" data-testid="turn-order-place">
+              You go {ordinal(place)}.
+            </p>
+          </div>
+        );
+      } else if (can('rollOrder')) {
+        body = (
+          <div className="center">
+            <p className="big">Roll for turn order!</p>
+            <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'rollOrder' })} data-testid="roll-order">
+              Roll
+            </button>
+          </div>
+        );
+      } else if (myRoll !== undefined) {
+        body = (
+          <div className="center">
+            <p className="big" data-testid="turn-order-my-roll">
+              You rolled {myRoll}!
+            </p>
+            <p className="muted">Waiting for everyone else to roll…</p>
+          </div>
+        );
+      } else {
+        body = <p className="center muted">Waiting for turn order…</p>;
+      }
+      break;
+    }
     case 'awaitRoll':
       body = can('roll') ? (
         <button className="btn primary huge" disabled={disabled} onClick={() => act({ type: 'roll', turnId: s.turn!.turnId })} data-testid="roll">
@@ -305,7 +384,7 @@ function PlayerView({
   }
 
   return (
-    <div className="phone" style={{ ['--team' as string]: teamColor }}>
+    <div className={`phone${s.phase !== 'lobby' ? ' with-tabs' : ''}`} style={{ ['--team' as string]: teamColor }}>
       <header className="phone-head">
         <div>
           <div className="me-name" data-testid="me-name">
@@ -315,6 +394,7 @@ function PlayerView({
             {(team ?? lobbyTeam) ? `Team ${(team ?? lobbyTeam)!.name}${mate ? ` with ${mate.name}` : ''}` : 'No team yet'}
           </div>
         </div>
+        <PhoneMuteToggle />
         <StatusPill status={status} />
       </header>
       {team && (
@@ -323,7 +403,7 @@ function PlayerView({
             ★ {team.stars} · {team.coins} coins <span className="muted">(★ costs {s.rules.starCost})</span>
             {team.coins >= s.rules.starCost && <span className="afford-badge">can buy</span>}
           </span>
-          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && (
+          {s.phase !== 'lobby' && s.phase !== 'matchEnd' && s.phase !== 'turnOrder' && (
             <span>
               Round {s.round}/{s.totalRounds} · space {myPos}
             </span>
@@ -336,10 +416,15 @@ function PlayerView({
           {s.pauseReason === 'hostDisconnected' ? 'Waiting for the shared screen to reconnect…' : 'Paused by the host'}
         </div>
       )}
-      <main className="phone-body" data-testid="phase" data-phase={s.phase}>
-        {body}
-      </main>
+      {tab === 'play' && (
+        <main className="phone-body" data-testid="phase" data-phase={s.phase}>
+          {body}
+        </main>
+      )}
+      {tab === 'board' && <BoardTab s={s} me={me} getSocket={getSocket} />}
+      {tab === 'items' && <ItemsTab team={team} />}
       {error && <p className="error">{error}</p>}
+      {s.phase !== 'lobby' && <PhoneTabs tab={tab} onChange={setTab} playBadge={actionWaiting} />}
     </div>
   );
 }

@@ -20,7 +20,7 @@ test('ten isolated phones in five teams finish a three-round match', async ({ br
 
   const names = ['Ana', 'Ben', 'Cai', 'Dee', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo'];
   const phones = await joinPhones(browser, 'FULL', names);
-  await startMatch(host);
+  await startMatch(host, phones);
   await expect(host.locator('[data-testid^="team-"]')).toHaveCount(5);
 
   let starDecisions = 0;

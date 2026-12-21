@@ -2,8 +2,10 @@ import { expect, test } from '@playwright/test';
 import { joinPhones, openHost, resetRoom } from './helpers';
 
 test('the team wheel fills teams round-robin, and an odd player count leaves a team of one', async ({ browser, request }) => {
-  // Every spin picks the first player still waiting (index 0).
-  await resetRoom(request, { roomCode: 'WHEL', script: [0] });
+  // Every spin picks the first player still waiting (index 0), then the turn-order roll-off: Ana
+  // rolls highest (6) so Team Red (Ana+Cai) goes first, and beats Cai (1) within the team; Ben (3,
+  // alone on Team Blue) goes last.
+  await resetRoom(request, { roomCode: 'WHEL', script: [0, 0, 0, 6, 3, 1] });
   const { host } = await openHost(browser);
   const [ana, ben, cai] = await joinPhones(browser, 'WHEL', ['Ana', 'Ben', 'Cai']);
 
@@ -32,6 +34,14 @@ test('the team wheel fills teams round-robin, and an odd player count leaves a t
   await host.getByTestId('start-match').click();
   await expect(host.getByTestId('board')).toBeVisible();
   await expect(host.locator('[data-testid^="team-"]')).toHaveCount(2);
+
+  // Turn-order roll-off: everyone rolls, then the host skips the reveal to start round 1.
+  await ana.page.getByTestId('roll-order').click();
+  await ben.page.getByTestId('roll-order').click();
+  await cai.page.getByTestId('roll-order').click();
+  await expect(host.getByTestId('start-round')).toBeVisible();
+  await host.getByTestId('start-round').click();
+
   await expect(host.getByTestId('active-player')).toHaveText('Ana to roll');
   await expect(cai.page.getByText('Team Red with Ana')).toBeVisible();
 });

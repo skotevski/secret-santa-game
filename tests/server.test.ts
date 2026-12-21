@@ -73,6 +73,14 @@ async function startedMatch() {
   expect(await command(host.socket, { type: 'autoAssign' })).toEqual({ ok: true });
   expect(await command(host.socket, { type: 'startMatch' })).toEqual({ ok: true });
   await tick();
+  // Turn-order roll-off: this server uses a real seed, so who goes first isn't ours to pick. Roll for
+  // everyone, skip the reveal, then reorder `players` to match the result (already the turn order in
+  // `public.players`) so every test below can keep treating `players[0]` as "whoever goes first".
+  for (const p of players) expect(await command(p.c.socket, { type: 'rollOrder' })).toEqual({ ok: true });
+  expect(await command(host.socket, { type: 'startRound' })).toEqual({ ok: true });
+  await tick();
+  const order = host.last().public.players.map((p) => p.id);
+  players.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return { host, players };
 }
 

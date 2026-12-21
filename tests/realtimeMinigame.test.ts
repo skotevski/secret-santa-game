@@ -16,9 +16,10 @@ const env = <C>(command: C, commandId = `rt${++idCounter}`) => ({ commandId, com
  */
 function setup(n = 4, rulesOverride: Partial<Rules> = {}) {
   const registry = new MinigameRegistry().register(tapFrenzy);
+  const rng = scriptedRng([1, 1, 1, 1, 1, 1]);
   const g = new GameEngine({
     roomCode: 'RT',
-    rng: scriptedRng([1, 1, 1, 1, 1, 1]),
+    rng,
     registry,
     rules: { ...RULES, ...rulesOverride },
   });
@@ -33,6 +34,11 @@ function setup(n = 4, rulesOverride: Partial<Rules> = {}) {
   const player = (pid: string, c: PlayerCommand, now?: number, id?: string) => g.playerCommand(pid, env(c, id), now);
   expect(host({ type: 'autoAssign' }, 0).ok).toBe(true);
   expect(host({ type: 'startMatch' }, 0)).toEqual({ ok: true });
+  // Turn-order roll-off: descending, distinct rolls (no ties, so no extra rng draws) reproduce joining
+  // order, leaving the six scripted `1`s untouched for the board rolls the tests actually care about.
+  rng.next(...ids.map((_, i) => ids.length - i));
+  for (const pid of ids) expect(player(pid, { type: 'rollOrder' }, 0, `ro-${pid}`).ok).toBe(true);
+  expect(host({ type: 'startRound' }, 0).ok).toBe(true);
   const s = () => g.publicState();
   const turnId = () => s().turn!.turnId;
   const endTurn = (pid: string, now?: number) => player(pid, { type: 'endTurn', turnId: turnId() }, now);

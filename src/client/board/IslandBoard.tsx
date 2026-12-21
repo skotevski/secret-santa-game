@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PublicState } from '../../shared/types';
+import type { CameraRect } from '../../shared/camera';
+import { playBoardEvent } from '../audio/boardEvents';
 import { CoinLoss } from './CoinLoss';
 import { CoinShower } from './CoinShower';
 import { DiceBlock } from './DiceBlock';
@@ -40,14 +42,28 @@ function priceSignAnchor(spaces: Point[], starSpace: number): Point {
   return { x: star.x + dir.x * DIST, y: star.y + dir.y * DIST };
 }
 
-export function IslandBoard({ state }: { state: PublicState }) {
+export function IslandBoard({
+  state,
+  viewBox,
+  variant = 'tv',
+}: {
+  state: PublicState;
+  /**
+   * Board-space rectangle to show, in the same coordinates as `TRAIL_POINTS` (see path.ts).
+   * Defaults to the whole board — the TV's normal, unchanged behaviour. The TV passes its eased
+   * "look around" camera here; a phone's Board tab passes its own pan/zoom state.
+   */
+  viewBox?: CameraRect;
+  /** 'phone': cheaper scenery animation for a small, battery-powered screen. Doesn't affect the TV. */
+  variant?: 'tv' | 'phone';
+}) {
   const { rules } = state;
   const spaces = useMemo(() => spacePoints(rules.boardSize), [rules.boardSize]);
   const trailD = useMemo(() => trailPathD(), []);
   // The sign (and the gold space styling) follow the live star, not its starting position.
   const signAt = useMemo(() => priceSignAnchor(spaces, state.starSpace), [spaces, state.starSpace]);
   const reduced = useReducedMotion();
-  const { shownPos, hopCount, dice, coinShowers, starMove } = useBoardAnimation(state, reduced);
+  const { shownPos, hopCount, dice, coinShowers, starMove } = useBoardAnimation(state, reduced, playBoardEvent);
 
   const kindOf = (i: number): SpaceKind =>
     i === state.starSpace ? 'star' : rules.coinSpaces.includes(i) ? 'coin' : rules.loseSpaces.includes(i) ? 'lose' : i === 0 ? 'start' : 'plain';
@@ -84,8 +100,15 @@ export function IslandBoard({ state }: { state: PublicState }) {
     diceAnchor &&
     (diceAnchor.y - 150 >= DICE_MIN_Y ? { x: diceAnchor.x, y: diceAnchor.y - 150 } : { x: diceAnchor.x + 95, y: diceAnchor.y - 60 });
 
+  const vb = viewBox ?? { x: 0, y: 0, w: VIEW_W, h: VIEW_H };
   return (
-    <svg className="island" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label="Game board">
+    <svg
+      className={`island${variant === 'phone' ? ' island-phone' : ''}`}
+      viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
+      preserveAspectRatio="xMidYMid meet"
+      role="img"
+      aria-label="Game board"
+    >
       <Scenery trailD={trailD} spaces={spaces} starSpace={rules.starSpace} />
       <g className="bs-spaces">
         {spaces.map((pt, i) => (

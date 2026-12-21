@@ -13,6 +13,7 @@ import type {
   CommandEnvelope,
   CommandResult,
   HostCommand,
+  Item,
   Phase,
   PlayerAction,
   PlayerCommand,
@@ -43,7 +44,25 @@ interface Team {
   color: string;
   coins: number;
   stars: number;
+  /** Nothing grants these yet; see `PublicTeam.items` in shared/types.ts. */
+  items: Item[];
 }
+
+/**
+ * Live state for the `turnOrder` phase (see `PublicTurnOrder`). Exists only while that phase is active;
+ * the resolved order itself lives on in `GameEngine.turnOrder` afterwards.
+ */
+interface TurnOrderState {
+  rolls: Record<PlayerId, number>;
+  awayDeadlines: Record<PlayerId, number | null>;
+  rollDeadlines: Record<PlayerId, number | null>;
+  order: PlayerId[] | null;
+  revealDeadline: number | null;
+  notes: string[];
+}
+
+/** How long the final order stays on screen before round 1 starts on its own. */
+const TURN_ORDER_REVEAL_MS = 5_000;
 
 interface Turn {
   turnId: number;
@@ -114,6 +133,10 @@ export class GameEngine {
   /** Engine time when the match most recently became paused, or null while unpaused. See `syncPauseTracking`. */
   private pauseStartedAt: number | null = null;
   private round = 0;
+  /** Turn order for board turns, decided by the roll-off; empty until it resolves, then fixed for the match. */
+  private turnOrder: PlayerId[] = [];
+  /** Live only while `phase === 'turnOrder'`. See `TurnOrderState`. */
+  private turnOrderState: TurnOrderState | null = null;
   private turn: Turn | null = null;
   private turnCounter = 0;
   private minigame: MinigameRun | null = null;
@@ -185,6 +208,7 @@ export class GameEngine {
         this.turn.rollDeadline = connected && this.settings.rollTimerSec !== null ? this.now + this.settings.rollTimerSec * 1000 : null;
       }
     }
+    if (this.phase === 'turnOrder') this.refreshOrderDeadline(id);
     this.changed();
   }
 
@@ -226,7 +250,12 @@ export class GameEngine {
   private onTick(): void {
     this.syncPauseTracking();
     this.tickMinigame();
-    if (this.isPaused || !this.turn) return;
+    if (this.isPaused) return;
+    if (this.phase === 'turnOrder') {
+      this.tickTurnOrder();
+      return;
+    }
+    if (!this.turn) return;
     const turn = this.turn;
     if (turn.awayDeadline !== null && this.now >= turn.awayDeadline) {
       this.applySkipLikeAction('away');
@@ -242,6 +271,33 @@ export class GameEngine {
       this.performAutoEndTurn();
       this.changed();
       return;
+    }
+  }
+
+  /**
+   * Time-based rules for the `turnOrder` phase: auto-rolls whoever's deadline has passed (disconnected
+   * players via `awaySkipSec`, slow-but-connected players via `rollTimerSec`, mirroring board turns),
+   * and once the order is final, starts round 1 on its own once the reveal's hold time is up.
+   */
+  private tickTurnOrder(): void {
+    const st = this.turnOrderState;
+    if (!st) return;
+    if (st.order) {
+      if (st.revealDeadline !== null && this.now >= st.revealDeadline) {
+        this.beginFirstRound();
+        this.changed();
+      }
+      return;
+    }
+    for (const p of this.players) {
+      if (st.rolls[p.id] !== undefined) continue;
+      const away = st.awayDeadlines[p.id] ?? null;
+      const rollT = st.rollDeadlines[p.id] ?? null;
+      if ((away !== null && this.now >= away) || (rollT !== null && this.now >= rollT)) {
+        this.performOrderRoll(p.id, true);
+        this.changed();
+        return;
+      }
     }
   }
 
@@ -265,6 +321,18 @@ export class GameEngine {
     if (rt) {
       rt.startsAt += delta;
       rt.endsAt += delta;
+    }
+    const ts = this.turnOrderState;
+    if (ts) {
+      for (const id of Object.keys(ts.awayDeadlines)) {
+        const v = ts.awayDeadlines[id];
+        if (v !== null) ts.awayDeadlines[id] = v + delta;
+      }
+      for (const id of Object.keys(ts.rollDeadlines)) {
+        const v = ts.rollDeadlines[id];
+        if (v !== null) ts.rollDeadlines[id] = v + delta;
+      }
+      if (ts.revealDeadline !== null) ts.revealDeadline += delta;
     }
     const t = this.turn;
     if (!t) return;
@@ -354,6 +422,14 @@ export class GameEngine {
     if (!me) return fail('unknown_player');
     if (this.isPaused) return fail('paused');
     switch (cmd.type) {
+      case 'rollOrder': {
+        if (this.phase !== 'turnOrder') return fail('wrong_phase');
+        const st = this.turnOrderState!;
+        if (st.order) return fail('wrong_phase');
+        if (st.rolls[playerId] !== undefined) return fail('already_rolled');
+        this.performOrderRoll(playerId, false);
+        return OK;
+      }
       case 'roll': {
         if (this.phase !== 'awaitRoll') return fail('wrong_phase');
         if (!this.isCurrentTurn(cmd.turnId)) return fail('stale');
@@ -467,10 +543,28 @@ export class GameEngine {
           return OK;
         }
         if (this.phase === 'matchEnd') return fail('wrong_phase');
+        if (this.phase === 'turnOrder') {
+          // Still rolling for turn order (or resolved but not yet revealed): drop them from the roll-off too.
+          this.players = this.players.filter((o) => o !== p);
+          this.addLog(`${p.name} was removed from the match`);
+          const st = this.turnOrderState;
+          if (st) {
+            delete st.rolls[p.id];
+            delete st.awayDeadlines[p.id];
+            delete st.rollDeadlines[p.id];
+            if (st.order) st.order = st.order.filter((id) => id !== p.id);
+            this.turnOrder = this.turnOrder.filter((id) => id !== p.id);
+            if (!st.order && this.players.length > 0 && Object.keys(st.rolls).length === this.players.length) {
+              this.resolveTurnOrder();
+            }
+          }
+          return OK;
+        }
         // Mid-match: they leave the turn order but their team keeps its coins and stars.
         const wasActive = this.turn?.activePlayerId === p.id;
         const activeIndex = this.turn?.index ?? null;
         this.players = this.players.filter((o) => o !== p);
+        this.turnOrder = this.turnOrder.filter((id) => id !== p.id);
         this.addLog(`${p.name} was removed from the match`);
         if (wasActive && activeIndex !== null) {
           // Whoever now sits at the same slot (everyone after them shifted down) takes the turn.
@@ -499,16 +593,21 @@ export class GameEngine {
         const teamIds = new Set(this.players.map((p) => p.teamId!));
         this.teams = [...teamIds]
           .map((id) => teamDefById(id)!)
-          .map((t) => ({ id: t.id, name: t.name, color: t.color, coins: this.rules.startingCoins, stars: 0 }));
+          .map((t) => ({ id: t.id, name: t.name, color: t.color, coins: this.rules.startingCoins, stars: 0, items: [] }));
         // Keep the lobby's team order (Red, Blue, …) rather than the order teams were first used.
         const order = (id: string) => this.teamOrder(id);
         this.teams.sort((a, b) => order(a.id) - order(b.id));
         this.lastSpin = null;
         this.players.forEach((p) => (p.position = 0));
         this.starSpace = this.rules.starSpace;
-        this.round = 1;
         this.addLog('Match started');
-        this.startTurn(0);
+        this.enterTurnOrder();
+        return OK;
+      }
+      case 'startRound': {
+        if (this.phase !== 'turnOrder') return fail('wrong_phase');
+        if (!this.turnOrderState?.order) return fail('not_ready');
+        this.beginFirstRound();
         return OK;
       }
       case 'pause':
@@ -591,6 +690,119 @@ export class GameEngine {
   /** Why the host cannot start yet, or null if they can. */
   startProblem(): string | null {
     return startProblem(this.players, this.rules, this.debug);
+  }
+
+  // ---------- turn order roll-off ----------
+
+  /** Right after Start match: every player rolls once before round 1 begins. See `resolveTurnOrder`. */
+  private enterTurnOrder(): void {
+    this.phase = 'turnOrder';
+    this.turnOrder = [];
+    this.turnOrderState = { rolls: {}, awayDeadlines: {}, rollDeadlines: {}, order: null, revealDeadline: null, notes: [] };
+    for (const p of this.players) this.refreshOrderDeadline(p.id);
+  }
+
+  /**
+   * (Re)computes when `playerId` auto-rolls if they don't roll themselves, from their connection state:
+   * disconnected uses `awaySkipSec` (mirrors the away-skip during board turns), connected uses
+   * `rollTimerSec` (mirrors the roll timer). No-op once they've already rolled.
+   */
+  private refreshOrderDeadline(playerId: PlayerId): void {
+    const st = this.turnOrderState;
+    if (!st || st.rolls[playerId] !== undefined) return;
+    const connected = this.player(playerId)?.connected ?? false;
+    st.awayDeadlines[playerId] = !connected && this.settings.awaySkipSec !== null ? this.now + this.settings.awaySkipSec * 1000 : null;
+    st.rollDeadlines[playerId] = connected && this.settings.rollTimerSec !== null ? this.now + this.settings.rollTimerSec * 1000 : null;
+  }
+
+  /** Rolls the die for `playerId`'s turn-order roll; resolves the order once everyone has rolled. */
+  private performOrderRoll(playerId: PlayerId, auto: boolean): void {
+    const st = this.turnOrderState!;
+    const p = this.player(playerId)!;
+    const roll = this.rng.int(1, this.rules.dieSides);
+    st.rolls[playerId] = roll;
+    delete st.awayDeadlines[playerId];
+    delete st.rollDeadlines[playerId];
+    this.addLog(`${p.name} rolled ${roll} for turn order${auto ? ' (auto)' : ''}`);
+    if (Object.keys(st.rolls).length === this.players.length) this.resolveTurnOrder();
+  }
+
+  /**
+   * Once everyone has rolled: a team's position is set by the *higher* of its players' rolls, with the
+   * team's own higher roller going first, then their teammate. Ties between teams compare their second
+   * (lower) roll, then `this.rng`; ties between teammates go straight to `this.rng`. Each tie-break is a
+   * single rng draw and is recorded in `notes` for the reveal screen.
+   */
+  private resolveTurnOrder(): void {
+    const st = this.turnOrderState!;
+    const notes: string[] = [];
+    const teamName = (id: TeamId) => this.team(id)?.name ?? id;
+
+    // Join order within each team decides who's "first" before any tie-break is needed.
+    const byTeam = new Map<TeamId, Player[]>();
+    for (const p of this.orderedByJoin()) {
+      if (!p.teamId) continue;
+      const arr = byTeam.get(p.teamId) ?? [];
+      arr.push(p);
+      byTeam.set(p.teamId, arr);
+    }
+
+    const teams: { teamId: TeamId; players: PlayerId[]; best: number; second: number }[] = [];
+    for (const [teamId, members] of byTeam) {
+      let ids = members.map((p) => p.id);
+      if (ids.length === 2) {
+        const [a, b] = ids;
+        const [ra, rb] = [st.rolls[a], st.rolls[b]];
+        if (rb > ra) {
+          ids = [b, a];
+        } else if (ra === rb) {
+          const aFirst = this.rng.int(0, 1) === 0;
+          notes.push(`${this.player(a)!.name} and ${this.player(b)!.name} tied on ${ra} for ${teamName(teamId)}; ${
+            this.player(aFirst ? a : b)!.name
+          } won the tiebreak`);
+          if (!aFirst) ids = [b, a];
+        }
+      }
+      const rolls = ids.map((id) => st.rolls[id]);
+      teams.push({ teamId, players: ids, best: rolls[0], second: rolls.length > 1 ? rolls[1] : -Infinity });
+    }
+
+    // Stable sort on comparable keys only (no randomness in the comparator - see below for why).
+    teams.sort((a, b) => b.best - a.best || b.second - a.second);
+    // Walk consecutive runs that are still exactly tied and shuffle only within each run, via `this.rng`.
+    // (Doing the tie-break inside the comparator itself would risk calling `rng` a different number of
+    // times depending on the sort algorithm's comparison count, which would break replay determinism.)
+    let i = 0;
+    while (i < teams.length) {
+      let j = i + 1;
+      while (j < teams.length && teams[j].best === teams[i].best && teams[j].second === teams[i].second) j++;
+      if (j - i > 1) {
+        const group = teams.slice(i, j);
+        for (let k = group.length - 1; k > 0; k--) {
+          const r = this.rng.int(0, k);
+          [group[k], group[r]] = [group[r], group[k]];
+        }
+        const names = group.map((t) => teamName(t.teamId));
+        const onSecond = teams[i].second > -Infinity ? ` (and ${teams[i].second})` : '';
+        notes.push(`${names.join(', ')} tied on ${teams[i].best}${onSecond}; ${teamName(group[0].teamId)} won the tiebreak`);
+        for (let k = 0; k < group.length; k++) teams[i + k] = group[k];
+      }
+      i = j;
+    }
+
+    const order = teams.flatMap((t) => t.players);
+    st.order = order;
+    st.revealDeadline = this.now + TURN_ORDER_REVEAL_MS;
+    st.notes = notes;
+    this.turnOrder = order;
+    this.addLog(`Turn order: ${order.map((id) => this.player(id)!.name).join(', ')}`);
+  }
+
+  /** The reveal's hold time is up, or the host skipped ahead: clear the roll-off and start round 1. */
+  private beginFirstRound(): void {
+    this.turnOrderState = null;
+    this.round = 1;
+    this.startTurn(0);
   }
 
   // ---------- board flow ----------
@@ -792,6 +1004,15 @@ export class GameEngine {
       teams: this.teams.map((t) => ({ ...t })),
       lobbyTeams: this.phase === 'lobby' ? lobbyTeams(this.players.length, this.rules.teamSize) : [],
       lastSpin: this.phase === 'lobby' && this.lastSpin ? { ...this.lastSpin, candidates: [...this.lastSpin.candidates] } : null,
+      turnOrder: [...this.turnOrder],
+      turnOrderReveal: this.turnOrderState && {
+        rolls: { ...this.turnOrderState.rolls },
+        order: this.turnOrderState.order ? [...this.turnOrderState.order] : null,
+        notes: [...this.turnOrderState.notes],
+        revealDeadline: this.turnOrderState.revealDeadline,
+        awayDeadlines: { ...this.turnOrderState.awayDeadlines },
+        rollDeadlines: { ...this.turnOrderState.rollDeadlines },
+      },
       rules: this.rules,
       starSpace: this.starSpace,
       round: this.round,
@@ -839,6 +1060,10 @@ export class GameEngine {
     if (this.isPaused) return [];
     const mine = this.turn?.activePlayerId === p.id;
     switch (this.phase) {
+      case 'turnOrder': {
+        const st = this.turnOrderState;
+        return st && !st.order && st.rolls[p.id] === undefined ? ['rollOrder'] : [];
+      }
       case 'awaitRoll':
         return mine ? ['roll'] : [];
       case 'starDecision':
@@ -856,7 +1081,19 @@ export class GameEngine {
 
   // ---------- helpers ----------
 
+  /**
+   * Players in turn order once the roll-off has resolved (`this.turnOrder`), else in joining order
+   * (lobby, and while the roll-off is still in progress). Used for board turns, the players list in
+   * `PublicState`, and anything else that walks players by turn.
+   */
   private orderedPlayers(): Player[] {
+    if (this.turnOrder.length === 0) return this.orderedByJoin();
+    const byId = new Map(this.players.map((p) => [p.id, p]));
+    return this.turnOrder.map((id) => byId.get(id)).filter((p): p is Player => !!p);
+  }
+
+  /** Always joining order, regardless of the roll-off. Used to seed the roll-off itself. */
+  private orderedByJoin(): Player[] {
     return [...this.players].sort((a, b) => a.order - b.order);
   }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TapFrenzyPrivate, TapFrenzyPublic, TapFrenzyResult } from '../../engine/minigames/tapFrenzy';
 import type { PublicState } from '../../shared/types';
+import { sfx, useCountdownAudio } from '../audio';
 import { useNowTick } from '../clock';
 import type { PhoneInputProps, RealtimeWindow } from './index';
 
@@ -26,6 +27,7 @@ export function TapFrenzyPhone({ priv, reportInput, disabled, realtime, serverNo
   const endsAt = realtime?.endsAt ?? now;
   const live = !!realtime && now >= startsAt && now < endsAt;
   const over = !!realtime && now >= endsAt;
+  useCountdownAudio(now, realtime ? startsAt : null, null);
 
   // Flush the running total periodically while live...
   useEffect(() => {
@@ -65,6 +67,7 @@ export function TapFrenzyPhone({ priv, reportInput, disabled, realtime, serverNo
     countRef.current += 1;
     setCount(countRef.current);
     setPressed(true);
+    sfx.tap();
     setTimeout(() => setPressed(false), 90);
   };
 
@@ -103,6 +106,7 @@ export function TapFrenzyScreen({
   const teamTaps = (view as TapFrenzyPublic | null)?.teamTaps ?? {};
   const startsAt = realtime?.startsAt ?? now;
   const endsAt = realtime?.endsAt ?? now;
+  useCountdownAudio(now, realtime ? startsAt : null, realtime ? endsAt : null, { onOver: () => sfx.tapWhistle() });
 
   if (realtime && now < startsAt) {
     return (
