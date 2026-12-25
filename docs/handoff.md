@@ -1,0 +1,217 @@
+# Party board handoff · Q1–366
+
+**Milestone 1 complete. Milestone 2 Stage 1 has a separate implementation awaiting review.** Steve approved Q365 B and Q366 B. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. [Original Stage 1 brief](astra-prompt.md).
+
+**Workspace** — Use the repository root. After this planning PR merges, start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
+
+## Next assignment · Playable greybox
+
+Review the separate **Stage 1 · Match foundation** implementation against the [original acceptance checks](astra-prompt.md). The planning PR contains no greybox code. The existing implementation was based on the original planning history. Integrate just its implementation changes onto updated `main` in a separate PR, preserving subsequent fixes. Verify one server-managed team turn, pending-choice recovery and duplicate-action protection. Review with Steve before Stage 2. The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requirements. Preserve earlier studies, Lantern Bay, Tap Frenzy and Number Guess. The first friends’ test follows in Milestone 2A.
+
+- [Round 39](round-39/README.md) completed the audit and all seven stages. The [reuse map and replay instructions](round-39/MILESTONE-1.md) separate tested rules from bot policies. All 83 tests passed at completion. The Round 38 baseline and eight Stage 6 studies reproduced.
+- [Stage 7 findings](round-39/STAGE-7.md) support keeping 15 starting coins, first star 15, +2 rise, 4/6 scheduled prizes, three awards and 40 rounds as trial controls. Retain Stage 6 unchanged for historical comparisons. Use Q365 B and Q366 B for the playable trial.
+- The later rehearsal targets four people in two pairs for ten rounds. Record when the first star sells, waits, award reversals and player understanding of fixed odds. Both eleven-player layouts were simulated. Release scope remains 3–10.
+- If evidence exposes a genuine product conflict, ask **Q367** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
+
+## Milestone 1 constraints · historical record
+
+- **Q338–340** — Exercise every settled board rule together. Keep shared rules separate from analysis and bot policies. Label probability models for unresolved skill contests. The milestone ends with reproducible evidence, provisional defaults and risks to test with people.
+- **Q291–294** — Model about 90 minutes from team selection through final results, with 120 at the upper end. Exclude joining and voluntary breaks. Count ready-up, transitions, side contests and early versus automatic five-second turn endings once. Forty rounds is a trial.
+- **Q299–300** — Trial 60% all-player games including the finale and 40% selected participants. Distinguish weighted selection from team nomination. Keep the historical simplified prize model for the baseline only.
+- **Q335–336** — For the integrated model, separate random sequences by system and preserve replayability. Recovery must retain committed outcomes. A deliberate contest restart can refresh revealed content while preserving stakes and settling once.
+- **Q358–364** — Model all 3–10 player rosters, including the two options at seven and nine. Human testing later uses four people in two pairs, with a short greybox match and a full near-release match. Automated load tests cannot establish ten-phone Wi-Fi reliability. Custom team names leave colours and symbols fixed.
+
+## References for the simulation
+
+1. For optional visual context, open [roles](round-38/board.html#rotation), [shops](round-38/board.html#shops) and [awards](round-38/board.html#awards) directly in a browser. The HTML works offline. Open demo links in fresh tabs because the script reads the fragment at page load.
+2. Use [the glossary](../GLOSSARY.md) for names and [the design history](board-design.md) for the reasoning, screenshots and earlier comparisons. Search by `## Round` or Q number. A design Round is an experiment version. A match round is defined below. Earlier options, “open” headings and illustrative numbers do not override later decisions.
+3. [Round 38 review](round-38/consistency.md) reconciles decisions through Q249. Its final recommendations became rules in [Q250–256](#consistency). If an old control or test disagrees with this handoff, preserve the historical run and record the difference in the next experiment.
+4. For production context only, see [original HANDOFF](../HANDOFF.md), [README](../README.md) and the [separate review](../../secret-santa-review-ab87bb/REVIEW.md) scope and Top 10. The review and its screenshots live in a separate local worktree. Skip that reference if using a fresh clone. The old three-round limit, original economy and earlier team assumptions are obsolete for design. Later implementation touchpoints include `src/engine/game.ts`, `src/shared/{config,types,lobby}.ts`, `src/server/{room,journal}.ts` and `src/client/`. Keep production unchanged during the simulation study.
+
+| Find the detail | Design history and local examples |
+| --- | --- |
+| Shape, traffic, junction and star race | Rounds 3–10, 27–30 · [rotation](round-38/board.html#rotate) · [arrivals](round-38/board.html#arrival) |
+| Economy, casino, vault, Lucky and Unlucky | Rounds 10–16, 19, 32 · [casino](round-38/board.html#casino) · [vaults](round-38/board.html#vaults) |
+| Duel, Solo, debt, spectator betting | Rounds 16–19 · [Duel](round-38/board.html#duel) · [credit](round-38/board.html#comeback) |
+| Stock, powers, movement, defence | Rounds 20–23, 38 · [catalogue](round-38/board.html#catalogue) · [power trials](round-38/board.html#powers) |
+| Boss, Trickster, regional Events and Chance | Rounds 23–30 · [auction](round-38/board.html#auction) · [wheel](round-38/board.html#trick) · [Events](round-38/board.html#event) · [reels](round-38/board.html#chance) |
+| Clock, opening, endgame, team sizes | Rounds 30–38 · [pace](round-38/board.html#pace) · [opening](round-38/board.html#toss) · [team sizes](round-38/board.html#teams) |
+
+## Design intent and scope
+
+A first-time player should be able to point to the one star everyone is racing for and explain their route. Give teams reasons to explore, hedge with the second pawn, help each other and take risks with shared money. Keep people crossing paths. Target roughly one meaningful decision every two or three personal turns. The board should be legible from the couch in one overview with detail available on demand. The previous art experiment felt noisy and crowded. Stay with the plain schematic. No artwork or theme pass yet.
+
+The rules below are the current baseline. **Trial** means start there and measure. Prices, weights, die sizes, bot choices, timing, prize sizes and the default length need playtesting. Preserve the decisions about who chooses, what happens in what order and how many turns each team gets. The greybox needs networking and 3–5 playable prototypes. Track remaining simulated outcomes, including any temporary Heist test. Leave Tap Frenzy and Number Guess untouched.
+
+## People, turns and the match clock
+
+| People | Default team sizes | Optional host choice |
+| --- | --- | --- |
+| 3 / 4 | 2+1 / 2+2 | — |
+| 5 / 6 | 2+2+1 / 2+2+2 | — |
+| 7 / 8 | 2+2+2+1 / 2+2+2+2 | 7 only → 2+2+3 |
+| 9 / 10 | 2+2+2+2+1 / 2+2+2+2+2 | 9 only → 2+2+2+3 |
+
+* **Opening.** Roll once per person, trial d10. Solo rolls twice. Randomly mark two scoring dice before a trio rolls all three. Sum two scoring dice per team, highest team first. Break each two-team tie with a coin bearing the teams on its faces. Randomize larger tied groups directly. Rank controllers inside each team by individual rolls, highest first, breaking equal faces randomly. Fix these orders for the match.
+* **One round.** Each team takes one turn moving one pawn, then a scheduled minigame. Every team alternates exactly two pawns, each with a separate position, trail, effects and three-slot bag. Share coins and stars. A pair keeps one pawn apiece. A solo controls both on one phone. A trio rotates controllers independently, A1 B2 C1 A2 B1 C2. No extra resources or moves. After A1, B controls pawn 2 next and C next handles pawn 1. A deposit made on A1 matures on B1 four rounds later.
+* **Length.** Host can shorten or extend the trial 40 rounds. Older 20-round studies often moved every player once per round. At five teams the new default means 200 moves, 20 per pawn, 40 scheduled games. Target about 90 minutes with 120 at the upper end. An extra five seconds on every move costs 16m40s. Count interruptions, menus and spectator time.
+* **Scheduled games.** Trial 60% all-player games including the finale and 40% representatives. Favour team scoring in all-player games while retaining individual, alliance and asymmetric variety. In automatic selection prioritise the longest wait after two missed games. Keep nominations free. A team with any winners gets one full prize and one win, even if several teammates win. Multiple teams can score. Everyone plays the final scheduled game before awards for a trial 50% premium. No extra round.
+
+## Board, movement and the star race
+
+Use the irregular 3A layout with some of 3C's asymmetry. Event spacing preset **C** is a separate setting. Shared Start, early fork, directional outer loop with shortcuts and detours. Overpasses allow no turn between tracks. Follow the arrows, making choices at forks. Ordinary movement uses a trial d6. Scoring positions, visual coordinates and physical rotating spaces are different things.
+
+| Landing spaces at initial orientation | Current count and placement |
+| --- | --- |
+| Blue / Red | 51 / 10 |
+| Lucky / Unlucky / Item | 5 / 3 / 4 |
+| Event | 3 at p19, fork C and rotating north |
+| Duel / Chance | 2 at p69 and p55 / 2 at p25 and p33 |
+| Boss / Trickster | 1 at **p37 eastern outer** / 1 at p76 |
+| Solo challenge | 2 at p50 and p63 |
+| Total | 84. Star sites and levers overlay the board. Shops and casino are between spaces. |
+
+In `round-38/board.html` inspect `xy`, `routes`, `positionBoard`, `build`, `assignSpaces`, `rotateSpace`, `stops` and `initialSites`. Use `spacing='C'`, `second=true` and `bossSite='p37'`. Reading the original allocation alone misses later overrides. Check reachability in every orientation and bridge direction.
+
+1. **Levers.** On reaching an available lever, pause, choose pull or pass, then use remaining steps. A pull locks that lever for everyone this round. Declining leaves it free. Changes persist. p17 rotates the six-space central platform 90° clockwise, changing exit connections and carrying riders, physical space types, active and queued sites. Connections repeat after two pulls, physical positions after four. p61 reverses the west bridge. Remote Lever uses the same locks.
+2. **Star queue.** One active star and one hidden successor. Ten sites, t0–t7, p60 and bendW. Exclude t2 and bendW only on the opening draw because they are at most six steps from Start. Reveal the next site publicly once any pawn comes within four directed steps of the current star. Keep it visible until the sale. A private Compass peek is separate.
+3. **Walking.** Passing a star offers a purchase without its landing reward. On an exact finish resolve the landing effect once, then check affordability. With 18 coins and a 20-coin star, landing on +3 permits the purchase and leaves 1. Passing with 18 misses it. Buying is optional. Each sale immediately advances the queue and increases the global price. Keep walking and offer each new star reached at its new price.
+4. **Other arrivals.** A pawn waiting at a site when it becomes active can buy before rolling on its own next turn if still there and the same star remains. No reservation. Active Portal or Switcheroo arrivals permit an immediate purchase. Displaced pawns wait like early arrivals. Boss Shuffle and Moving Walkway defer everyone, including the mover. None of these repeats landing effects. Gust triggers no visits or purchase. Platform rotation alone grants no purchase.
+5. **Wallet.** Everyone starts with the first star price. Trial 15 coins, first star 15, Blue +3 and Red −3. Every purchase raises ordinary price. Choose the increment by match length with host override. At five teams, the preview uses +2 through 40 rounds (200 moves) and +1 above. Recheck shorter rosters before generalizing the cutoff. Theft, gifts, wagers, relocation and awards do not increment price. Ordinary losses take at most available positive coins, including Boss fines.
+6. **Closing six rounds.** At 40 rounds start on 35. Double only base Blue and Red, with no separate host switch. At base three, Payday gives 6 + 6 and Rain Boots cancels the full Red. The casino invitation ramp is independent.
+
+## Casino, debt and side contests
+
+**One casino.** Keep the K→G shortcut and optional detour at J between p28 and p29, one step longer than bypass. Announce the minimum before entry. The active player can risk shared funds without a partner veto. Commit before discovering the random game. Trial pool of Blackjack, Roulette, Higher or Lower, The Vault and The Pendulum. Play one to three coin wagers on that same game, able to leave after the first. Aim for fair to slightly house-favoured payouts. Existing probability models stand in for real games.
+
+| Ordinary star price | Small | Medium | Large |
+| --- | ---: | ---: | ---: |
+| Below 25 | 5 | 10 | 15 |
+| 25–34 | 8 | 15 | 25 |
+| 35–44 | 12 | 20 | 35 |
+| 45–54 | 15 | 25 | 45 |
+
+Trial ladder, see `presets` for higher prices. All-in is available. Below minimum risk the remaining positive balance. At zero bypass. Negative balances follow the separate credit rule.
+
+**Star wager.** With at least one star and one coin, offer the alternative on 10% of visits. In the last six rounds use 12, 12, 15, 15, 18, 18 percent. This changes invitations only. Decline and make the compulsory coin wager, or replace the coin session with a star wager. Risk one for net +1 with two vaults or net +2 with three. Resolve two directly. With three, reveal a random unchosen vault. Revealing the prize loses immediately. Otherwise keep or switch between the remaining two. The reveal is blind, preserving a one-third win chance. After winning or losing, if a star remains, offer one fresh 50/50 pick risking exactly one more star. Net outcomes from the visit are −2 or 0 after a loss, 0 or +2 after a single win, +1 or +3 after a double win. No further press.
+
+**Duel.** Compulsory on landing. Shuffle one individual and one team contest in each pair of draws. Any solo involvement makes it 1v1. A trio initiating a team Duel fields current and following controllers. A challenged trio fields its next two. Draw up to three distinct eligible rivals, trial double weight for those ahead by stars then coins. For individual contests show a representative. Choose or spin uniformly from the visible list before seeing the random stakes.
+
+* Protect opponents below five coins except leaders including ties. If all protected, challenge the richest for non-coin stakes. The initiator always plays. Trial funded compulsory coin cap is half ordinary star price. Either side can propose a funded raise up to the price. The other side can keep the original stake. Add items then stars as the match progresses. Also test position swaps, item or dice theft, remote lever pulls and casino tickets.
+* **Debt.** Only compulsory Duel losses and casino credit can create or deepen debt. Trial floor −10. Reduce a poor team's compulsory five-coin risk to remaining room. At the floor use non-coin stakes. Income pays debt automatically. While negative and above the floor, allow one credit wager per continuous debt episode, immediately or on a later physical casino visit. Stake up to five within the floor. Choose a profile before a random game, trial net +1× at 50%, +2× at ⅓ or +4× at 20%. No star offer or extra credit bets. Reaching zero or above ends that episode.
+* **Solo challenge** is a space for one player, independent of team size. Random prize, trial 50% ten coins, 40% an item, 10% +3 steps next roll. Replace unusable movement with coins. Standard failure costs nothing. Trial 20% chance of an optional hard version if the team has five coins. Double prize on success, lose five on failure.
+* **Spectators.** Each person on an uninvolved team can independently bet on Duels and Solo challenges. Scale stakes with ordinary star price. Allow different picks from the same wallet. Reserve and edit privately in server order, reject overspending, allow cancellation until lock. **Q366 B** fixes payout rates when betting opens. Use contest difficulty with a small adjustment for completed public results in the current match. Bets cannot move the rates. Lock finalises wagers. Run the countdown alongside instructions with a clear warning, trial ten seconds and warning at three. Reveal bets together. Preserve the quote and reservations across recovery and settle once.
+* **Q366 trial values.** Start at 50% for Duels, 60% for standard Solo and 35% for hard Solo. Use the [light model](round-39/MILESTONE-1.md#experiment-assumptions) with strength 0.2. Require two equivalent results in the relevant category per player, count shared results at one third and ignore luck. Use difficulty alone without evidence. Cap payouts at 3× and round to whole coins at lock. Keep hidden skill, future outcomes and incoming bets out of pricing. Measure the actual difficulty of playable games.
+
+## Shops, bags and powers
+
+Pass West p21→p22 for movement, East p54→p55 for interference and South p44→Start for economy and support. No extra step. Browse remotely, buy on arrival. Refresh shared stock every four rounds. Trial two common choices across all shops with unlimited supply, plus three local choices per shop, two copies each or one for late items. Unlock stronger tiers over time. Buy, send and buy again within cash, stock and capacity. Do not settle a failed replacement. Item landings offer three distinct free choices, one to keep. Rare items enter in the last third with a trial 1.5× weight for teams trailing by at least two stars.
+
+**Timing and information.** Send either way during the team's turn, including after rolling and in shops. For overflow, pass, replace or make room by transfer. One active use before or after the roll until walking begins. Visiting a shop mid-walk does not reopen that window. Reactive and passive uses are separate. Teams see their own contents. Others see counts plus brief purchase and powerful acquisition announcements. Keep transfers private.
+
+**Trial catalogue.** Exact descriptions, costs and shelf membership live in `goods` and `shelves` in [the snapshot](round-38/board.html). Values below are coin prices. The older Round 21 table predates the four-round deposit and two-pawn solo rule.
+
+| Pool | Early | Middle | Late |
+| --- | --- | --- | --- |
+| Common | Stride 4, Second Chance 5, Shield 5 | Same pool | Same pool |
+| West | Brakes 3, Double Dice 8, Reverse Gear 8 | Pace Setter 8, Relay Baton 9, Portal 11 | Perfect Six 13, Loaded Dice 15, Switcheroo 16 |
+| East | Dead Weight 5, Tripwire 9, Gust 8 | Detour 8, Bag Snatch 12, Sabotaged Lever 10 | Heist Contract 15, Star Signal 17, Star Challenge 18 |
+| South | Rain Boots 4, Loyalty Card 3, Payday 7 | Safety Net 7, Star Compass 9, Time Capsule 5 | Remote Lever 13, Counterfeit Coin 10, Insurance Policy 14 |
+
+* All teammate board effects target the other **pawn**, including solo teams. Relay grants +4, Portal joins that pawn. Switcheroo can swap with anyone else. Gust retraces a rival's own trail by a uniform 2–6. Tripwire replaces a roll with a uniform 1–3 and the cap survives bonuses. Star Signal preserves price and queue. Trial excludes the queued site and requires at least 12 directed steps from the old site in both directions. Star Challenge calls a compulsory one-star individual Duel against a chosen rival when both can stake one.
+* Heist takes up to eight coins or spends a further 15 attempting a star theft. Target defence challenge is deliberately difficult. **15–20% is an unmeasured design target**. Leave the actual minigame for later. Shield covers eligible movement, item and coin attacks. Insurance can prevent a star theft or one-star Duel loss. A blocked thief gets nothing and loses the fee. For an insured Duel the bank pays the winner.
+* On a personal attack, the targeted pawn's current controller, or its next controller out of turn, decides using that bag. For shared coin or star protection the first valid response settles once. Save the item on timeout, trial five seconds. Boss bypasses defences.
+
+## Landing encounters
+
+**Lucky and Unlucky.** Visible wheels. Trial paired outcomes in `rewards` are 38% ±5 coins, 12% ±10, 10% own next roll ±2, 12% gain or lose an item, 10% other pawn +3 or −2, 8% shop discount or surcharge, 3% roll again or cap next roll at three, 2% take or give up to three per rival and 5% gain 20 or lose half. Keep the post-casino landing Blue.
+
+**Boss.** Deal three to five distinct hidden cards in random order. Pick one, reveal a random unchosen card, then keep or switch. The reveal can expose the gift. Target 5% free star, otherwise equal chances across ten punishments. See `bossEffects` and `dealBoss`. No defensive items.
+
+* Pool positive coins and redistribute evenly with remainder favouring lower ranks, rob a star or take up to ten coins from a starless team, tax half of positive wallets, run an all-player Survival challenge, shuffle all pawns among occupied positions, trigger Price Surge, put a temporary Duel bounty on the leader, force a donation, purge inventories or run a Boss Auction. Heavy Tax rounds down. Survival and bounty tuning remain experimental. Forced Donation spins 20–50% of richest wallet to poorest, trial round down. Purge removes one random item per nonempty pawn bag.
+* **Boss Auction.** One secret team bid editable by teammates until lock, zero allowed. Lowest bidder keeps their money and takes a hidden penalty. All others pay their bids. Tied lows flip coins, heads escape, repeat identical results until one loser remains. Trial timer 15 seconds. The preview's synthetic rival bids are a simulation assumption.
+* Auction trial pool is 25% lose 15, 20% lose half, 15% item, 15% star, 10% both next rolls capped at three, 10% miss next shop, 5% nothing. Missing item or unavailable future action converts to up to 15 coins, missing star up to ten. No five-coin token fine. A team on four pays four against a 15 fine, a team on −3 stays at −3.
+
+**Trickster.** Wheel split 15% beneficial, 45% disruptive, 40% situational. Trial weights in `tricks`. Gain four coins (8) or +3 movement (7). Reverse, mystery purchase for five, or give up to four to another team (15 each). Trade places (7), Mixed Bags (8), lever (6), star relocation (4), Crossed Wires (8), Borrowed Time (7). Redraw unavailable results within group. Mixed Bags exchanges a random item per pawn, possibly gifting one to an empty bag. Crossed Wires swaps the team's two positions. Borrowed Time gives the other pawn exactly the steps lost, up to three while retaining one.
+
+**Regional Events.** Fire automatically on landing. Trial equal weights within each region. Two temporary effects per region at most. Repeating one refreshes duration, assigns the new visitor's team as owner and makes it newest. A third distinct effect evicts the oldest. Count full circuits of team turns from activation.
+
+| Trigger | Outcomes and duration |
+| --- | --- |
+| West p19 | Temporary market at b, one discounted purchase per pass at −3, minimum one, for two rounds. Lucky stretch b and p21 for four. Or first rival crossing p21 loses up to four, trap expires after four rounds. Older H captions describe the previous layout. |
+| Fork C affecting K | Add K→E for two rounds, close K→G for two, or collect up to three from each rival crossing K→G for six. Keep the platform route open. |
+| Rotating hub | Immediately move riders one step along their exits without visits or landings, give riders +2 next roll, or split 12 bank coins among present teams once per team with remainder to the landing team. |
+
+**Chance.** Always open, no preliminary involvement draw. Landing player times team and exchange reels. That first selected team nominates any member to stop the last reel on a different team. No reel deadline. Example — Team 1 lands and stops on Team 3 and Give 10. Team 3 stops on Team 4. Team 3 pays Team 4 and Team 1 is unaffected. Ordinary pool includes ten coins, half, wallet swap, one item, bag swap, one star. Leave debts with their original teams. Trial 1% chance to **include** swap-all-stars on an ordinary exchange reel. It still takes a timed stop and can involve a zero-star team. Older static weights and forced practice buttons are misleading here. If impossible, redraw a legal ordinary exchange between the same teams. If none, do nothing.
+
+## Finale
+
+1. Settle the last all-player game, including its premium and award credit. Then reveal secret awards. The host sets a **maximum of zero to five bonus stars**, default three. Each qualifying category gives one star. A team can win several. Keep both groups and individual categories secret until the ceremony.
+2. Wagers cover **High Roller** (most casino coins staked including credit) and **Casino Ace** (highest positive net casino profit). Earnings cover **Top Earner** (eligible fresh coins under Q255 and Q365 B) and **Best Round** (most eligible fresh income in one team round). Competition covers **Minigame Champion** (scheduled wins including finale only) and **Duelist** (most Duel wins). Count at team level. Casino, Solo and Duel victories are outside scheduled wins.
+3. Select across groups first, one per group for three when possible. Then fill from unused eligible categories. Skip nonpositive results. Replace ties with unused qualifying alternatives with unique winners when possible. Otherwise draw one winner from tied leaders. Never repeat a category or create filler.
+4. Rank by stars, then actual signed coins. Five stars with −2 beats five with −8. All teams exactly tied for first nominate one person each for sudden death, including any trio member. A solo represents themselves. Simulations splitting ties are estimating expected credit.
+
+## Consistency
+
+**Q250–256 are approved.** Round 39 tested these cases. Q365 B qualifies Q255 for the two earnings awards.
+
+| Decision | Rule and expected case |
+| --- | --- |
+| Q250 · bag authority | Current controller governs the moving pawn, next controller governs the other. On A1 in a trio, B decides which item to discard from a full bag 2 or declines. A decides for bag 1. A free slot accepts automatically. Solo controls both. A decline leaves the transfer untouched. |
+| Q251 · final roll | Resolve dice and replacements, then bonuses and penalties, then enforce any 1–3 restriction, minimum one. Tripwire 3 plus Relay 4 yields 3. Nothing rolls over. |
+| Q252 · mass movement | Shuffle or Walkway placing even the active pawn on a star grants no immediate offer. Check for that same active star under that pawn on its own next turn. A sale in between voids the opportunity. No landing or reservation. |
+| Q253 · Price Surge | From the next turn count four full trips around the table, ending on the first sale if sooner. A second Surge restarts that duration. Base 35 costs 70 even after a repeat. Casino, Duel and spectator stakes use 35. Sale at +2 makes the next price 37. Expiry alone restores 35. |
+| Q254 · opportunity left | Check the actual remaining schedule per affected pawn or team. After team 1 moves in the last round, later teams can still act. Apply only to usable targets. With none, preserve specific conversions first (auction fine, Solo movement to coins), otherwise redraw a usable result or stake of the same type. Hide voluntary purchases that cannot be used. |
+| Q255 · fresh earnings | Apply to Top Earner and Best Round. Exclude opening funds, returned stakes, refunds and deposits. A spectator bet of 20 returning 40 earns 20. Time Capsule costs 5 to acquire and 5 to deposit, pays 15 four rounds later and credits 10 earnings on maturity. A 15→40 wallet swap earns 25, the reverse earns zero. Count positive redistribution differences and actual incoming theft or Duel proceeds. Later spending or losses never erase gains. |
+| Q256 · award shortage | Host asks for five and only four distinct positive categories qualify. Resolve ties under the usual rule and award four. Setting zero skips the awards. |
+| Q365 B · casino proceeds | Exclude casino, casino credit and free casino ticket proceeds from both earnings awards. A 10-coin casino stake returning 20 adds 10 to cash, 10 to High Roller and 10 net to Casino Ace, zero to both earnings awards. Preserve all six categories. |
+| Q366 B · fixed prices | A spectator who waits until the warning sees the opening rates even if everyone else changes sides. Close edits at lock, reveal together and pay the accepted bets once. |
+
+## Reproducing the studies
+
+Run from the board-design worktree with Node, checked on v26.10.0. These scripts use built-in modules and read the adjacent HTML. They extract pieces of its inline script by text markers and run them with `new Function`. Renaming a marker can break a runner. Keep numbered snapshots together and unchanged. The first three commands exercise different assumptions.
+
+```sh
+node docs/round-38/review.cjs
+node docs/round-38/check.cjs
+node docs/round-38/awards.cjs 8
+```
+
+* **Review.** [Runner](round-38/review.cjs) checks controller roles for 3–10 and then award availability for 2–5 all-pair teams × 10 or 40 rounds × seeds 1–1,000. Compare stdout to [eight JSON lines](round-38/results.jsonl). Layout C, p37, both Solo spaces, four-step preview, starting wallet and price 15, +2, ±3, six boosted rounds, casino routing and a uniformly random winning team paid 4 each round and 6 in the finale. This tests availability under partial settlement.
+* **Schedule and clock.** [Checks](round-38/check.cjs) exercise host layouts, opening totals, coin tosses, rotation and timing. Five-pair runs use 3,000 seeds per length at 32, 36, 40, 44 and 48 rounds. Scheduled games are markers in that baseline. Do not assume the UI's double-coin switch, income or bonus ceremony is enabled by this script.
+* **Awards.** [Runner](round-38/awards.cjs) accepts 8, 4 or 0 as the ordinary prize. Compare each JSON line in that order with [Round 34 data](round-34/results.jsonl). Match seeds 1–3,000 across closing windows off, five and six. The prize scenario uses one random winning team per round. Keep prize amounts and participation separate in new comparisons.
+* **Other experiments.** [Round 29 checks](round-29/check.cjs) cover early arrivals and Chance. [Round 32 comparison](round-32/compare.cjs) varies casino routing and Surge. [Solo study](round-35/solo.cjs) used one pawn, two pawns or a shortened die. [Trio study](round-36/trio.cjs) compares two versus three pawns, including a five-person alternative since rejected. Their older clocks, powers and eligibility rules make them historical controls. Use the actual commands below for deeper replication.
+
+```sh
+node docs/round-29/check.cjs
+node docs/round-32/compare.cjs
+node docs/round-35/solo.cjs 3000 one
+node docs/round-35/solo.cjs 3000 two
+node docs/round-35/solo.cjs 3000 short
+node docs/round-36/trio.cjs 3000
+```
+
+**Verification at handoff.** Re-ran the three Round 38 commands above. Review stdout matched the eight saved rows, schedule assertions passed and the 8-coin award run reproduced the first Round 34 row. Checked the initial layout counts and eight opening sites from the graph. Historical Chromium checks covered mobile and desktop layouts, role rotation, shop overflow and transfers, movement powers, opening and awards. Screenshots are in the numbered folders. Those checks used a single browser. No live group timing, network reliability, human strategic behaviour or skill probabilities were measured.
+
+### Findings worth preserving
+
+| Decision and study | What the data actually showed |
+| --- | --- |
+| Boss, Round 25 | The first experiment ignored avoidance. In 3,000 matched seeds per policy, p37 averaged 2.23 visits ignoring danger, 2.20 with a detour budget of three steps, 1.98 taking any safe exit. West p64 fell from 1.73 to 0.92. The bot used remaining steps at the fork and current connections. It had no foresight about later changes. Earlier six-step preview. |
+| Duration, Round 31 | At five teams, 40 rounds averaged about 92 minutes with 15-second turns and 45-second games, or 118 with 20 and 60. The slower case exceeded 120 in 307/3,000. Model adds five minutes setup/finale and seconds per casino bet (8), Solo (20), Duel (30), Boss (10), Trickster (5). Other choices fit inside the assumed turn. Treat as a budget. |
+| Closing window, Round 32 | Share of teams visiting the casino rose from 29.5% in the last three rounds to 53.7% in six, or 73.5% when deliberately seeking it. Among 6,042 forced Surge replays with 20 moves left or more, a doubled sale occurred in 27.0% within ten moves versus 50.6% within twenty. These are conditional opportunities. Q253 now separates wager prices. |
+| Awards, Round 34 | In the 8/12 prize scenario, 3, 4 and 5 awards displaced a sole leader in 34.8%, 36.7% and 40.4% of 2,991 qualifying matches. At five awards one team took at least three in 54.5% of 3,000. Revisit comeback versus perceived fairness. |
+| Odd groups, Rounds 35–36 | 3,000 seeds per scenario, split routing plus casino, 4/6 team prizes, three awards. Nine-player solo first-place share fell from 48.2% with one pawn to 18.8% with two (equal share 20%). Nine-player trio rose from 17.1% with three pawns to 25.6% with two (equal share 25%). Awarding every game to a random individual pushed that trio to 37.7%. Equal team payouts alone cannot ensure participation fairness. |
+| Award supply, Round 38 | All 8,000 trials could grant three. At two teams, five would fall short in 582/1,000 short and 73/1,000 forty-round matches. At five teams the figures were 172 and 3. This supports Q256, without guaranteeing three in future models. |
+
+## Integrated simulation plan
+
+**Completed in [Round 39](round-39/MILESTONE-1.md).** The original sequence below records the study design. Preserve the historical runs and controls.
+
+1. **Audit coverage.** Trace `hostPlan`, `openingOrder`, `layout`, `simulate`, `sampleDecisions`, `awardData`, `awardOrder` and `finaleResult`. The main browser replay uses five pairs. Specialized runners vary rosters. The host schedule preview, shop inventory, powers, Chance, auction, wheels and betting labs do not all settle into one match. Some displays use cached study results. Mark each system as settled, previewed, approximated or absent.
+2. **Establish one match state.** Keep controllers, pawn identities, turns, sites and ordinary versus asking price distinct. Track actual cash flows and reason for each transaction. Separate spendable cash, reserved bets, debt and award income. Assert caps, conservation for transfers, no duplicate payouts, correct active star identity, timer expiry, controller rights and the seven cases above. Test last-round partial eligibility and odd lengths. For eventual networking, validate actions against current phase and controller, settle once and keep hidden data off other phones.
+3. **Add interactions in measurable steps.** Suggested order is the schedule and wallet, star movements and clocks, stock and item use, full encounter settlement, betting, then rewards and standings. Model unresolved games with labelled distributions. Compare each step against the previous version using paired seeds. Log seed, settings, rule version and key choices for replay. Use independent random sequences for dice, star draws, encounters, policies and minigames. A shared seed alone does not hold events constant after decisions diverge.
+4. **Stress strategies before tuning.** Compare pure star chase, split targets after reveal, casino rescue or deliberate seeking, hoarding versus spending, teammate assistance, aggressive attacks and Boss avoidance. Bots should use only visible information. Include mixed strategies in one match, 3–10 people, both legal odd configurations, short/default/long matches, team versus individual prize models, and awards off/three/five. Report sample sizes, ties, uncertainty and outlier seeds. Look for repeatable exploits such as farming gross earnings, shared-wallet overspending, a player repeatedly losing agency or a dominant final-round wager.
+5. **Measure outcomes people feel.** Time to first purchase, affordability by phase, wallet and debt recovery, star distribution and comeback rates, first-place share by seat and roster, encounter access and avoidance, queue camping, idle time and duration percentiles. Distinguish opportunity, selection and success. Bring the smallest meaningful decision back to the user as a numbered question with lettered choices, a recommendation and evidence. Keep defaults provisional until real tabletop sessions provide timings.
+
+See the [combined results](round-39/STAGE-7.md#5-the-combined-game) for the interactions and remaining human checks.

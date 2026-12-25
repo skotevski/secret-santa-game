@@ -1,0 +1,11 @@
+{"players":3,"trio":false,"teams":2,"matches":1000,"pre":440,"wins":392,"scheduled":18625,"pair":23998,"awards":1245,"pairAwards":1755,"bySeat":[519,481]}
+{"players":5,"trio":false,"teams":3,"matches":1000,"pre":291,"wins":243,"scheduled":13787,"pair":34513,"awards":806,"pairAwards":2194,"bySeat":[330,342,328]}
+{"players":7,"trio":false,"teams":4,"matches":1000,"pre":231,"wins":211,"scheduled":11121,"pair":42692,"awards":616,"pairAwards":2384,"bySeat":[253,262,236,249]}
+{"players":7,"trio":true,"teams":3,"matches":1000,"pre":346,"wins":386,"scheduled":18364,"pair":32368,"awards":1184,"pairAwards":1816,"bySeat":[355,331,314]}
+{"players":9,"trio":false,"teams":5,"matches":1000,"pre":174,"wins":143,"scheduled":9619,"pair":49412,"awards":424,"pairAwards":2576,"bySeat":[207,197,212,197,187]}
+{"players":9,"trio":true,"teams":4,"matches":1000,"pre":266,"wins":301,"scheduled":15296,"pair":40682,"awards":897,"pairAwards":2103,"bySeat":[254,257,248,241]}
+{"players":11,"trio":false,"teams":6,"matches":1000,"pre":160,"wins":121,"scheduled":8736,"pair":55648,"awards":354,"pairAwards":2646,"bySeat":[186,165,176,166,150,157]}
+{"players":11,"trio":true,"teams":5,"matches":1000,"pre":232,"wins":262,"scheduled":13661,"pair":47541,"awards":772,"pairAwards":2228,"bySeat":[240,188,172,218,182]}
+{"mode":"balanced","wins":354,"before":338,"starPurchases":2609,"cash":57813,"casinoProfit":-3540,"casinoStake":49441,"betProfit":-2717,"betFresh":6855,"income":257865,"awards":{"High Roller":221,"Casino Ace":141,"Top Earner":229,"Best Round":145,"Minigame Champion":212,"Duelist":104}}
+{"mode":"abstain","wins":356,"before":383,"starPurchases":2696,"cash":57757,"casinoProfit":-3093,"casinoStake":48925,"betProfit":0,"betFresh":0,"income":251124,"awards":{"High Roller":207,"Casino Ace":136,"Top Earner":191,"Best Round":133,"Minigame Champion":209,"Duelist":123}}
+{"mode":"skip","wins":227,"before":390,"starPurchases":2823,"cash":53194,"casinoProfit":-5,"casinoStake":35,"betProfit":-2492,"betFresh":7206,"income":231999,"awards":{"High Roller":0,"Casino Ace":0,"Top Earner":93,"Best Round":62,"Minigame Champion":210,"Duelist":139}}

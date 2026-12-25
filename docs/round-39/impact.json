@@ -1,0 +1,26 @@
+{
+  "withActive": 1035,
+  "withoutActiveNoSale": 536,
+  "shortAfterSpending": 856,
+  "skipBuyNowSale": 446,
+  "examples": {
+    "spending": {
+      "players": 3,
+      "trio": false,
+      "rounds": 40,
+      "seed": 2,
+      "strategy": "balanced",
+      "buy": 46,
+      "turn": 48
+    },
+    "active": {
+      "players": 3,
+      "trio": false,
+      "rounds": 40,
+      "seed": 4,
+      "strategy": "balanced",
+      "turn": 39,
+      "id": 19
+    }
+  }
+}

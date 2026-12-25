@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moving connections • Board 3A</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f2;color:#191918;font:15px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1500px;margin:0 auto;padding:20px 2.4%}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2vw,30px);letter-spacing:-.95px}h2{font-size:17px;letter-spacing:-.35px}
+button,select{background:white;border-radius:8px;border:1px solid #cdcdc9;font:inherit;font-size:14px;padding:9px 12px;color:inherit;font-weight:550;cursor:pointer}
+button:hover,select:hover{border-color:#111}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px double black;outline-offset:2px}
+input{accent-color:#131313;cursor:pointer}button.primary{background:#191918;color:white;border-color:#191918}
+.row,header,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.spread,header,footer{justify-content:space-between}
+.sub,small,footer,details{font-size:13px;color:#5d5d58}
+header{margin-bottom:15px}
+.paper{background:white;border:1px solid #d9d9d4;border-radius:15px;overflow:hidden}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 306px}
+aside{background:#fafaf8;border-left:1px solid #ddd;display:flex;flex-direction:column;justify-content:space-around;padding:18px;gap:14px}
+#board{display:grid;grid-template-rows:auto 1fr auto;align-items:center;min-width:0}
+#map{width:100%;margin:auto;display:block;overflow:visible}
+#map text{font-family:Arial,sans-serif;text-anchor:middle;font-weight:700;pointer-events:none}
+.ledger{padding:14px 20px;font-size:14px}.legend{padding:10px 18px 16px;justify-content:center;gap:15px}
+.switch{display:block;text-align:left;width:100%;border-radius:11px;padding:12px;font-weight:400}
+.switch b{display:block;font-size:15px}
+.switch .row{flex-wrap:nowrap}
+.switch small{display:block;margin:5px 0 8px}
+.switch strong{font-size:13px}
+.switch:enabled:hover,.switch.focus{background:#efefeb;border-color:#181817}
+.track{display:inline-flex;align-items:center;width:42px;height:25px;background:#deded9;border-radius:25px;padding:3px;flex-shrink:0}
+.track:before{content:"";display:block;background:#181817;width:19px;height:19px;border-radius:50%;transition:transform .16s}
+[aria-pressed=true] .track{background:#191918}
+[aria-pressed=true] .track:before{transform:translateX(17px);background:white}
+#mode,#watch{width:100%}
+#hint{font-size:13px;min-height:38px}
+#watch{padding:6px 8px}
+#distance{border-top:1px solid #d9d9d4;padding-top:12px}
+#distance .row{margin-bottom:6px}
+#values{font-weight:600;font-size:15px;margin-top:5px}
+#focus{font-size:13px}
+#controls{border-top:1px solid #ddd;padding:14px 18px}
+#time{min-width:90px;flex:1}
+#play{min-width:82px}
+#bar{margin-top:12px}
+#status{font-size:14px}
+#clock{font-weight:650}
+#teams{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;gap:14px}
+#teams div{border-top:2px solid #ddd;padding:6px 0 0;font-size:14px}
+#teams .on{border-color:#181818;font-weight:650}
+#teams span{float:right}
+footer{margin-top:12px}
+summary{cursor:pointer;font-weight:600}details p{margin:9px 0;max-width:90ch}
+#prompt{display:none;padding:10px 16px;background:#efefec;border-top:1px solid #ccc}
+#prompt.visible{display:flex}
+#prompt b{flex:1;min-width:215px}
+.hot{cursor:pointer;pointer-events:stroke;stroke:transparent;stroke-width:42;fill:none;stroke-linecap:round}
+#map .hot:focus{outline:0;stroke:#1112}
+#preview{font-size:14px}
+@media(max-width:1000px){
+.layout{grid-template-columns:1fr}
+aside{border:0;border-top:1px solid #ddd;padding:12px 15px;display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#intro{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}#mode{width:auto}#hint{min-height:0;flex:1}
+#distance{border:0;padding:4px 0}#map{max-width:810px}
+}
+@media(max-width:670px){
+main{padding:12px 7px}header{margin:0 5px 10px}.row{gap:6px}button,select{font-size:13px;padding:8px}.ledger,.legend{padding:9px;font-size:12px}aside{grid-template-columns:1fr 1fr;padding:8px;gap:6px}.switch{padding:9px}.switch b{font-size:13px}.switch small{font-size:12px}.track{width:32px;height:20px}.track:before{width:14px;height:14px}[aria-pressed=true] .track:before{transform:translateX(12px)}#hint{flex-basis:100%;font-size:12px}#intro{gap:6px;justify-content:space-between}#distance{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px}#distance .row{display:none}#watch{width:50%}#values{font-size:13px}#controls{padding:10px}#time{order:-1;flex-basis:100%}#teams{gap:6px}#teams div{font-size:12px}#teams span{display:block;float:none}#status{font-size:13px}#play{min-width:62px}#map{min-width:0}.mapframe{overflow-x:auto}#preview{font-size:12px}
+}
+@media(min-width:1001px){
+ main{padding-top:12px;padding-bottom:10px}
+ header{margin-bottom:10px}
+ .ledger,.legend{padding:8px 16px}
+ .mapframe{max-width:100%;width:min(100%,max(690px,calc((100vh - 352px)*1.907)));margin:auto}
+ aside{gap:10px;padding:12px 16px}
+ .switch{padding:9px 12px}
+ #controls{padding:10px 18px}
+ #teams,#bar{margin-top:8px}
+ #prompt{padding:6px 16px}
+ footer{margin-top:6px}
+}
+@media(min-width:1001px) and (max-height:800px){
+ main{padding-top:6px}
+ h1{font-size:21px}
+ header{margin-bottom:5px}
+ aside{gap:6px;padding:9px 12px}
+ #distance{padding-top:5px}
+ .switch{padding:6px 10px}
+ .switch small{margin:2px 0 4px}
+ #hint{margin-top:4px}
+ #mode,button,select{padding:6px 9px}
+ .ledger,.legend{padding:4px 10px}
+}
+</style>
+<main>
+<header>
+<div><h1>Moving connections</h1><div class="sub">Board 3A &nbsp; / &nbsp; 82 spaces &nbsp; / &nbsp; 10 players</div></div>
+<div class="row"><label for="radius">Reveal preview</label><select id="radius"><option value="3">Within 3 steps</option><option value="6" selected>Within 6 steps</option><option value="9">Within 9 steps</option><option value="99">Always</option></select>
+<button id="reset">Restart</button><button id="fresh">New match</button></div>
+</header>
+<div class="paper">
+<div class="layout">
+<div id="board">
+<div class="row spread ledger"><strong id="preview"></strong><span id="closest" class="sub"></span></div>
+<div class="mapframe"><svg id="map" viewBox="0 0 1240 650" aria-label="Movement map. Click either heavy route to reverse it."></svg></div>
+<div class="row legend sub"><span>★ Active</span><span>☆ Preview</span><span>◆ Lever</span><span>● Fork</span><span>━ Reversible path</span></div>
+</div>
+<aside>
+<div id="intro"><h2>Levers</h2><select id="mode" aria-label="Lever rules"><option value="free">Pull anytime</option><option value="pass">Pause at levers</option></select><p id="hint"></p></div>
+<button id="west" class="switch"><span class="row spread"><b>1 &nbsp; West bridge</b><span class="track"></span></span><small></small><strong></strong></button>
+<button id="middle" class="switch"><span class="row spread"><b>2 &nbsp; Centre shortcut</b><span class="track"></span></span><small></small><strong></strong></button>
+<div id="distance"><div class="row spread"><b>Steps to ★</b><span class="sub">Shortest path</span></div>
+<select id="watch" aria-label="Team to follow"><option value="-1">Follow active team</option></select><p id="values"></p></div>
+</aside></div>
+<div id="prompt" class="row"><b id="question"></b><button id="leave">Leave it</button><button id="pull" class="primary">Pull lever</button></div>
+<div id="controls">
+<div class="row spread"><span id="clock"></span><span id="status" aria-live="polite"></span></div>
+<div class="row" id="bar"><button id="back" aria-label="Previous turn">‹</button><button class="primary" id="play">Play</button><button id="forward" aria-label="Next turn">›</button>
+<input id="time" type="range" min="0" max="200" value="0" aria-label="Turn">
+<select id="speed" aria-label="Playback speed"><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option></select>
+<button id="jump">Next lever</button><button id="discover">Next reveal</button><button id="star">Next ★</button></div>
+<div id="teams"></div>
+</div></div>
+<footer><span id="record"></span><span>← → Step through turns &nbsp; · &nbsp; Space to play</span></footer>
+<details><summary>How to try the board</summary>
+<p>Start with team 1. Both pawns are 28 steps from the first star. Flip either path and check the new distances. The numbers on the switches show the effect of the next pull on the selected team. You can also click the heavy lines on the board.</p>
+<p>In Pause at levers, passing a numbered diamond gives a choice at the end of the turn. Lever 1 controls the west bridge, lever 2 controls the centre. A reversal affects everyone, including pawns already on the path. They stay on their space and follow the new arrows when they move. Changes last until the next pull. At the overpass, each player stays on the same track.</p>
+<p>Numbers and letters identify teammates. A dark disc marks the last mover. A + count indicates other pawns sharing a space. Hover over the stack to see them. Dotted rings trace the latest roll.</p>
+<p>Before the preview appears, one teammate races and the other explores less visited routes. When anyone comes within the chosen number of forward steps, the next star appears for everyone and stays visible until the active star is claimed. Teammates then divide the two targets. Crossing the preview early gives no reward.</p>
+<p>Scrubbing replays recorded choices. Changing one removes later choices. Restart clears pulls but keeps the rolls. Changing the reveal distance restarts the same match. New match changes the rolls and the star sequence. This is a board study with free stars, one claim per turn and no other game systems.</p>
+</details>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const xy={"A": [334, 525], "b": [91, 366], "B": [91, 144], "c": [522, 163], "C": [804, 90], "d": [1152, 250], "D": [1030, 510], "e": [595, 535], "a": [426, 404], "E": [616, 389], "f": [830, 423], "F": [1008, 276], "g": [817, 219], "G": [549, 284], "h": [313, 366], "H": [313, 144], "p16": [269.07, 559.94], "p17": [198.71, 578.87], "t2": [129.55, 554.54], "p19": [73.16, 507.94], "p20": [69.72, 436.59], "p21": [91.0, 292.0], "p22": [91.0, 218.0], "p23": [156.95, 98.86], "t0": [227.01, 60.74], "p25": [304.62, 64.17], "p26": [379, 111], "p27": [442, 151], "p28": [589, 117], "p29": [643, 62], "t3": [726, 49], "p31": [889, 124], "p32": [980, 94], "p33": [1061, 107], "p34": [1121, 166], "p35": [1167.63, 313.89], "t1": [1172.15, 379.14], "p37": [1136.49, 432.84], "p38": [1084.24, 472.77], "p39": [971.29, 562.63], "p40": [902, 596], "t4": [824, 565], "p42": [749, 523], "p43": [672, 516], "p44": [529.75, 532.5], "start": [464.5, 530.0], "p46": [399.25, 527.5], "p47": [380.0, 464.5], "p48": [489.33, 399.0], "p49": [552.67, 394.0], "p50": [667.72, 409.15], "t5": [720.24, 427.03], "p52": [775.2, 431.66], "p53": [895.11, 413.48], "p54": [957.75, 394.41], "p55": [991.79, 339.77], "p56": [944.33, 257.0], "p57": [880.67, 238.0], "p58": [745.92, 209.4], "t6": [675.06, 215.9], "p60": [610.71, 247.41], "p61": [484.35, 259.45], "p62": [422.99, 227.8], "p63": [367.27, 186.87], "p64": [313.0, 218.0], "t7": [313.0, 292.0], "p66": [369.5, 385.0], "p67": [135.4, 188.4], "p68": [172.03, 225.03], "p69": [231.97, 284.97], "p70": [268.6, 321.6], "p71": [810, 154], "p72": [944, 487], "p73": [880, 473], "p74": [605.5, 462.0], "p75": [1080.0, 263.0], "p76": [535, 223], "p77": [268.6, 188.4], "p78": [231.97, 225.03], "p79": [172.03, 284.97], "p80": [135.4, 321.6], "mid": [583, 337]};
+const routes=[["A", "p16", "p17", "t2", "p19", "p20", "b"], ["b", "p21", "p22", "B"], ["B", "p23", "t0", "p25", "p26", "p27", "c"], ["c", "p28", "p29", "t3", "C"], ["C", "p31", "p32", "p33", "p34", "d"], ["d", "p35", "t1", "p37", "p38", "D"], ["D", "p39", "p40", "t4", "p42", "p43", "e"], ["e", "p44", "start", "p46", "A"], ["A", "p47", "a"], ["a", "p48", "p49", "E"], ["E", "p50", "t5", "p52", "f"], ["f", "p53", "p54", "p55", "F"], ["F", "p56", "p57", "g"], ["g", "p58", "t6", "p60", "G"], ["G", "p61", "p62", "p63", "H"], ["H", "p64", "t7", "h"], ["h", "p66", "a"], ["B", "p67", "p68", "p69", "p70", "h"], ["C", "p71", "g"], ["D", "p72", "p73", "f"], ["E", "p74", "e"], ["F", "p75", "d"], ["G", "p76", "c"], ["H", "p77", "p78", "p79", "p80", "b"], ["G", "mid", "E"]];
+const reversible=[routes.length-2,routes.length-1];
+const levers=['p48','p19'];
+const objectives=Array.from({length:8},(_,i)=>'t'+i);
+const actors=Array.from({length:10},(_,p)=>(1+(p>>1))+(p%2?'b':'a'));
+function build(mask){
+  const lines=routes.map((r,i)=>reversible.includes(i)&&(mask&(1<<reversible.indexOf(i)))?r.slice().reverse():r);
+  const edges={},dist={};
+  for(const line of lines) for(let i=1;i<line.length;i++) (edges[line[i-1]]??=[]).push(line[i]);
+  for(const u in xy){
+    const d={[u]:0},q=[u];
+    for(const x of q)for(const y of edges[x])if(!(y in d)){q.push(y);d[y]=d[x]+1}
+    if(q.length!==Object.keys(xy).length)throw Error('Unreachable space');
+    dist[u]=d;
+  }
+  return {mask,lines,edges,dist}
+}
+const boards=[0,1,2,3].map(build);
+const nearest=(b,pos,now)=>Math.min(...pos.map(x=>b.dist[x][now]));
+function randomSource(seed){
+  return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+}
+function simulate(seed,radius,pulls){
+  const dice=randomSource(1839632+seed*997),deck=randomSource(329+seed*653);
+  const pos=Array(10).fill('start'),scores=Array(5).fill(0),frames=[];
+  const visited=scores.map(()=>({}));
+  let now=seed===1?'t7':objectives[Math.floor(deck()*8)];
+  function draw(exclude){
+    const arr=objectives.filter(k=>!exclude.includes(k));
+    return arr[Math.floor(deck()*arr.length)]
+  }
+  let next=seed===1?'t1':draw([now]),shown=false,b=boards[0],secondGoal=null;
+  const reveal=()=>{if(!shown&&nearest(b,pos,now)<=radius)shown=true};
+  const state=()=>({pos:pos.slice(),scores:scores.slice(),now,preview:shown?next:null,mask:b.mask});
+  function finish(t,move={}){
+    const before=state();
+    b=boards[b.mask^(pulls[t]||0)];reveal();
+    frames.push({...move,...state(),before});
+  }
+  reveal();finish(0);
+  for(let t=1;t<=200;t++){
+    const p=(t-1)%10,k=p>>1,roll=1+Math.floor(dice()*6),path=[pos[p]],steps=[],forks=[];
+    let claim=false,encounter=0;
+    if(p%2===0)secondGoal=null;
+    let goal=now;
+    if(shown){
+      if(p%2===0){
+        if(b.dist[pos[p]][now]+b.dist[pos[p+1]][next]>b.dist[pos[p]][next]+b.dist[pos[p+1]][now])goal=next;
+        secondGoal=goal===now?next:now
+      }else goal=secondGoal===now||secondGoal===next?secondGoal:next
+    }else if(p%2)goal=null;
+    const plan=goal===null?'Exploring':goal===now?'Racing':'Preview';
+    for(let j=1;j<=roll;j++){
+      const x=pos[p],choices=b.edges[x];
+      if(choices.length>1)forks.push(x);
+      function cost(y){
+        if(goal)return b.dist[y][goal];
+        // Explorers prefer team paths not yet taken. No hidden destination enters the choice.
+        return (visited[k][y]||0)*100-b.dist[y][now]
+      }
+      const y=choices.reduce((a,c)=>cost(a)<=cost(c)?a:c);
+      pos[p]=y;path.push(y);visited[k][y]=(visited[k][y]||0)+1;
+      if(levers.includes(y))encounter|=1<<levers.indexOf(y);
+      if(y===now&&!claim){
+        scores[k]++;claim=true;
+        const old=now;now=next;next=draw([old,now]);shown=false;goal=now;
+        secondGoal=now
+      }else if(shown&&y===next)goal=now;
+      reveal();
+      if(!goal&&shown)goal=next;
+      steps.push(state())
+    }
+    finish(t,{steps,p,roll,claim,path,encounter,plan,forks})
+  }
+  return frames
+}
+const star=Array.from({length:10},(_,i)=>[Math.sin(i*Math.PI/5)*(i%2?11:24),-Math.cos(i*Math.PI/5)*(i%2?11:24)].join(',')).join(' ');
+const symbol=(k,body,dx=0,dy=0)=>'<g transform="translate('+(xy[k][0]+dx)+' '+(xy[k][1]+dy)+')">'+body+'</g>';
+function link(a,b,weight,colour){
+  return '<path d="M'+xy[a]+'L'+xy[b]+'" stroke="'+colour+'" stroke-width="'+weight+'"/>'
+}
+function arrow(a,b,heavy){
+  const [x,y]=xy[a],[u,v]=xy[b],theta=Math.atan2(v-y,u-x)*180/Math.PI;
+  if(heavy)return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" stroke="white" stroke-width="2.2" stroke-linejoin="round" d="M-9 -12 L10 0 -9 12Z"/>';
+  return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" d="M-6 -7 L8 0 -6 7Z"/>'
+}
+function boardSVG(board){
+  let s='<g fill="#161616">',hit='';
+  // Curved joins keep the bends legible while each line passes exactly through its spaces.
+  for(const [i,r] of board.lines.entries()){
+    const control=reversible.indexOf(i);
+    const points=r.map(k=>xy[k]);
+    if(control<0){
+      let path='M'+points[0];
+      points.slice(1).forEach(([x,y],j)=>{
+        const a=points[j-1]||points[j],b=points[j],c=points[j+2]||[x,y];
+        path+='C'+[b[0]+(x-a[0])/6,b[1]+(y-a[1])/6,x-(c[0]-b[0])/6,y-(c[1]-b[1])/6,x,y]
+      });
+      s+='<path d="'+path+'" fill="none" stroke="#151515" stroke-width="3.4"/>'
+    }else{
+      const path='M'+points.join('L');
+      if(!control)s+=link(r[2],r[3],34,'white');
+      s+='<g data-line="'+control+'"><path d="'+path+'" stroke-width="8" stroke-linejoin="round" fill="none" stroke="#171717"/>';
+      if(!control)s+='<path transform="translate(202 255) rotate(-45)" d="M-20 -12H20 M-20 12H20" stroke="#111" stroke-width="3"/>';
+      s+='</g>';
+      hit+='<path class="hot" data-lever="'+control+'" d="'+path+'"><title>Reverse '+(control?'centre shortcut':'west bridge')+'</title></path>'
+    }
+    for(let j=1;j<r.length;j++){
+      if(control===0&&j===3)continue;
+      if(control===0&&[1,5].includes(j))continue;
+      if(control>=0||j===1||j===r.length-1&&r.length>3||r.length>6&&j===4)s+=arrow(r[j-1],r[j],control>=0)
+    }
+  }
+  for(const k in xy){
+    let shape='<circle r="12" stroke="#161616" stroke-width="3.4" fill="white"/>';
+    if(board.edges[k].length>1)shape='<circle r="21"/><text font-size="23" fill="white" y="8">'+(k==='b'?'H':k)+'</text>';
+    if(k==='start')shape='<rect x="-20" y="-20" width="40" height="40" stroke="#111" stroke-width="4" fill="white"/><text y="8" font-size="23">S</text>';
+    if(levers.includes(k))shape='<path d="M0 -25L25 0 0 25 -25 0Z"/><text y="7" fill="white" font-size="21">'+(1+levers.indexOf(k))+'</text>';
+    s+=symbol(k,shape)
+  }
+  return s+'</g><g id="pieces"></g>'+hit
+}
+const diagrams=boards.map(boardSVG);
+let lastBoard=-1;
+function showMap(f,state,partial){
+  if(lastBoard!==state.mask){$('map').innerHTML=diagrams[state.mask];lastBoard=state.mask}
+  let html='';
+  if(f.path)for(const k of f.path.slice(0,partial??-1))html+=symbol(k,'<circle r="18" stroke="#777" fill="none" stroke-width="3" stroke-dasharray="4 3"/>');
+  for(const k of [state.now,state.preview])if(k)html+=symbol(k,'<circle r="25" fill="white"/><polygon points="'+star+'" fill="'+(k===state.now?'#131313':'white')+'" stroke="#111" stroke-width="3.5" stroke-linejoin="round"/>');
+  const groups={};
+  state.pos.forEach((k,i)=>(groups[k]??=[]).push(i));
+  // Place riders clear of a star, letter or lever and avoid covering adjacent pawns.
+  const placed=[];
+  for(const [k,list] of Object.entries(groups)){
+    const active=list.includes(f.p),id=active?f.p:list[0],amt=list.length-1;
+    const special=boards[state.mask].edges[k].length>1||levers.includes(k)||k===state.now||k===state.preview||k==='start';
+    let dx=0,dy=0;
+    if(special){
+      let best=-Infinity;
+      for(let i=0;i<12;i++){
+        const u=44*Math.cos(i*Math.PI/6),v=44*Math.sin(i*Math.PI/6),x=xy[k][0]+u,y=xy[k][1]+v;
+        const gap=Math.min(x-7,1233-x,y-7,643-y,...Object.keys(xy).filter(n=>n!==k).map(n=>Math.hypot(xy[n][0]-x,xy[n][1]-y)),...placed.map(([a,b])=>Math.hypot(x-a,y-b)));
+        if(gap>best){dx=u;dy=v;best=gap}
+      }
+      html+=symbol(k,'<path stroke="#111" stroke-width="2" d="M'+[.45*dx,.45*dy]+'L'+[dx,dy]+'"/>')
+    }
+    placed.push([xy[k][0]+dx,xy[k][1]+dy]);
+    const count=amt?'<circle cx="19" cy="-14" r="12" fill="#111" stroke="white" stroke-width="2"/><text x="19" y="-10" fill="white" font-size="13">+'+amt+'</text>':'';
+    html+=symbol(k,'<title>'+list.map(p=>actors[p]).join(', ')+'</title><circle r="20" fill="white" stroke="white" stroke-width="3"/><circle r="17" fill="'+(active?'#111':'white')+'" stroke="#111" stroke-width="3"/><text y="6" font-size="17" fill="'+(active?'white':'black')+'">'+actors[id]+'</text>'+count,dx,dy)
+  }
+  $('pieces').innerHTML=html
+}
+let turn=0,seed=1,pulls={},frames=[],timer,playing=false,partial=null,message='',pending=0;
+const controls=[$('west'),$('middle')],names=['West bridge','Centre shortcut'];
+for(let i=1;i<=5;i++)$('watch').add(new Option('Team '+i,i-1));
+function recalc(){frames=simulate(seed,+$('radius').value,pulls)}
+function teamIndex(f){
+  return +$('watch').value===-1?(f.p??0)>>1:+$('watch').value
+}
+function render(){
+  const f=frames[turn],s=partial===null?f:f.steps[partial-1],board=boards[s.mask],team=teamIndex(f);
+  const pass=$('mode').value==='pass',closest=nearest(board,s.pos,s.now);
+  showMap(f,s,partial);
+  $('preview').textContent=s.preview?'☆ Next star revealed':'☆ Next star hidden';
+  $('closest').textContent='Closest player · '+closest+' steps to ★';
+  $('hint').textContent=pass?'Stop after crossing a diamond. Pull its lever or leave the path as it is.':'Click a switch or a heavy path. Each pull changes the route for everyone.';
+  const players=[team*2,team*2+1];
+  const distance=(i,p)=>boards[i].dist[s.pos[p]][s.now];
+  $('values').textContent=players.map(p=>actors[p]+' · '+distance(s.mask,p)).join('     /     ');
+  controls.forEach((el,i)=>{
+    const bit=1<<i,on=!!(s.mask&bit),alt=s.mask^bit;
+    el.disabled=pass&&!(pending&bit);
+    el.setAttribute('aria-pressed',on);
+    el.querySelector('small').textContent=i?(on?'E → G   ·   northbound':'G → E   ·   southbound'):(on?'Lower left → upper right':'Upper right → lower left');
+    el.querySelector('strong').textContent='If pulled  ·  '+players.map(p=>{
+      const delta=distance(alt,p)-distance(s.mask,p);
+      return actors[p]+' '+(delta>0?'+':'')+delta
+    }).join('   /   ');
+    el.classList.toggle('focus',!!(pending&bit))
+  });
+  $('clock').textContent='Round '+Math.max(1,Math.ceil(turn/10))+' / 20   ·   Turn '+turn+' / 200';
+  const detail=partial!==null?'Step '+partial+' of '+f.roll:[f.plan,...(f.claim?['★ Claimed']:[]),...(f.encounter?['Lever '+f.encounter]:[]),...(pulls[turn]?['Route changed']:[])].filter(Boolean).join(' · ');
+  $('status').textContent=message||(turn?actors[f.p]+' rolled '+f.roll+' · '+detail:'Everyone starts at S. The first fork is two steps away.');
+  $('prompt').classList.toggle('visible',!!pending);
+  if(pending)$('question').textContent=actors[f.p]+' passed lever '+pending+'. Reverse the '+names[pending-1].toLowerCase()+'?';
+  $('play').textContent=playing?'Pause':turn===200?'Replay':'Play';
+  $('time').value=turn;
+  $('back').disabled=turn===0;
+  $('forward').disabled=turn===200||!!pending;
+  $('play').disabled=!!pending;
+  $('jump').disabled=!!pending||!frames.slice(turn+1).some(x=>x.encounter);
+  $('discover').disabled=!!pending||nextReveal()===-1;
+  $('star').disabled=!!pending||!frames.slice(turn+1).some(x=>x.claim);
+  $('teams').innerHTML=s.scores.map((n,i)=>'<div class="'+(Math.floor(f.p/2)===i?'on':'')+'">Team '+(i+1)+' <span>'+n+' ★</span></div>').join('');
+  $('record').textContent='Match '+seed+'  ·  '+Object.keys(pulls).filter(t=>+t<=turn).reduce((n,t)=>n+Number(!!(pulls[t]&1))+Number(!!(pulls[t]&2)),0)+' pulls  ·  '+new Set(s.pos).size+' spaces occupied'
+}
+function stop(){
+  clearTimeout(timer);playing=false;partial=null;message=''
+}
+function encounter(){
+  const offer=frames[turn].encounter;
+  if($('mode').value==='pass'&&offer&&!(pulls[turn]&offer)){
+    pending=offer;stop()
+  }
+}
+function flip(index){
+  const bit=1<<index;
+  if($('mode').value==='pass'&&!(pending&bit))return;
+  stop();pending=0;
+  const old=frames[turn],team=teamIndex(old);
+  for(const t in pulls)if(+t>turn)delete pulls[t];
+  pulls[turn]=(pulls[turn]||0)^bit;
+  if(!pulls[turn])delete pulls[turn];
+  recalc();
+  const now=frames[turn];
+  message=names[index]+' reversed · '+[2*team,2*team+1].map(p=>actors[p]+' '+boards[old.mask].dist[old.pos[p]][old.now]+' → '+boards[now.mask].dist[now.pos[p]][now.now]).join(' · ');
+  render()
+}
+function go(n){
+  stop();pending=0;turn=Math.min(200,Math.max(0,n));encounter();render()
+}
+function restart(){pulls={};recalc();go(0)}
+function advance(){
+  if(turn===200){stop();render();return}
+  turn++;
+  const f=frames[turn];let step=0;
+  function hop(){
+    step++;
+    const done=step===f.roll;
+    partial=done?null:step;
+    if(done)encounter();
+    render();
+    if(playing)timer=setTimeout(done?advance:hop,(done?(f.claim?1400:720):240)/Number($('speed').value))
+  }
+  hop()
+}
+function toggle(){
+  if(pending)return;
+  if(playing){stop();encounter();render();return}
+  if(turn===200)go(0);
+  playing=true;message='';advance()
+}
+controls.forEach((el,i)=>el.onclick=()=>flip(i));
+$('map').onclick=e=>{if(e.target.dataset.lever!==undefined)flip(+e.target.dataset.lever)};
+$('watch').onchange=()=>{message='';render()};
+$('mode').onchange=()=>go(turn);
+$('fresh').onclick=()=>{seed++;restart()};
+$('radius').onchange=restart;
+$('reset').onclick=restart;
+$('time').oninput=()=>go(+$('time').value);
+$('play').onclick=toggle;
+$('forward').onclick=()=>go(turn+1);
+$('back').onclick=()=>go(turn-1);
+$('jump').onclick=()=>go(frames.findIndex((f,i)=>i>turn&&f.encounter));
+function nextReveal(){
+  return frames.findIndex((f,i)=>i>turn&&f.preview&&f.preview!==frames[i-1].preview)
+}
+$('discover').onclick=()=>go(nextReveal());
+$('star').onclick=()=>go(frames.findIndex((f,i)=>i>turn&&(f.claim||($('mode').value==='pass'&&f.encounter))));
+$('pull').onclick=()=>flip(pending-1);
+$('leave').onclick=()=>{pending=0;message='Path unchanged.';render()};
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('select,input,summary')||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'&&!pending)go(turn+1);
+  else if(e.key==='ArrowLeft')go(turn-1);
+  else if(e.key===' '&&!e.target.matches('button'))toggle();
+  else return;
+  e.preventDefault()
+});
+restart();
+</script>
+</html>
