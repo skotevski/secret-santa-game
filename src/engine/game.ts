@@ -25,7 +25,7 @@ import type {
   TeamId,
   WheelSpin,
 } from '../shared/types';
-import { nextSpinTeam, startProblem } from '../shared/lobby';
+import { checkName, nextSpinTeam, startProblem } from '../shared/lobby';
 import { defaultRegistry, type MinigameRegistry } from './minigames/registry';
 import { scoreMinigame, sharedMinigameInstructions } from './minigames/scoring';
 import type { MinigameContext, MinigameDefinition } from './minigames/types';
@@ -179,11 +179,9 @@ export class GameEngine {
   addPlayer(name: string, now?: number): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
     this.at(now);
     if (this.phase !== 'lobby') return { ok: false, error: 'match_started' };
-    const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
-    if (!clean) return { ok: false, error: 'name_required' };
-    if (clean.length > this.rules.maxNameLength) return { ok: false, error: 'name_too_long' };
-    if (this.players.some((p) => p.name.toLowerCase() === clean.toLowerCase()))
-      return { ok: false, error: 'name_taken' };
+    const checked = checkName(name, this.players, this.rules.maxNameLength);
+    if (!checked.ok) return checked;
+    const clean = checked.name;
     const player: Player = {
       id: `p${this.nextPlayerNum++}`,
       name: clean,

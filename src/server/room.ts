@@ -2,9 +2,11 @@ import { randomBytes, randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
+import { MatchEngine, type MatchInput, type MatchState } from '../engine/match';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
 import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import { validateCameraMessage } from '../shared/camera';
+import { MATCH_RULES, type MatchSnapshot } from '../shared/match';
 import {
   Journal,
   loadCurrentJournal,
@@ -12,6 +14,7 @@ import {
   startNewJournal,
   type JournalEntry,
   type JournalHeader,
+  type MatchJournalEntry,
 } from './journal';
 import {
   EV,
@@ -55,6 +58,8 @@ export interface RoomManagerOptions {
   fresh?: boolean;
   /** Rule overrides for every new room (tests), unless `newRoom` is given its own. */
   rules?: Partial<Rules>;
+  /** Run the greybox match (`MatchEngine`) instead of the original game. */
+  greybox?: boolean;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -66,12 +71,15 @@ export function randomRoomCode(): string {
 /** How often the engine's clock advances (deadlines, real-time minigames). */
 const TICK_MS = 100;
 
+/** Greybox match: accepted inputs between full checkpoints. Limits how much a restart has to replay. */
+const CHECKPOINT_EVERY = 25;
+
 /**
  * Owns the single active room: binds sockets to seats, routes commands to the engine,
  * and pushes a fresh per-socket snapshot after every change.
  */
 export class RoomManager {
-  engine!: GameEngine;
+  engine!: GameEngine | MatchEngine;
   private tokens = new Map<string, PlayerId>();
   private seatSockets = new Map<PlayerId, string>();
   private hostSocketId: string | null = null;
@@ -81,6 +89,9 @@ export class RoomManager {
   private qrDataUrl = '';
   private joinUrl = '';
   private journal: Journal | null = null;
+  private sinceCheckpoint = 0;
+  /** The host command that opened this room, so a repeat of it doesn't open another. */
+  private openedBy: string | null = null;
 
   private ticker: ReturnType<typeof setInterval>;
 
@@ -102,7 +113,7 @@ export class RoomManager {
       }
       if (changed) {
         // A tick that changed nothing needn't be replayed.
-        this.journal?.append({ kind: 'tick', now });
+        this.record({ kind: 'tick', now });
         this.broadcast();
       }
     }, TICK_MS);
@@ -152,7 +163,10 @@ export class RoomManager {
     }
     this.tokens.clear();
     this.seatSockets.clear();
-    this.engine = new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
+    if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
+    this.engine = this.opts.greybox
+      ? new MatchEngine({ roomCode: code, seed: seed! })
+      : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
     this.journal = startNewJournal(this.opts.dataDir, {
       roomCode: code,
@@ -160,15 +174,17 @@ export class RoomManager {
       scripted,
       debug: !!this.opts.debug,
       rules: ruleOverrides,
+      matchVersion: this.opts.greybox ? MATCH_RULES.version : undefined,
       createdAt,
     });
+    this.saveMatchInputs();
     this.engine.setHostConnected(hostWasConnected, createdAt);
-    this.journal.append({ kind: 'hostConnected', now: createdAt, connected: hostWasConnected });
+    this.record({ kind: 'hostConnected', now: createdAt, connected: hostWasConnected });
     if (overrides.settings) {
       // Journaled like any host command, so a restored room keeps the same settings.
       const command: HostCommand = { type: 'setSettings', settings: overrides.settings };
       this.engine.hostCommand({ commandId: 'test-settings', command }, createdAt);
-      this.journal.append({ kind: 'hostCommand', now: createdAt, commandId: 'test-settings', command });
+      this.record({ kind: 'hostCommand', now: createdAt, commandId: 'test-settings', command });
     }
     this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
@@ -211,26 +227,39 @@ export class RoomManager {
         console.log(`Skipping restore of room ${loaded.header.roomCode}: its dice were scripted for a test and can't be replayed.`);
         return false;
       }
-      this.replay(loaded.header, loaded.entries);
+      const expected = this.opts.greybox ? MATCH_RULES.version : undefined;
+      if (loaded.header.matchVersion !== expected) {
+        console.log(`Skipping restore of room ${loaded.header.roomCode}: it was saved by a different version of the game. Its journal is kept.`);
+        return false;
+      }
+      if (this.opts.greybox) this.replayMatch(loaded.header, loaded.entries as MatchJournalEntry[]);
+      else this.replay(loaded.header, loaded.entries);
     } catch (err) {
       console.error(`Failed to replay journal ${file}, starting a fresh room instead:`, err);
       quarantine(file);
       return false;
     }
     this.journal = new Journal(file);
-    this.joinUrl = `${this.opts.joinBaseUrl}/join/${this.engine.roomCode}`;
-    this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     // The old sockets are gone; mark everyone disconnected through normal engine inputs so the
     // pause-on-host-disconnect rule applies, same as any other disconnect.
     // Disconnect everyone as of the last recorded input (about when the server went down), not now: the match
     // then counts as paused for the whole outage, so turn timers resume with the time they had left.
+    // This has to happen before anything is awaited: a clock tick in between would count the outage as play.
     const now = this.engine.clock;
-    this.engine.setHostConnected(false, now);
-    this.journal.append({ kind: 'hostConnected', now, connected: false });
-    for (const p of this.engine.publicState().players) {
-      this.engine.setPlayerConnected(p.id, false, now);
-      this.journal.append({ kind: 'playerConnected', now, playerId: p.id, connected: false });
+    if (this.engine instanceof MatchEngine) {
+      this.saveMatchInputs();
+      const res = this.engine.apply({ kind: 'recovered', now });
+      if (!res.ok) throw new Error(`could not save the recovered match: ${res.error}`);
+    } else {
+      this.engine.setHostConnected(false, now);
+      this.record({ kind: 'hostConnected', now, connected: false });
+      for (const p of this.engine.publicState().players) {
+        this.engine.setPlayerConnected(p.id, false, now);
+        this.record({ kind: 'playerConnected', now, playerId: p.id, connected: false });
+      }
     }
+    this.joinUrl = `${this.opts.joinBaseUrl}/join/${this.engine.roomCode}`;
+    this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     const pub = this.engine.publicState();
     console.log(`Restored room ${pub.roomCode}: round ${pub.round} of ${pub.totalRounds}, ${pub.players.length} players`);
     return true;
@@ -286,6 +315,51 @@ export class RoomManager {
     this.tokens = tokens;
   }
 
+  /** Rebuilds a greybox match from its last checkpoint and the inputs saved after it. */
+  private replayMatch(header: JournalHeader, entries: MatchJournalEntry[]): void {
+    const at = entries.map((e) => e.kind).lastIndexOf('checkpoint');
+    const checkpoint = entries[at];
+    const engine = new MatchEngine({
+      roomCode: header.roomCode,
+      seed: header.seed!,
+      state: checkpoint?.kind === 'checkpoint' ? checkpoint.state : undefined,
+    });
+    const tokens = new Map<string, PlayerId>();
+    let joined = 0;
+    entries.forEach((e, i) => {
+      // Only accepted joins are saved and seats are never removed, so ids follow joining order.
+      if (e.kind === 'join') tokens.set(e.token, `p${++joined}`);
+      if (e.kind === 'checkpoint' || i <= at) return;
+      const res = engine.apply(e);
+      if (!res.ok) throw new Error(`replay: ${e.kind} failed: ${res.error}`);
+    });
+    this.engine = engine;
+    this.tokens = tokens;
+  }
+
+  /** Has the match write each accepted input to the current journal before it takes effect. */
+  private saveMatchInputs(): void {
+    if (!(this.engine instanceof MatchEngine)) return;
+    const journal = this.journal!;
+    this.sinceCheckpoint = 0;
+    this.engine.onSave = (input: MatchInput, state: MatchState) => {
+      journal.append(input);
+      if (++this.sinceCheckpoint < CHECKPOINT_EVERY) return;
+      try {
+        journal.append({ kind: 'checkpoint', state });
+        this.sinceCheckpoint = 0;
+      } catch (err) {
+        // The input itself is saved, so recovery still works. It just replays further back.
+        console.error('Could not write a checkpoint:', err);
+      }
+    };
+  }
+
+  /** Journals an input to the original game. The greybox match saves its own; see `saveMatchInputs`. */
+  private record(entry: JournalEntry): void {
+    if (this.engine instanceof GameEngine) this.journal?.append(entry);
+  }
+
   get hostJoinUrl(): string {
     return this.joinUrl;
   }
@@ -325,11 +399,11 @@ export class RoomManager {
       if (session?.role !== 'guest') return reply({ ok: false, error: 'already_seated' });
       const name = String(payload?.name ?? '');
       const now = Date.now();
-      const res = this.engine.addPlayer(name, now);
-      if (!res.ok) return reply(res);
       const token = randomBytes(24).toString('base64url');
+      const res = this.engine instanceof MatchEngine ? this.engine.addPlayer(name, now, token) : this.engine.addPlayer(name, now);
+      if (!res.ok) return reply(res);
       this.tokens.set(token, res.playerId);
-      this.journal?.append({ kind: 'join', now, name, token });
+      this.record({ kind: 'join', now, name, token });
       reply({ ok: true, playerId: res.playerId, token });
       this.bindPlayer(socket, res.playerId);
     });
@@ -341,25 +415,31 @@ export class RoomManager {
       if (session?.role === 'host') {
         const hostCmd = (env?.command as HostCommand | undefined)?.type === 'newRoom' ? null : (env as CommandEnvelope<HostCommand>);
         if (!hostCmd) {
-          try {
-            await this.newRoom();
-            result = { ok: true };
-          } catch (err) {
-            this.logEngineError('new room', err);
-            result = { ok: false, error: 'internal_error' };
+          if (env.commandId && env.commandId === this.openedBy) {
+            result = { ok: true, duplicate: true };
+          } else {
+            this.openedBy = env.commandId;
+            try {
+              await this.newRoom();
+              result = { ok: true };
+            } catch (err) {
+              this.openedBy = null;
+              this.logEngineError('new room', err);
+              result = { ok: false, error: 'internal_error' };
+            }
           }
         } else {
           const now = Date.now();
           result = this.guarded('host command', () => this.engine.hostCommand(hostCmd, now));
           // Rejected commands are journaled too: the engine's duplicate-command map records
           // failures, so a replay has to see them to reproduce the same "duplicate" answers.
-          this.journal?.append({ kind: 'hostCommand', now, commandId: hostCmd.commandId, command: hostCmd.command });
+          this.record({ kind: 'hostCommand', now, commandId: hostCmd.commandId, command: hostCmd.command });
           if (result.ok && !result.duplicate && hostCmd.command.type === 'removePlayer') this.kickPlayer(hostCmd.command.playerId);
         }
       } else if (session?.role === 'player') {
         const now = Date.now();
         result = this.guarded('player command', () => this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now));
-        this.journal?.append({
+        this.record({
           kind: 'playerCommand',
           now,
           playerId: session.playerId,
@@ -416,13 +496,13 @@ export class RoomManager {
         this.hostSocketId = null;
         const now = Date.now();
         this.engine.setHostConnected(false, now);
-        this.journal?.append({ kind: 'hostConnected', now, connected: false });
+        this.record({ kind: 'hostConnected', now, connected: false });
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
         const now = Date.now();
         this.engine.setPlayerConnected(session.playerId, false, now);
-        this.journal?.append({ kind: 'playerConnected', now, playerId: session.playerId, connected: false });
+        this.record({ kind: 'playerConnected', now, playerId: session.playerId, connected: false });
         this.broadcast();
       }
     });
@@ -443,7 +523,7 @@ export class RoomManager {
     this.sessions.set(socket.id, { role: 'host' });
     const now = Date.now();
     this.engine.setHostConnected(true, now);
-    this.journal?.append({ kind: 'hostConnected', now, connected: true });
+    this.record({ kind: 'hostConnected', now, connected: true });
     this.broadcast();
   }
 
@@ -453,7 +533,7 @@ export class RoomManager {
     this.sessions.set(socket.id, { role: 'player', playerId });
     const now = Date.now();
     this.engine.setPlayerConnected(playerId, true, now);
-    this.journal?.append({ kind: 'playerConnected', now, playerId, connected: true });
+    this.record({ kind: 'playerConnected', now, playerId, connected: true });
     this.broadcast();
   }
 
@@ -468,14 +548,18 @@ export class RoomManager {
     }
   }
 
-  private snapshotFor(session: Session): Snapshot | null {
+  private snapshotFor(session: Session): Snapshot | MatchSnapshot | null {
     const pub = this.engine.publicState();
-    if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl } };
-    if (session.role === 'player') {
-      const me = this.engine.privateState(session.playerId);
-      return me ? { kind: 'player', public: pub, me } : null;
-    }
-    return { kind: 'guest', public: pub };
+    const view = () => {
+      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl } };
+      if (session.role === 'player') {
+        const me = this.engine.privateState(session.playerId);
+        return me ? { kind: 'player', public: pub, me } : null;
+      }
+      return { kind: 'guest', public: pub };
+    };
+    // Both parts always come from the same engine, which the type checker can't see.
+    return view() as Snapshot | MatchSnapshot | null;
   }
 
   private sendSnapshot(socket: Socket): void {

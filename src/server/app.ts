@@ -32,6 +32,11 @@ export interface GameServerOptions {
   fresh?: boolean;
   /** Rule overrides for every room this server creates (tests), unless a test reset passes its own. */
   rules?: Partial<Rules>;
+  /**
+   * Run the greybox match instead of the original game. Not exposed by `index.ts` yet: the TV and phone
+   * screens only understand the original game until Stage 2 connects them.
+   */
+  greybox?: boolean;
 }
 
 export async function startGameServer(opts: GameServerOptions) {
@@ -52,6 +57,7 @@ export async function startGameServer(opts: GameServerOptions) {
     dataDir,
     fresh: opts.fresh,
     rules: opts.rules,
+    greybox: opts.greybox,
   });
   await rooms.start();
 

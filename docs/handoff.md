@@ -1,12 +1,39 @@
 # Party board handoff · Q1–366
 
-**Milestone 1 complete. Milestone 2 Stage 1 has a separate implementation awaiting review.** Steve approved Q365 B and Q366 B. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. [Original Stage 1 brief](astra-prompt.md).
+**Milestone 1 complete. Milestone 2 Stage 1 is built and awaiting Steve's review.** Stage 2 has not been authorised. Steve approved Q365 B and Q366 B. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. The [Stage 1 assignment](astra-prompt.md) is kept for reference.
 
-**Workspace** — Use the repository root. After this planning PR merges, start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
+**Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Next assignment · Playable greybox
+## Stage 1 · Match foundation · Built, awaiting review
 
-Review the separate **Stage 1 · Match foundation** implementation against the [original acceptance checks](astra-prompt.md). The planning PR contains no greybox code. The existing implementation was based on the original planning history. Integrate just its implementation changes onto updated `main` in a separate PR, preserving subsequent fixes. Verify one server-managed team turn, pending-choice recovery and duplicate-action protection. Review with Steve before Stage 2. The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requirements. Preserve earlier studies, Lantern Bay, Tap Frenzy and Number Guess. The first friends’ test follows in Milestone 2A.
+A new match engine runs one full team turn on the server and recovers a pending choice after a crash. It sits beside the original game, which `npm start` still runs unchanged. No screens use the new engine yet.
+
+```sh
+npm run demo:foundation
+```
+
+The demo plays a turn over real connections, force-kills the server while a star purchase is waiting, restarts it and sends the answer three times. It checks each claim it prints.
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Ported rules | [`src/engine/foundation/`](../src/engine/foundation) | Named random sequences, opening order, pawn and controller rotation, and the team ledger. Compared directly with [foundation.cjs](round-39/foundation.cjs) in tests, including both eleven-player layouts. No bots or browser study code. |
+| Match | [`src/engine/match.ts`](../src/engine/match.ts), [`src/shared/match.ts`](../src/shared/match.ts) | Each input runs on a draft, is saved, then takes effect. A refusal, a bug or a failed save changes nothing. Public and private views are separate. |
+| Room and saving | [`src/server/room.ts`](../src/server/room.ts), [`journal.ts`](../src/server/journal.ts) | Reuses seats, tokens, host key and reconnects. The `greybox` server option selects the new engine. Checkpoints every 25 accepted inputs. |
+
+- **Turn.** Roll, walk, buy or pass, landing, five-second handoff (Q294). The timer never answers a choice. A purchase on the final space comes after its landing effect.
+- **Recovery (Q332, Q335).** The match comes back paused with the same question, wallet, hidden star and random sequences. Reconnecting the TV does not resume it. The host must confirm.
+- **Repeats.** A resent command is recognised by its id, a late one by its turn or choice, and the ledger settles each payment id once.
+- **Fixed along the way, in the original game too.** Turn timers could lose the outage time after a restart. A half-written last line made the save unreadable at the following restart. An unreadable save stopped the server from starting.
+
+**Temporary, for later stages.** The 12-space loop stands in for the 84-space board. Seats follow joining order until the team wheel. Each round closes without a prize. Early arrival, the four-step star preview and doubled closing coins belong with the real board in Stage 3.
+
+**Known gaps.** A missing player holds up the match until they reconnect, because the host recovery menu (Q326) isn't built. A crash during the handoff can give back up to five seconds. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
+
+**For Stage 2.** Connect the TV and phone screens to the new engine first, then add the wheel, roster and length choices and the opening roll. Include a basic wait or skip choice for a missing player. Once a whole match can be started from the screens, expose the greybox through `npm start`.
+
+## Background for the greybox
+
+The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requirements. Preserve earlier studies, Lantern Bay, Tap Frenzy and Number Guess. The first friends’ test follows in Milestone 2A.
 
 - [Round 39](round-39/README.md) completed the audit and all seven stages. The [reuse map and replay instructions](round-39/MILESTONE-1.md) separate tested rules from bot policies. All 83 tests passed at completion. The Round 38 baseline and eight Stage 6 studies reproduced.
 - [Stage 7 findings](round-39/STAGE-7.md) support keeping 15 starting coins, first star 15, +2 rise, 4/6 scheduled prizes, three awards and 40 rounds as trial controls. Retain Stage 6 unchanged for historical comparisons. Use Q365 B and Q366 B for the playable trial.
