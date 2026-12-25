@@ -1,0 +1,3056 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boss and Trickster • Board 3A</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f2;color:#191918;font:15px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1500px;margin:0 auto;padding:20px 2.4%}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2vw,30px);letter-spacing:-.95px}h2{font-size:17px;letter-spacing:-.35px}
+button,select{background:white;border-radius:8px;border:1px solid #cdcdc9;font:inherit;font-size:14px;padding:9px 12px;color:inherit;font-weight:550;cursor:pointer}
+button:hover,select:hover{border-color:#111}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px double black;outline-offset:2px}
+input{accent-color:#131313;cursor:pointer}button.primary{background:#191918;color:white;border-color:#191918}
+.row,header,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.spread,header,footer{justify-content:space-between}
+.sub,small,footer,details{font-size:13px;color:#5d5d58}
+header{margin-bottom:15px}
+.paper{background:white;border:1px solid #d9d9d4;border-radius:15px;overflow:hidden}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 306px}
+aside{background:#fafaf8;border-left:1px solid #ddd;display:flex;flex-direction:column;justify-content:space-around;padding:18px;gap:14px}
+#board{display:grid;grid-template-rows:auto 1fr auto;align-items:center;min-width:0}
+#map{width:100%;margin:auto;display:block;overflow:visible}
+#map text{font-family:Arial,sans-serif;text-anchor:middle;font-weight:700;pointer-events:none}
+.ledger{padding:14px 20px;font-size:14px}.legend{padding:10px 18px 16px;justify-content:center;gap:15px}
+.switch{display:block;text-align:left;width:100%;border-radius:11px;padding:12px;font-weight:400}
+.switch b{display:block;font-size:15px}
+.switch .row{flex-wrap:nowrap}
+.switch small{display:block;margin:5px 0 8px}
+.switch strong{font-size:13px}
+.switch:enabled:hover,.switch.focus{background:#efefeb;border-color:#181817}
+.track{display:inline-flex;align-items:center;width:42px;height:25px;background:#deded9;border-radius:25px;padding:3px;flex-shrink:0}
+.track:before{content:"";display:block;background:#181817;width:19px;height:19px;border-radius:50%;transition:transform .16s}
+[aria-pressed=true] .track{background:#191918}
+[aria-pressed=true] .track:before{transform:translateX(17px);background:white}
+#mode,#watch{width:100%}
+#hint{font-size:13px;min-height:38px}
+#watch{padding:6px 8px}
+#distance{border-top:1px solid #d9d9d4;padding-top:12px}
+#distance .row{margin-bottom:6px}
+#values{font-weight:600;font-size:15px;margin-top:5px}
+#focus{font-size:13px}
+#controls{border-top:1px solid #ddd;padding:14px 18px}
+#time{min-width:90px;flex:1}
+#play{min-width:82px}
+#bar{margin-top:12px}
+#status{font-size:14px}
+#clock{font-weight:650}
+#teams{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;gap:14px}
+#teams div{border-top:2px solid #ddd;padding:6px 0 0;font-size:14px}
+#teams .on{border-color:#181818;font-weight:650}
+#teams span{float:right}
+footer{margin-top:12px}
+summary{cursor:pointer;font-weight:600}details p{margin:9px 0;max-width:90ch}
+#prompt{display:none;padding:10px 16px;background:#efefec;border-top:1px solid #ccc}
+#prompt.visible{display:flex}
+#prompt b{flex:1;min-width:215px}
+.hot{cursor:pointer;pointer-events:stroke;stroke:transparent;stroke-width:42;fill:none;stroke-linecap:round}
+#map .hot:focus{outline:0;stroke:#1112}
+#preview{font-size:14px}
+@media(max-width:1000px){
+.layout{grid-template-columns:1fr}
+aside{border:0;border-top:1px solid #ddd;padding:12px 15px;display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#intro{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}#mode{width:auto}#hint{min-height:0;flex:1}
+#distance{border:0;padding:4px 0}#map{max-width:810px}
+}
+@media(max-width:670px){
+main{padding:12px 7px}header{margin:0 5px 10px}.row{gap:6px}button,select{font-size:13px;padding:8px}.ledger,.legend{padding:9px;font-size:12px}aside{grid-template-columns:1fr 1fr;padding:8px;gap:6px}.switch{padding:9px}.switch b{font-size:13px}.switch small{font-size:12px}.track{width:32px;height:20px}.track:before{width:14px;height:14px}[aria-pressed=true] .track:before{transform:translateX(12px)}#hint{flex-basis:100%;font-size:12px}#intro{gap:6px;justify-content:space-between}#distance{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px}#distance .row{display:none}#watch{width:50%}#values{font-size:13px}#controls{padding:10px}#time{order:-1;flex-basis:100%}#teams{gap:6px}#teams div{font-size:12px}#teams span{display:block;float:none}#status{font-size:13px}#play{min-width:62px}#map{min-width:0}.mapframe{overflow-x:auto}#preview{font-size:12px}
+}
+@media(min-width:1001px){
+ main{padding-top:12px;padding-bottom:10px}
+ header{margin-bottom:10px}
+ .ledger,.legend{padding:8px 16px}
+ .mapframe{max-width:100%;width:min(100%,max(690px,calc((100vh - 352px)*1.907)));margin:auto}
+ aside{gap:10px;padding:12px 16px}
+ .switch{padding:9px 12px}
+ #controls{padding:10px 18px}
+ #teams,#bar{margin-top:8px}
+ #prompt{padding:6px 16px}
+ footer{margin-top:6px}
+}
+@media(min-width:1001px) and (max-height:800px){
+ main{padding-top:6px}
+ h1{font-size:21px}
+ header{margin-bottom:5px}
+ aside{gap:6px;padding:9px 12px}
+ #distance{padding-top:5px}
+ .switch{padding:6px 10px}
+ .switch small{margin:2px 0 4px}
+ #hint{margin-top:4px}
+ #mode,button,select{padding:6px 9px}
+ .ledger,.legend{padding:4px 10px}
+}
+.switch:disabled{opacity:1;cursor:default}
+.switch:disabled:hover{border-color:#cdcdc9}
+#prompt.visible{background:#f1f1ee}
+#prompt.visible b{min-width:160px}
+#prompt[hidden], [hidden]{display:none!important}
+#prompt button{font-size:15px}
+#hint{min-height:0;margin-top:5px}
+#values{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#values div{font-size:18px;font-weight:650;white-space:nowrap}
+#values small{display:block;font-weight:500}
+#values span{font-size:13px}
+#distance{padding-top:8px}
+#heading{font-size:14px;font-weight:600}
+#distance .sub{font-size:12px}
+.route{font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.route svg{width:55px;height:55px;flex-shrink:0}
+#mode{margin-top:5px}#intro select{font-size:14px}
+#compare[aria-pressed=true]{background:#333;color:white}
+#middle.focus,#west.focus{box-shadow:inset 0 0 0 1px #191918}
+#map .ghost{pointer-events:none}
+#bar button{white-space:nowrap}
+#asideTitle{display:flex;justify-content:space-between}
+aside{gap:9px}
+#clock{font-size:14px}
+#redo{border:0;background:none;padding:0;text-decoration:underline}
+@media (min-width:1001px) and (max-height:800px){aside{gap:5px}.route svg{width:44px;height:44px}#hint{font-size:12px}.switch b{font-size:14px}#values div{font-size:16px}#controls{padding:7px 14px}}
+@media (max-width:1000px){#distance{display:block}#distance .row{display:flex}#watch{width:100%}#values{gap:3px}#values div{font-size:15px}#intro{justify-content:space-between}#hint{margin:0}}
+@media (max-width:670px){.route{font-size:12px}.route svg{width:32px;height:32px}#prompt button{font-size:13px}#heading{font-size:13px}#prompt.visible b{flex-basis:100%;font-size:13px}#distance{display:grid;grid-template-columns:1fr 1.25fr;gap:6px;align-items:center}#values{margin:0}#distance .row{display:block}#distance .sub{display:block}#prompt{padding:8px}#mode{margin:0}#watch{grid-row:2;grid-column:1/-1}.switch{padding:6px}.switch small{margin:3px 0}.switch b{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.lock{font-size:12px;color:#555;font-weight:500;float:right}
+#candidate{font-size:16px;font-weight:650}
+#trial{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#riders{font-weight:600;font-size:13px}
+#unit{white-space:nowrap}
+.switch.used{background:#eee;border-style:dashed}
+#change{margin-bottom:3px}
+@media(max-width:670px){#trial{gap:5px}#candidate{font-size:14px}.lock{float:none;display:block}}
+#study p{margin:6px 0 10px}
+#study button{margin:3px 0}
+#quarter{font-size:13px;font-weight:650;margin:5px 0}
+#side{font-size:12px}
+@media(max-width:1000px){#study{grid-column:1/-1}}
+#breakdown{width:100%}#breakdown h2{font-size:16px}
+#spaceList,#passList{margin:6px 0 15px}
+.entry,.cols{display:grid;align-items:center;grid-template-columns:1fr 49px 62px;width:100%;gap:4px;padding:6px 8px}
+.entry{border:1px solid transparent;background:transparent;font-weight:500;text-align:left}
+.entry:hover{background:#eee;border-color:transparent}
+.entry[aria-pressed=true]{background:#20201f;color:#fff}
+.cols{font-size:12px;color:#666;padding-block:2px}
+.entry span:first-child,.chip{display:flex;align-items:center;gap:8px}
+.entry span:not(:first-child),.cols span:not(:first-child){text-align:right}
+.dot{font:700 15px/21px Arial;display:inline-block;height:21px;width:21px;border-radius:50%;color:white;text-align:center}
+#outcome{font-size:14px;margin-top:7px;min-height:23px}
+#inspect{min-height:45px;font-size:14px}
+#timing{margin:8px 0}
+#timing .row{margin:8px 0;gap:14px}
+#timing input{padding:6px;border:1px solid #cecec9;border-radius:6px;width:82px}
+#estimate{font-weight:600;color:#191918}
+body.distribution aside>*:not(#breakdown),body.distribution footer,body.distribution #prompt{display:none!important}
+body.distribution aside{display:block;padding:18px}
+body.distribution .mapframe{width:100%;max-width:none}
+body.distribution .ledger{padding:18px}
+body.distribution #legend{padding:14px}
+body.distribution #map [data-kind]{cursor:pointer}
+body.distribution #map [data-kind].muted{opacity:.11}
+body.distribution #map [data-kind].selected{filter:drop-shadow(0 0 3px #0004)}
+body.distribution #map .road{opacity:.58}
+body.distribution #map .road path{stroke-width:2.7}
+body.distribution #map [data-lever]{pointer-events:none!important}
+#destinations text{font-size:17px;letter-spacing:1px}
+@media(max-width:1000px){#breakdown{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px}#spaceList{grid-area:2/1/4/2}#passList{grid-area:2/2}#breakdown .row:nth-of-type(3){grid-area:1/2}#inspect{grid-area:3/2}}
+@media(max-width:670px){#breakdown{display:block}body.distribution aside{padding:9px}.entry{padding:4px 7px}body.distribution #map{min-width:0}.entry,.cols{grid-template-columns:1fr 60px 70px}}
+#economy{margin-bottom:14px;background:white;border:1px solid #d9d9d4;padding:15px 18px;border-radius:14px}
+#economy summary{font-size:16px;font-weight:650;color:#181818;cursor:pointer}
+#economy label{display:grid;gap:4px;color:#555;font-size:13px}
+#inputs{display:flex;flex-wrap:wrap;gap:10px 15px;align-items:end;margin:12px 0}
+#inputs select{color:#111;padding:7px 9px}
+#metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0}
+#metrics div{border-left:2px solid #c9c9c5;padding-left:10px;font-size:13px}
+#metrics b{display:block;font-size:22px;line-height:1.25}
+#economy p{max-width:none;margin:6px 0 0}
+#note{color:#50504d}
+#metrics b{color:#171716}
+#pace{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap;color:#20201e;padding:7px 0}
+#pace span{display:flex;gap:7px;align-items:center}
+#pace meter{height:13px;width:64px}
+#pace meter::-webkit-meter-optimum-value{background:#3976b5}
+#inputs{gap:8px 12px}
+#inputs select{padding:7px}
+#defaults{padding:7px 11px}
+@media(min-width:1001px){body.distribution .ledger,body.distribution #legend{padding:9px 15px}body.distribution aside{padding:12px}.entry{padding-block:4px}#spaceList,#passList{margin-bottom:8px}}
+@media(max-width:850px){#metrics{grid-template-columns:repeat(2,1fr)}#inputs{gap:8px}#inputs label{flex:1}#economy{padding:10px}}
+#economy #stakes summary{color:#224e71;font-size:13px;margin-top:6px}
+#access{overflow:auto}
+#access table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right}
+#access th,#access td{padding:4px 10px;font-weight:500}
+#access th:first-child,#access td:first-child{text-align:left}
+#access tr.active{color:#103957;background:#edf4fa}
+#access button{font-size:13px;color:inherit;padding:4px 9px}
+#access button[aria-pressed=true]{background:#184c73;color:white;border-color:#184c73}
+#access th{font-size:12px}
+#access td{font-variant-numeric:tabular-nums;font-weight:600}
+#access tr td:first-child{width:22%}
+#metrics{margin:12px 0 4px}
+#pace{padding-bottom:1px}
+@media(max-width:790px){
+ #access table,#access tbody{display:block}
+ #access thead{display:none}
+ #access tbody{display:grid;grid-template-columns:1fr 1fr}
+ #access tr{display:flex;flex-direction:column;padding:4px}
+ #access td,#access tr td:first-child{width:auto;padding:3px 4px;white-space:normal;text-align:left}
+ #access td[data-label]::before{content:attr(data-label);display:block;font-weight:400;font-size:11px}
+}
+#advanced summary{font-size:13px;color:#345979;margin-bottom:6px}
+#boardInputs{margin:10px 0}
+#inputs button{padding:8px 12px}
+
+#practice{width:min(460px,94vw);padding:22px;border:1px solid #ccc;border-radius:14px;color:#191918}
+#practice::backdrop{background:#161b2266}
+#practice p,#profile{font-size:14px;line-height:1.5;margin:12px 0;color:#565656}
+#profile b{display:block;color:#191918;font-size:16px}
+#wallet{font-size:19px;font-weight:600;margin:14px 0}
+#ledger{font-size:14px;line-height:1.8;margin:12px 0;min-height:55px}
+#betButtons{gap:6px}
+#betButtons button{padding:8px}
+#practice #starBet{color:#774908}
+#access tr td:first-child{width:auto}
+@media(min-width:791px){#access td{padding:3px 10px}}
+#practice [hidden]{display:none!important}
+#practice{width:min(500px,94vw)}
+#scene{margin:15px 0 8px;line-height:1.55}
+#trialTitle{font-size:20px}
+#priceGuide{display:flex;gap:5px 20px;flex-wrap:wrap;margin-bottom:10px}
+#profile{padding:10px;background:#f3f4f3;border-radius:8px}
+#starOptions{background:#f0f5f9;padding:12px;border-radius:8px}
+#starOptions p{margin:5px 0 10px}
+#starOptions button[data-target]{flex:auto;background:#184c73;color:white;border-color:#184c73}
+#decline{margin-top:9px;width:100%}
+#scenario{display:block;margin-top:12px}
+#practice #ledger{min-height:26px}
+#practice .row{gap:8px}
+#inputs{align-items:end}
+#inputs button{padding:7px 11px}
+#inputs #example{color:#184c73;border-color:#9fb6ca}
+#advanced{margin:8px 0}
+#pair[aria-pressed=true]{background:#191918;color:white}
+#tools{margin:12px 0 0}
+#tools a{color:#184c73;font-weight:600;font-size:14px;padding:5px 0}
+#guide{display:flex;flex-wrap:wrap;gap:6px 30px;margin:10px 0}
+#minimum{color:#4a4a48;font-size:14px;margin:6px 0}
+#vaultPanel{background:#f1f4f8;padding:14px;border-radius:10px;margin:12px 0}
+#vaults{display:flex;gap:8px;flex-wrap:wrap}
+#vaults button{margin-top:10px;flex:1 1 65px;padding:16px 5px;font-size:14px;color:#184c73;border:2px solid #c8d3dd}
+#vaults button.won{background:#d1ebda;color:#15593b;border-color:#529369}
+#vaults button.picked{box-shadow:0 0 0 2px #202020}
+#vaults button:disabled{opacity:1}
+#practice #variantLabel{display:grid;gap:5px;margin:8px 0}
+#variant{max-width:100%;font-size:13px}
+#inputs{margin:4px 0 10px}
+#coverage{padding-bottom:10px}
+#access td{white-space:normal}
+#access th{white-space:normal}
+#tools button{font-size:13px;padding:7px 10px}
+#stakes summary{font-size:13px}
+@media(max-width:790px){#access tbody{grid-template-columns:repeat(3,minmax(0,1fr))}#access button{white-space:normal;font-size:12px;padding:4px}#access td{white-space:normal}}
+#future[aria-pressed=true]{color:white;background:#184c73}
+#guide{margin:10px 0;line-height:1.6}
+#tools{margin:8px 0}
+#wheel{color:#202020;border:1px solid #ccc;border-radius:16px;padding:20px;width:min(650px,95vw)}
+#wheel::backdrop{background:#10151a66}
+.wheelGrid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;margin:20px 0}
+.spinner{position:relative;padding:7px;max-width:285px;margin:auto}
+.spinner:after{content:"";position:absolute;top:0;left:calc(50% - 9px);border:9px solid transparent;border-top:19px solid #151515}
+#disk{width:100%;display:block;transition:transform 2.1s cubic-bezier(.13,.75,.12,1)}
+#spin{display:block;margin:8px auto 0;padding:9px 36px}
+#odds>div{display:flex;gap:7px;align-items:center;border-radius:6px;padding:6px 4px;font-size:14px}
+#odds span{flex:1}
+#odds i{display:inline-block;color:white;text-align:center;width:20px;line-height:20px;border-radius:50%;font-style:normal;font-weight:600}
+#odds .winner{background:#e0e7ec;font-weight:600}
+#result{padding:12px;border-radius:8px;background:#f0f2f3;font-weight:600;margin-bottom:12px}
+#vaults button.opened{color:#777;background:#eee}
+@media(max-width:600px){.wheelGrid{grid-template-columns:1fr;gap:10px;margin:8px 0}.spinner{max-width:190px}#odds>div{padding:2px}#wheel{padding:12px}}
+@media(prefers-reduced-motion:reduce){#disk{transition:none}}
+#encounter{width:min(480px,94vw);color:#202020;border:1px solid #ccc;border-radius:16px;padding:22px}
+#encounter::backdrop{background:#13181f66}
+#encLabel{display:flex;align-items:center;gap:7px;color:#545452}
+#encTitle{font-size:23px;margin:16px 0 6px;letter-spacing:-.6px}
+#encText{font-size:16px;line-height:1.5}
+#opponents{margin:14px 0}
+#opponents button{flex:1}
+#opponents button[aria-pressed=true]{color:white;background:#184c73}
+#choiceText{margin-bottom:18px;font-size:14px;color:#414140}
+#tools{margin:10px 0}
+#tools button,#otherTrials button{display:flex;align-items:center;gap:6px}
+#tools strong{color:#242423}
+#access td,#access th{text-align:center}
+#access td:first-child,#access th:first-child{text-align:left}
+#tools .sub{margin-left:auto}
+#paceSetup summary{font-size:13px;color:#345979}
+#paceSetup{margin-top:9px}
+#durations,#otherTrials{margin:10px 0}
+#durations input{padding:6px;border:1px solid #cecec9;border-radius:6px;width:100px}
+#focusEnc[aria-pressed=true]{background:#181818;color:white}
+#access button{min-width:122px}
+@media(max-width:790px){#access tbody{grid-template-columns:1fr 1fr}#access td{text-align:left}#access button{min-width:0}#tools .sub{margin:0}#encounter{padding:14px}}
+#casinoEnd{margin:10px 0}
+#casinoEnd summary{font-size:13px;color:#345979}
+#casinoEnd .row{margin-top:8px}
+#encounter{width:min(590px,96vw);max-height:94dvh;padding:20px}
+#encounter [hidden]{display:none!important}
+#encounter .row{gap:7px}
+#encounter button,#encounter select{padding:8px 10px;font-size:14px}
+#encounter button[aria-pressed=true]{background:#184c73;color:white;border-color:#184c73;opacity:1}
+#encounter [aria-pressed=true] small{color:white}
+#encounter #opponents button[aria-pressed=true]{opacity:1}
+#opponents button{white-space:nowrap}
+#opponents small{font-size:11px;display:block;font-weight:400}
+#encounter #spinRival{flex:none}
+#encounter #encTitle{margin:12px 0}
+#trySettings{font-size:13px;color:#5d5d58;margin-bottom:10px}
+#stakesPanel .row,#audience .row{margin:8px 0}
+#stakesPanel,#audience{margin-bottom:14px}
+#encounter .side{background:#f4f5f6;padding:10px 14px 4px;border-radius:10px;font-size:14px;margin:8px 0}
+#encounter .side button{padding:5px 10px;font-size:13px;flex:1}
+.side span{min-width:60px}
+#resolution:not(:empty){padding:10px;background:#eef6ef;margin:10px 0;border-radius:8px}
+#encounter #choiceText{margin-bottom:10px}
+@media(max-width:575px){#encounter{padding:12px}#encounter #spinRival{width:100%}#encounter .side button{padding:5px 3px;font-size:12px}#encounter .side{padding:9px}#encounter button,#encounter select{font-size:13px;padding:7px}#opponents small{font-size:10px}}
+#debt{margin:10px 0}#debt summary{font-size:13px;color:#345979}
+#debt .row{margin-top:10px}
+#encounter{width:min(650px,96vw)}
+#encounter .betline{display:grid;grid-template-columns:1fr .85fr .72fr 1.55fr .54fr;align-items:center;gap:6px;margin:6px 0}
+#encounter .betline small{display:block;font-size:12px}
+#encounter .betline select{width:100%;min-width:0;padding:5px;font-size:13px}
+#countBet{padding:4px 10px;background:#184c73;color:white;border-radius:6px;font-variant-numeric:tabular-nums}
+#countBet.warning{background:#a83d1a}
+#prices{font-weight:650}
+#encounter .side{padding-bottom:10px}
+#encounter .side p{font-size:14px}
+#encounter #audience{scroll-margin-top:15px}
+#encounter #resolution{scroll-margin-bottom:12px}
+#encounter .side .row button{flex:0 1 auto}
+#encounter .side .row{margin:5px 0}
+@media(max-width:535px){#encounter .betline{grid-template-columns:50px 48px 45px minmax(60px,1fr) 33px;gap:3px}#encounter .betline select{padding:5px 0;font-size:12px}#encounter .betline label{font-size:12px}#encounter .betline small{font-size:11px}}
+#privateBet,#reveal{padding:10px 12px;background:white;border:1px solid #ddd;border-radius:9px;margin-top:9px}
+#privateBet .row button{flex:none}#encounter #privateBet select{padding:6px}
+#privateBet #reserve{background:#184c73;color:white}
+#feedback{font-size:13px;margin-top:3px;color:#184c73}
+#reveal div{padding:3px 0}
+#prices{font-size:15px;color:#184c73}
+#opponents small{white-space:normal}#opponents button{min-width:92px}
+#storeLab{width:min(1010px,96vw);max-height:94dvh;border:1px solid #ddd;border-radius:16px;padding:20px;color:#1e2226}
+#storeLab::backdrop{background:#141a2155}
+#storeLab h2{font-size:23px;letter-spacing:-.65px}
+#storeLab button,#storeLab select,#stockOpen button{font-size:13px;padding:7px 10px}
+#storeLab button[aria-pressed=true],#storeLab .go,#stockOpen .go{background:#184c73;border-color:#184c73;color:#fff}
+#stockOpen{margin:10px 0 14px;padding-bottom:12px;border-bottom:1px solid #e4e3df}
+#stockOpen .sub{margin-left:auto}
+.labPrefs{padding:12px 0 14px;font-size:13px;color:#50575b}
+.labGrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
+#storeLab .row{gap:6px}
+#shopIntro{margin:14px 0 10px;font-size:14px}
+#shopIntro small{display:block;margin-top:4px}
+#stockGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#stockGrid .tile{padding:12px;border:1px solid #dededb;border-radius:10px;display:flex;flex-direction:column;gap:5px}
+#stockGrid p{font-size:13px;flex:1;color:#454b4e;margin-bottom:4px}
+#stockGrid .tile strong{font-size:15px}
+#stockGrid .tile small{font-size:12px}
+#stockGrid .groupTitle{grid-column:1/-1;padding:6px 0;font-size:14px;color:#184c73}
+#storeLab .purse{background:#173e5c;color:white;border-radius:10px;padding:14px}
+#labCash{font-size:14px}
+#rollInfo{font-size:14px;margin:7px 0 10px}
+#storeLab .purse button:disabled{opacity:.72}
+#labLog{background:#f3f4f1;border-radius:8px;margin:9px 0 13px;font-size:14px;padding:10px;min-height:52px}
+#bags{font-size:14px}#bags .slot{display:flex;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid #eee;min-height:40px}
+#bags .slot span{flex:1}#bags .slot small{display:block;font-size:12px}
+#bags h3{font-size:14px;margin:12px 0 4px}
+#bags .blank{color:#777;font-size:13px}
+#bags .actions{display:flex;gap:4px;flex-wrap:wrap}
+#bags+.row{margin-top:12px;font-size:13px}
+.labFoot{font-size:12px;color:#64645f;border-top:1px solid #dededb;margin-top:15px;padding-top:10px}
+#storeLab section{min-width:0}
+#storeLab .row label{font-size:13px}
+@media(min-width:821px){#stockGrid.catalog{max-height:54dvh;overflow:auto;padding-right:4px}}
+@media(max-width:820px){.labGrid{grid-template-columns:1fr}#storeLab{padding:12px}#storeLab h2{font-size:19px}#stockGrid .tile{padding:9px}#storeLab button,#storeLab select{padding:6px}#stockGrid.catalog{max-height:37dvh;overflow:auto}#stockOpen .sub{margin:0}}
+#storeLab .purse button{color:#173e5c}
+#storeLab #enterShop:not(:disabled){background:#184c73;color:white;border-color:#184c73}
+#storeLab .tile button:disabled{opacity:1;color:#616665;background:#f7f8f8}
+#storeLab .tile button:not(:disabled){color:#184c73;border-color:#86a3bb;background:#eef6fc}
+#powerLab{width:min(775px,96vw);max-height:94dvh;padding:20px;border:1px solid #d2d4d6;border-radius:15px;color:#232b32}
+#powerLab::backdrop{background:#11192366}
+#powerLab h2{font-size:22px}
+.powerTabs{margin:12px 0}
+#pBoard{width:100%;max-height:43dvh;background:#f7f9fb;border:1px solid #ddd;border-radius:10px;margin-top:10px}
+#pKey{font-size:14px;color:#194e7d;margin:4px 0 12px}#pKey strong+strong{color:#9e4125}
+#pResult{font-size:14px;background:#eef4f9;padding:10px;margin:10px 0;border-radius:8px}
+#pActions button:first-child,#openPower{color:white;background:#184c73;border-color:#184c73}
+#storeLab .tile button[data-power]{background:#184c73;color:white}
+#storeLab #loadedValue{color:#194e7d}
+#storeLab .actions button{padding:6px}
+#bags .slot span{min-width:72px}
+#stockGrid .tile .row button{flex:1}
+@media(max-width:580px){#powerLab{padding:12px}#powerLab button,#powerLab select{font-size:13px;padding:7px}#powerLab #pBoard{max-height:32dvh}#powerLab #pKey{font-size:12px}#storeLab .actions{max-width:115px}}
+#powerLab #pBoard{max-height:32dvh}
+#powerLab .powerTabs{gap:7px;margin:9px 0}
+#powerLab button,#powerLab select{padding:7px 10px}
+#pOptions{margin-bottom:10px;font-size:14px}
+#pWallet{font-weight:600;color:#194e7d;font-size:14px;margin-bottom:8px;white-space:pre-wrap}
+#pGame{padding:12px 8px;margin:6px 0 8px;background:#f1f5f7;border-radius:8px}
+#trackGame{position:relative;height:30px;background:#e2e6ea;margin:7px 6px 1px;border-radius:6px}
+#safeBand{position:absolute;height:100%;background:#68bd96;border-left:2px solid #116138;border-right:2px solid #116138}
+#needle{position:absolute;width:5px;background:#112030;top:-4px;height:38px;transform:translateX(-50%);border-radius:3px}
+#reactionClock{padding:5px 10px;border-radius:6px;color:white;background:#9b361a;font-weight:700}
+#pResult{margin:9px 0}
+#pActions button{touch-action:manipulation}
+#tvPanel{background:#f1f5f8;padding:10px;margin:10px 0;border-radius:9px;font-size:14px}
+#tvNotice:not(:empty){color:#714a06;background:#fff3c9;padding:8px;border-radius:6px;margin-top:6px}
+#tvNote,#tvItems{line-height:1.6}
+#itemRules{margin:10px 0}
+#itemRules summary{font-size:13px;color:#345979}
+#itemRules .row{margin:8px 0}
+#powerLab [hidden],#storeLab [hidden]{display:none!important}
+#teams small{clear:both;font-size:12px}
+@media(max-width:550px){#powerLab #pBoard{max-height:21dvh}#pWallet,#pDescription{font-size:13px}#pOptions{font-size:13px}#powerLab button,#powerLab select{padding:6px 7px;font-size:13px}}
+#publicOnly,#defendBag{padding:20px;border:1px solid #ddd;border-radius:14px;max-width:94vw}
+#publicOnly::backdrop{background:#eaece9}#defendBag::backdrop{background:#14263590}
+#publicCounts,#announcement:not(:empty),#defendPrompt{margin:15px 0;font-size:18px}
+#announcement{color:#724b00}#consumeGuard{background:#184c73;color:white}
+#eventsLab{width:min(675px,96vw);max-height:95dvh;padding:20px 22px;border:1px solid #d2d4d6;border-radius:15px;color:#232b32;font-size:14px;line-height:1.45}
+#eventsLab::backdrop{background:#101a2477}
+#eventsLab h2{font-size:22px;margin:0}
+#eventsLab button,#eventsLab select{padding:7px 10px;font-size:14px}
+#eventsLab select{font-weight:600;margin-left:5px}
+#eventsLab .row{gap:7px}
+#eventsLab .spread{justify-content:space-between}
+#eventTypes{margin:12px 0}
+#eventFrequency{margin-left:auto;color:#555e66;font-size:13px}
+#eventsLab [aria-pressed=true],#tools [data-demo=boss],#tools [data-demo=trick]{background:#184c73;border-color:#184c73;color:white}
+#eventSource{padding:10px 0;border-top:1px solid #e3e6eb}
+#whichEvent label{margin-right:auto}
+#eventCopy{margin:10px 0;color:#414951}
+#eventLedger{margin:16px 0 11px;font-variant-numeric:tabular-nums}
+#eventLedger table{border-collapse:collapse;width:100%;margin:7px 0}
+#eventLedger tr.landed{background:#eef5fa}
+#eventLedger td,#eventLedger th{text-align:right;padding:6px 9px;border-bottom:1px solid #e5e7e9;font-size:14px;white-space:nowrap}
+#eventLedger th{font-weight:500;color:#60656a;font-size:13px}
+#eventLedger :is(td,th):first-child{text-align:left}
+#eventLedger .changed{font-weight:700;color:#184c73}
+#eventResult{background:#f4f4f1;padding:10px 12px;border-radius:8px;margin-bottom:10px}
+#eventsLab small{font-size:12px;color:#565e65}
+@media(max-width:580px){
+#eventsLab{padding:12px;font-size:13px}
+#eventsLab h2{font-size:18px}
+#eventsLab button,#eventsLab select{font-size:13px;padding:7px}
+#eventFrequency{margin:0;font-size:12px}
+#eventLedger td,#eventLedger th{padding:6px 3px;font-size:12px;white-space:normal}
+#whichEvent label{width:100%}
+#eventTypes{margin:8px 0}
+}
+</style>
+<main>
+<header>
+<div id="trial"><div><h1>Board 3A</h1><div class="sub" id="size"></div></div>
+<select id="candidate" aria-label="Board view"><option value="spaces">Space distribution</option><option value="match">20-round match</option><option value="study">Inspect rotation</option></select></div>
+<div id="spaceActions" class="row"><button id="focusEnc">Encounters</button><button id="pair">Luck spaces</button><button id="all">Show all</button><button id="run" class="primary">Watch match →</button></div>
+<div id="settings" class="row"><label for="radius">Reveal preview</label><select id="radius"><option value="3">Within 3 steps</option><option value="6" selected>Within 6 steps</option><option value="9">Within 9 steps</option><option value="99">Always</option></select>
+<button id="reset">Restart</button><button id="fresh">New match</button></div>
+</header>
+<details id="economy" open>
+<summary>Boss, Trickster and other encounters &nbsp; <span class="sub">· 500 matches per layout</span></summary>
+<div class="row" id="stockOpen"><button id="openPower">Test powers</button><button id="heistBtn">Defend a star</button><button data-lab="0">Browse shops</button><button data-lab="3">Try Item space</button><button data-lab="4">All 30 items</button><span class="sub" id="shopStats"></span></div>
+<div class="row" id="tools">
+<strong>Try a landing</strong>
+<button data-demo="duel">Duel</button><button data-demo="solo">Solo</button><button data-demo="boss">Boss</button><button data-demo="trick">Trickster</button>
+<span class="sub">Compare effects on the same landing · Preview only</span>
+</div>
+<div id="access"></div>
+<p id="note"></p>
+<details id="itemRules"><summary>Rare items · Final third</summary>
+<div class="row"><label>Item draw weight when 2+ stars behind <select id="rareBoost"><option value="1">Normal</option><option value="1.5" selected>1.5×</option><option value="2">2×</option></select></label><button id="tryDraw">Try late draw</button></div>
+<p id="rareStats"></p><p>Chance of at least one rare option in a three-item draw at an Item space. The boost uses the gap in stars at the time of the draw. Shops and Lucky awards use their usual weights.</p>
+</details>
+<details id="debt"><summary>Leader protection and debt · <span id="debtStat"></span></summary>
+<div class="row">
+<label>Leader below 5 <select id="leader"><option value="all">All stakes</option><option value="assets">Non-coin stakes only</option></select></label>
+<label>Rival choice <select id="target"><option value="0">Spin</option><option value="1">Target leader when listed</option></select></label>
+<label>Credit strategy <select id="credit"><option value="2">Take immediately</option><option value="1">Wait for casino</option><option value="0">Decline</option></select></label>
+<label>Odds <select id="profile"><option value="0">50% · +1×</option><option value="1">⅓ · +2×</option><option value="2">20% · +4×</option></select></label>
+<button id="broke">Try a Duel at zero</button><button id="topDemo">Try a broke leader</button>
+</div>
+<p id="debtData"></p><p id="leaderData"></p>
+<p>First place uses stars then coins. Tied leaders qualify. Other teams below 5 are protected as rivals. If nobody qualifies, the richest rival plays for a non-coin stake. Replays use the first stake and an even chance to win. Only coin stakes affect replay balances.</p>
+<p>Credit is available once per negative balance episode, immediately after entering debt or at the casino if saved. Risk up to 5 coins without going below −10. Reaching zero clears debt. Choose odds before seeing the game.</p>
+</details>
+<details id="casinoEnd"><summary>Final three rounds · <span id="closingSummary"></span></summary>
+<div class="row"><label>Star offer on eligible visits <select id="finalRate"><option value="0" selected>12% → 15% → 18%</option><option value="10">10% · unchanged</option><option value="12">12%</option><option value="15">15%</option><option value="20">20%</option></select></label>
+<button id="endVault">Try the vaults</button></div>
+<p id="closingData"></p><p>Earlier rounds stay at 10%. You need at least one star and one coin. Vault win odds stay the same. The default strategy only accepts when two or more stars behind in the last quarter.</p>
+</details>
+<details id="paceSetup"><summary>Adjust encounter times</summary>
+<div id="durations" class="row">
+<label>Solo · seconds<input type="number" id="soloTime" min="0" value="20"></label>
+<label>Duel · seconds<input type="number" id="duelTime" min="0" value="30"></label>
+<label>Boss · seconds<input type="number" id="bossTime" min="0" value="10"></label>
+<label>Trickster · seconds<input type="number" id="trickTime" min="0" value="5"></label>
+</div>
+<p>Use the average time for a complete encounter, including instructions, opponent selection and results. These estimates also feed into the match length calculator below.</p>
+</details>
+<details id="advanced"><summary>Casino and board settings</summary>
+<div class="row" id="otherTrials"><button id="good">Spin Lucky</button><button id="bad">Spin Unlucky</button>
+<button id="example">Try star vaults</button><button id="try">Casino detour</button></div>
+<div id="inputs">
+<label>Lucky / Unlucky<select id="luck"><option value="2">Weighted wheels</option><option value="1">Coins only</option><option value="0">Count only</option></select></label>
+<label>Minimum stake<select id="scale"><option value="gradual">5 → 8 → 12 → 15</option><option value="low">Fixed at 5</option><option value="all">5 → 10 → 15 → 20</option></select></label>
+<label>Betting<select id="policy"><option value="1">One bet</option><option value="2" selected>Stop when funded</option><option value="3">Always try three</option></select></label>
+<label>Preferred bet<select id="stake"><option value="1">Small</option><option value="2" selected>Medium</option><option value="3">Large</option><option value="0">All-in</option></select></label>
+<label>Offer strategy<select id="takeStar"><option value="3" selected>Late comeback only</option><option value="0">Decline</option><option value="1">Try for +1</option><option value="2">Try for +2</option></select></label>
+<label>Second wager<select id="pressRule"><option value="both">Always if eligible</option><option value="loss">After a loss</option><option value="win">After a win</option><option value="no">Never</option></select></label>
+<label>After empty reveal<select id="switchRule"><option value="1">Switch</option><option value="0">Stay</option></select></label>
+<label>Seconds per bet<select id="duration"><option>5</option><option selected>8</option><option>10</option><option>15</option><option>20</option><option>30</option></select></label>
+<button id="defaults">Reset</button></div>
+<div id="priceGuide"></div><p id="coverage"></p>
+<div id="boardInputs" class="row">
+<label>Rounds<select id="rounds"><option>5</option><option>10</option><option>12</option><option>15</option><option selected>20</option><option>25</option><option>30</option><option>40</option></select></label>
+<label>House edge<select id="edge"><option value="0">Fair</option><option value="0.02" selected>2%</option><option value="0.04">4%</option></select></label>
+<label>Team start &amp; first star<select id="cost"><option>5</option><option>10</option><option selected>15</option><option>20</option><option>25</option><option>30</option></select></label>
+<label>Blue / Red<select id="gain"><option value="1">±1</option><option value="2">±2</option><option value="3" selected>±3</option><option value="4">±4</option><option value="5">±5</option></select></label>
+<label>Star increase<select id="rise"><option value="0" selected>Auto</option><option value="1">+1 coin</option><option value="2">+2 coins</option><option value="3">+3 coins</option><option value="4">+4 coins</option><option value="5">+5 coins</option></select></label>
+<label>Casino routing<select id="rate"><option value="0">Skip</option><option value="0.5">Take half of detours</option><option value="1">Visit whenever passing</option><option value="2" selected>Send nearest if short</option><option value="3">Send one every round</option></select></label>
+</div></details></details>
+<dialog id="powerLab" aria-labelledby="powerTitle">
+<div class="row spread"><h2 id="powerTitle">Test a power</h2><button id="exitPower">Close</button></div>
+<div class="row powerTabs"><select id="whichPower" aria-label="Item"></select><label id="targetLabel">Target <select id="powerTarget"></select></label><button id="resetPower">Reset</button></div>
+<div class="row" id="pOptions"><label id="destinationLabel">Example <select id="destination"><option value="land">You arrive on ★</option><option value="give" id="movedTarget">Target arrives on ★</option><option value="plain">Ordinary spaces</option></select></label><label id="guardLabel"><input type="checkbox" id="guard"> Matching protection available</label><span id="reactionClock" hidden></span></div>
+<div id="pDescription"></div>
+<svg id="pBoard" role="img" aria-label="Sample pawn positions and star on the current board" viewBox="0 0 1200 655"></svg>
+<div class="row spread" id="pKey"></div>
+<div id="pWallet"></div>
+<div id="pGame" hidden><strong id="pScore"></strong><div id="trackGame"><div id="safeBand"></div><div id="needle"></div></div></div>
+<div class="row" id="pActions"></div>
+<div id="pResult" role="status"></div>
+<small>Single-use example · Reset to test another outcome. The match stays unchanged.</small>
+</dialog>
+<dialog id="publicOnly" aria-label="Shared TV inventory"><div class="row spread"><strong>Shared TV · Items</strong><button id="backToLab">Return to phones</button></div><p id="publicCounts"></p><div id="announcement"></div><small>Counts stay visible. Announcements clear after six seconds.</small></dialog>
+<dialog id="defendBag" aria-label="Defensive item"><h2 id="defendPrompt"></h2><div class="row"><button id="consumeGuard">Use</button><button id="otherGuard">Use partner’s</button><button id="keepGuard">Save</button><span id="bagClock"></span></div></dialog>
+<dialog id="storeLab"  aria-labelledby="shopTitle">
+<div class="row spread"><h2 id="shopTitle">Shops and items</h2><div class="row"><button id="resetLab">Reset</button><button id="exitLab">Close</button></div></div>
+<div class="row labPrefs">
+<label>Team <select id="partySize"><option value="2">Pair · 3 each</option><option value="1">Solo · 5</option></select></label>
+<label>Round <select id="shopRound"></select></label><span id="restock"></span>
+</div>
+<div class="labGrid">
+<section>
+<div class="row" id="labTabs"><button data-tab="0">West</button><button data-tab="1">East</button><button data-tab="2">South</button><button data-tab="3">Item space</button><button data-tab="4">All 30</button></div>
+<div id="shopIntro"></div><div id="stockGrid"></div>
+</section>
+<section>
+<div class="purse"><div class="row spread"><strong id="turnLabel"></strong><span id="labCash"></span></div>
+<div id="rollInfo"></div><label id="loadedLabel">Loaded Dice <select id="loadedValue"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+<div class="row"><button id="labRoll">Roll</button><button id="labMove">Start walking</button><button id="labEnd">Next turn</button></div></div>
+<div id="labLog" role="status"></div>
+<div id="tvPanel"><strong>Shared TV</strong><div id="tvItems"></div><div id="tvNotice" aria-live="polite"></div><small id="tvNote">Opponents see counts. Purchases and rare pickups appear briefly.</small></div>
+<div class="row spread"><strong>Team phones</strong><button id="tvOnly">TV only</button></div><div id="bags"></div>
+<div class="row"><label>Test event <select id="hazard"><option value="attack">Coin attack</option><option value="red">Red space</option><option value="blue">Blue space</option><option value="casino">Casino loss</option><option value="loss">Star loss</option><option value="offer">Buy a star</option></select></label><button id="trigger">Test</button></div>
+</section>
+</div>
+<div class="labFoot">Design trial · Browse all shops, visit one and buy while you have room and coins. Sample purchases and power tests stay separate from the replay.</div>
+</dialog>
+<dialog id="eventsLab" aria-labelledby="eventsTitle">
+<div class="row spread"><h2 id="eventsTitle">Encounter test</h2><button id="endEvents">Close</button></div>
+<div class="row" id="eventTypes"><button data-role="boss">Boss</button><button data-role="trick">Trickster</button><span id="eventFrequency"></span></div>
+<div id="eventSource" class="row spread"><b id="eventWhere"></b><button id="anotherLanding">Next landing</button></div>
+<div class="row" id="whichEvent"><label>Effect <select id="eventMenu"></select></label><button id="drawEvent">Random draw</button><button id="currentEvent">Original draw</button></div>
+<div id="eventCopy"></div>
+<div class="row" id="eventButtons"></div>
+<div id="eventLedger"></div>
+<div id="eventResult" role="status"></div>
+<small>Each test starts from this landing. Changes stay in the preview. Other turns continue unchanged.</small>
+</dialog>
+<dialog id="encounter" aria-labelledby="encTitle">
+<div class="row spread"><strong id="encLabel"></strong><button id="closeEnc">Close</button></div>
+<h2 id="encTitle"></h2>
+<div id="trySettings" class="row">
+<label>Example <select id="phaseExample"><option value="4">Early · ★ 15</option><option value="11">Middle · ★ 25</option><option value="18" selected>Late · ★ 35</option></select></label>
+<label id="oddLabel"><input type="checkbox" id="oddExample"> Nine players</label>
+<label id="topLabel"><input id="topExample" type="checkbox"> Broke leader</label><label id="emptyLabel"><input type="checkbox" id="emptyExample"> Start broke</label>
+<label><input type="checkbox" id="extraExample"> Force side bet</label>
+<button id="riskExample">Try harder offer</button>
+</div>
+<p id="encText"></p>
+<div id="opponents" class="row"></div>
+<div id="choiceText" aria-live="polite"></div>
+<div id="stakesPanel"></div>
+<div id="audience"></div>
+<div id="resolution" aria-live="polite"></div>
+<div class="row spread"><small>Trial rules · Match unchanged</small><button id="nextEnc" class="primary">Draw another</button></div>
+</dialog>
+<dialog id="wheel" aria-labelledby="wheelTitle">
+<div class="row spread"><h2 id="wheelTitle"></h2><button id="exitWheel">Close</button></div>
+<div class="wheelGrid">
+<div><div class="spinner"><svg id="disk" viewBox="-150 -150 300 300" aria-hidden="true"></svg></div>
+<button class="primary" id="spin">Spin</button></div>
+<div id="odds"></div>
+</div>
+<div id="result" aria-live="polite"></div>
+<div class="row spread"><small>Practice only · Each spin is independent</small><button id="otherWheel"></button></div>
+</dialog>
+<dialog id="practice" aria-labelledby="trialTitle">
+<div class="row spread"><h2 id="trialTitle">Casino fork J</h2><button id="closeVisit">Close</button></div>
+<div id="scene"></div>
+<div id="wallet" aria-live="polite"></div>
+<div id="approach">
+<p>The detour costs one extra step and commits you to one bet. You’ll see the game on entry.</p>
+<div class="row"><button id="enter" class="primary">Enter casino</button><button id="bypass">Take the bypass</button></div>
+</div>
+<div id="minimum"></div><div id="profile"></div>
+<div id="starOptions">
+<strong>Rare offer · Risk one star</strong>
+<p>Pick one vault. For +2, one other vault opens at random. If it is empty, stay or switch. A miss costs one star.</p>
+<div class="row"><button data-target="1">Win +1 ★ · ½</button><button data-target="2">Win +2 ★ · ⅓</button></div>
+<button id="decline">Decline and play for coins</button>
+</div>
+<div id="vaultPanel" hidden>
+<strong id="vaultTitle"></strong>
+<div id="vaults"></div>
+<div id="pressOptions" hidden>
+<p id="risk"></p>
+<div class="row"><button id="bank" class="primary">Stop here</button><button id="press">Double or nothing</button></div>
+</div>
+</div>
+<div class="row" id="betButtons">
+<button data-chip="1"></button><button data-chip="2"></button><button data-chip="3"></button><button data-chip="0">All-in</button>
+</div>
+<div id="ledger" aria-live="polite"></div>
+<div class="row spread"><button id="leaveVisit">Walk away</button><button id="newVisit">New visit</button></div>
+<small id="scenario"></small>
+</dialog>
+<div class="paper">
+<div class="layout">
+<div id="board">
+<div class="row spread ledger"><strong id="preview"></strong><span id="closest" class="sub"></span></div>
+<div class="mapframe"><svg id="map" viewBox="0 0 1240 650" aria-label="Movement map. Two moving connections, the centre junction and west bridge."></svg></div>
+<div id="legend" class="row legend sub"><span>★ Active</span><span>☆ Preview</span><span>◆ Lever</span><span>● Fork</span><span>◯ Centre</span></div>
+</div>
+<aside>
+<div id="breakdown"><div class="row spread"><h2>On landing</h2><span class="sub">84 spaces</span></div>
+<div id="spaceList"></div>
+<div class="row spread"><h2>On passing</h2><span class="sub">Destinations</span></div>
+<div id="passList"></div>
+<p class="sub" id="inspect"></p>
+</div>
+
+<div id="study" hidden>
+<h2>Inspect rotation</h2>
+<p class="sub">Try four clockwise pulls from the current position. Your match stays paused.</p>
+<button class="primary" id="rotate">Rotate 90° ↻</button>
+<button id="return">Back to match</button>
+</div><div id="intro">
+<h2>Levers</h2>
+<select id="mode" aria-label="Lever rules"><option value="pass">Pause at levers</option><option value="free">Test between turns</option></select>
+<p id="hint"></p></div>
+<button id="middle" class="switch"><b><span class="lock" id="lock1"></span>1 &nbsp; <span id="type"></span></b><span class="route"><span id="ports"></span><svg id="mini" viewBox="-50 -50 100 100" aria-hidden="true"></svg></span><small id="change"></small><div id="quarter"></div><span id="riders"></span></button>
+<button id="west" class="switch"><b><span class="lock" id="lock2"></span>2 &nbsp; West bridge</b><small id="direction"></small></button>
+<div id="distance"><div class="row spread"><b id="heading"></b><span class="sub" id="unit"></span></div>
+<select id="watch" aria-label="Team to follow"><option value="-1">Follow active team</option></select>
+<div id="values"></div></div>
+</aside></div>
+<div id="prompt" class="row"><b id="question"></b><button id="compare" aria-pressed="false">Preview pull</button><button id="leave">Leave it</button><button id="pull" class="primary">Pull lever</button></div>
+<div id="controls">
+<div class="row spread"><span id="clock"></span><button id="redo" hidden>Try other choice</button><span id="status" aria-live="polite"></span></div>
+<div class="row" id="bar"><button id="back" aria-label="Previous turn">‹</button><button class="primary" id="play">Play</button><button id="forward" aria-label="Next turn">›</button>
+<input id="time" type="range" min="0" max="200" value="0" aria-label="Turn">
+<select id="speed" aria-label="Playback speed"><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option></select>
+<button id="jump">Next lever</button><button id="discover">Next reveal</button><button id="star">Next ★</button><button id="casinoJump">Next casino</button><button id="nextStock">Next shop or Item</button><button id="nextDuelJump">Next Duel</button><button id="nextEncJump">Next encounter</button><button id="nextLuck">Next Lucky / Unlucky</button></div>
+<div class="row" id="outcome"></div><div id="teams"></div>
+</div></div>
+<footer><span id="record"></span><span>← → Step through turns &nbsp; · &nbsp; Space to play</span></footer>
+
+<details id="timing"><summary>Estimate match length · <span id="turnCount"></span></summary>
+<div class="row">
+<label>Seconds per player turn <input id="seconds" type="number" min="0" step="any"></label>
+<label>Seconds per minigame including transitions <input id="breakTime" type="number" min="0" step="any"></label>
+<output id="estimate" for="seconds breakTime"></output>
+</div>
+<p>Use average times from playtesting, including player decisions but excluding wagers and special encounters. The estimate adds the selected betting and special encounter times separately. This assumes one minigame per round. Setup and the finale are extra.</p></details>
+<details><summary>How to read the distribution and play the match</summary>
+<p>Choose Next Duel in a replay to inspect a challenge. Replays settle a randomly matched coin Duel. View draw lets you try other choices without changing the match. Solo, Boss, Trickster and spectator bets still use practice outcomes.</p>
+<p>Each pair of Duel encounters contains one individual match and one team match in random order. Draw up to three rival teams without replacement. Teams ahead on stars or the coin tiebreak get twice the weight. Spin picks uniformly from this shortlist. One random representative per rival plays in individual Duels. A Duel involving a solo team becomes one on one. Try nine players in the Duel example. Full replays use five pairs.</p>
+<p>A Duel is compulsory. The first coin stake is capped at half the star price for funded teams. Below five coins it is five or the remaining room above −10, whichever is smaller. Either side can propose a raise to the star price if both can pay. Non-coin stakes can include item theft, a star, a position swap, dice theft, a remote lever or a casino ticket. The preview describes the result. Only coin Duels and credit settle in the replay.</p>
+<p>Solo offers 10 coins (50%), an item (40%) or three extra steps next turn (10%). Movement converts to coins in the last round. When the team can cover five coins, one in five draws offers a harder version with double reward and a five-coin penalty for losing. The standard version stays available.</p>
+<p>Switch phones in the practice panel. Each uninvolved player can place their own bet, change it or cancel before lock. The team cannot reserve more coins than it owns. During the countdown the TV shows only the odds. Lock reveals the wagers and final prices. The bank seeds both sides with two minimum stakes each. Gross returns use total pool divided by winning pool, capped at 3× and rounded to whole coins. The optional special bet pays 3× gross.</p>
+<p>The Boss awards a star on 5% of draws. Otherwise draw from seven disruptions. Trickster has seven shorter disruptions. The weights and detailed effects are provisional. The encounter deck uses independent random draws, so testing it does not change the dice or stars.</p>
+<p>Lucky sits on the eastern shop approach. The casino detour ends on Blue. One star is at risk on a follow-up, even after a two-star win. After winning two, a final win gives three total and a final loss keeps one.</p>
+<p>Weighted wheels use the same percentages in practice and replay. The first three outcomes total 60%, the next three total 30%, roll and rival effects total 5%, and the jackpot is 5%. Lucky takes up to three coins from each rival on its transfer. Unlucky pays up to three per rival in equal whole amounts. Losses stop at zero. Losing half rounds down.</p>
+<p>A roll effect becomes five coins gained or lost if already modified or out of turns. Move at least one step. Roll again adds a die immediately and resolves a second landing. No third roll. Every new star reached can be purchased in the same turn, at the updated price. Item outcomes use personal inventory counts. The next shop consumes a discount or surcharge marker. Item powers and shop pricing are still open.</p>
+<p>Taking J costs an extra step and commits the moving player to a first bet before the game is revealed. If the team cannot cover the minimum, it must risk its remaining coins. Teams on zero or in debt bypass unless the selected credit trial applies. After one bet, the player can leave or try up to three total. The first bet uses the smallest stake when already funded under the default strategy. Subsequent bets stop when funded. No further all-in is forced.</p>
+<p>Credit trials use separate odds profiles and two illustrative games per profile. The five regular coin payout models are equally likely. Blackjack pays 1× net profit with a 10% chance to tie, Higher or Lower pays 1×, Roulette and The Pendulum pay 2×, and The Vault pays 4×. The win probability is (1 − tie probability − house edge) divided by (1 + profit multiple). Actual skill, cards and wheel play are outside this trial.</p>
+<p>A team with coins and a star has a 10% chance of a star offer before the final three rounds. The last three rounds default to 12%, 15% and 18%. The late comeback strategy tries for two if trailing by at least two stars in the last quarter of rounds. A random reveal can expose the prize in the three-vault game. Stay and switch are equally likely to win after an empty reveal. The second wager uses two new vaults and requires enough stars to cover the risk. Casino stars never change the active star price or location.</p>
+<p>The shop trial starts with a sample wallet and separate inventories. Shops share common items and receive three regional choices. Stock changes in four-round batches. The catalogue, prices and item effects are proposals. Common items stay in stock. Each shop gets two copies of ordinary regional items and one of each rare item it carries. Transfers require approval only when the recipient has no free slot. Use the sample controls to test a pass, purchase, transfer, die and landing. Team size changes reset the example. Active items can be used before rolling or after the roll until walking begins. Reactive and passive effects have their own triggers.</p>
+<p>Full matches track three slots per player and automatically choose one of three free items at random. Players pass if full. The replay shows stock, counts per player and rare acquisitions. The test board allows star purchases after Switcheroo and Portal. It skips ordinary landing effects on arrival. Star Signal requires at least 12 forward steps in both directions between the old and new sites. Test purchases, transfers and item effects stay in the separate example. The match simulator still uses ten players.</p>
+<p>Teams automatically purchase affordable stars. Shop spending, minigame payouts and other unpriced encounters are excluded. The team can use an exact landing reward to buy the star. Wagers resolve before any later star check, including in the same roll.</p>
+<p>Select a category to isolate the spaces. Per game counts landings and visits. The 500 matches use the same seeds, ten players, six-sided dice and a 50% chance to pull available levers. The replay uses your lever choices. Changing strategy or board rules restarts the replay.</p>
+<p>K links the eastern approach to G. The one-step detour at J passes the casino.</p>
+<p>Visit whenever passing takes the detour at J during ordinary star routes. Send nearest if short also directs the closer teammate to J when the pair starts its turns short. Send one every round keeps player B on casino duty and A chasing the star.</p>
+<p>The host can override the automatic price increase. The trial uses +2 through 20 rounds and +1 in longer matches. Starting coins equal the first price. Blue and Red have equal amounts and losses stop at zero.</p>
+<p>Press Next lever in match 1. Player 1a is on the platform, opposite the active star. Preview the pull to see both move. Pull or leave the lever and finish 1b’s remaining two steps. Choose Try other choice to replay that decision.</p>
+<p>Choose Inspect rotation above to look ahead through four clockwise turns without changing the match. The small triangle on the rim marks the original orientation. The tracks reconnect after two turns, while the pawns and star locations return after four.</p>
+<p>All six spaces in the dashed circle move with their riders. Two can host the active or upcoming star. Both locations move even when the preview is hidden. A ride costs no steps. To claim a star you must walk onto it while active. If a preview becomes active under a stationary pawn, the pawn must leave and return.</p>
+<p>Lever 1 operates the centre from the southwest. Lever 2 reverses the nearby west bridge. A successful pull locks that lever for everyone until the next round. The other lever stays available. Skipping costs nothing. Locked diamonds show a bar instead of a number. Changes to the paths persist across rounds.</p>
+<p>When a pawn reaches an available lever, preview both teammates’ distances to the current star. Confirm to finish the same roll. Next lever stops playback after the roll. Play keeps going. Test between turns allows manual changes with the same round limits. Restart clears choices. Changing the reveal distance restarts the match. New match changes dice and stars. Scrubbing assumes no future pulls until you choose them.</p>
+<p>Each disc shows a team and player. A + count means other players share that space. The dotted rings trace the latest roll. Before the preview appears one teammate pursues the star and the other explores less visited paths. The star preview appears once someone is close enough and stays until the star is claimed. The team pays the current price from its shared balance. Buying raises the price for everyone immediately. A missed star stays put at the same price. Landing effects apply after a pass. On an exact star landing, resolve the landing effect before checking the balance.</p></details>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const xy={"A": [334, 525], "b": [91, 366], "B": [91, 144], "c": [494, 126], "C": [804, 90], "d": [1152, 250], "D": [1030, 510], "e": [595, 535], "a": [420, 373], "E": [600, 418], "f": [830, 423], "F": [1008, 276], "g": [817, 219], "G": [600, 226], "h": [313, 366], "H": [313, 144], "p16": [269.07, 559.94], "p17": [198.71, 578.87], "t2": [129.55, 554.54], "p19": [73.16, 507.94], "p20": [69.72, 436.59], "p21": [91.0, 292.0], "p22": [91.0, 218.0], "p23": [156.95, 98.86], "t0": [227.01, 60.74], "p25": [304.62, 64.17], "p26": [379, 111], "p27": [431, 147], "p28": [561, 82], "p29": [641, 52], "t3": [726, 49], "p31": [889, 124], "p32": [980, 94], "p33": [1061, 107], "p34": [1121, 166], "p35": [1167.63, 313.89], "t1": [1172.15, 379.14], "p37": [1136.49, 432.84], "p38": [1084.24, 472.77], "p39": [971.29, 562.63], "p40": [902, 596], "t4": [824, 565], "p42": [749, 523], "p43": [672, 516], "p44": [529.75, 532.5], "start": [464.5, 530.0], "p46": [399.25, 527.5], "p47": [373, 452], "p49": [504, 322], "p50": [657, 427], "t5": [720.24, 427.03], "p52": [775.2, 431.66], "p53": [895.11, 413.48], "p54": [957.75, 394.41], "p55": [991.79, 339.77], "p56": [944.33, 257.0], "p57": [880.67, 238.0], "p58": [766, 205], "t6": [728, 256], "p60": [696, 322], "p61": [514, 247], "p62": [438, 216], "p63": [367, 185], "p64": [313.0, 218.0], "t7": [313.0, 292.0], "p66": [366, 388], "p67": [135.4, 188.4], "p68": [172.03, 225.03], "p69": [231.97, 284.97], "p70": [268.6, 321.6], "p71": [810, 154], "p72": [944, 487], "p73": [880, 473], "p74": [600, 475], "p75": [1080.0, 263.0], "p76": [538, 177], "p77": [268.6, 188.4], "p78": [231.97, 225.03], "p79": [172.03, 284.97], "p80": [135.4, 321.6]};
+const routes=[["A", "p16", "p17", "t2", "p19", "p20", "b"], ["b", "p21", "p22", "B"], ["B", "p23", "t0", "p25", "p26", "p27", "c"], ["c", "p28", "p29", "t3", "C"], ["C", "p31", "p32", "p33", "p34", "d"], ["d", "p35", "t1", "p37", "p38", "D"], ["D", "p39", "p40", "t4", "p42", "p43", "e"], ["e", "p44", "start", "p46", "A"], ["A", "p47", "a"], ["a", "p49"], ["E", "p50", "t5", "p52", "f"], ["f", "p53", "p54", "p55", "F"], ["F", "p56", "p57", "g"], ["g", "p58", "t6", "p60"], ["G", "p61", "p62", "p63", "H"], ["H", "p64", "t7", "h"], ["h", "p66", "a"], ["B", "p67", "p68", "p69", "p70", "h"], ["C", "p71", "g"], ["D", "p72", "p73", "f"], ["E", "p74", "e"], ["F", "p75", "d"], ["G", "p76", "c"], ["H", "p77", "p78", "p79", "p80", "b"]];
+
+// Both layouts share the same northern casino at J.
+routes.splice(3,1,['c','p28'],['p28','p29','t3'],['p28','t3'],['t3','C']);
+Object.assign(xy,{p28:[568,112],p29:[641,39],t3:[724,112],p31:[873,147],p32:[965,76],p33:[1054,111],p34:[1113,176]});
+let rules;
+const levers=['p17','p61'];
+const types={
+ blue:['Blue','+','#3976b5','Receive 3 team coins.'],
+ red:['Red','−','#c24743','Lose up to 3 team coins.'],
+ lucky:['Lucky','✦','#21805e','A beneficial surprise.'],
+ unlucky:['Unlucky','×','#684a78','A setback.'],
+ item:['Item','■','#a7660c','Pick up an item.'],
+ event:['Event','!','#087d88','Trigger a local event.'],
+ duel:['Duel','D','#5936a8','Pick a rival from three or spin. Choose the stakes for a compulsory Duel.'],
+ chance:['Chance','?','#ba4076','An interaction between teams.'],
+ boss:['Boss','B','#843446','Major event affecting a player or the whole board. A 5% chance to gain a star.'],
+ trick:['Trickster','T','#a34d23','Disrupt movement, coins or items.'],
+ solo:['Solo','S','#23677b','Win a solo challenge to earn a random prize.'],
+ casino:['Casino','◆','#212121','The high road at J passes the casino. It costs one more step than the bypass.'],
+ shop:['Shop','S','#454542','Stop at a shop while passing between spaces. No extra step.']
+};
+const allocation={
+ red:['p26','p31','p34','p39','p75','p57','p67','p79','p74','p22'],
+ lucky:['p20','p23','p54','p32','p66'],
+ unlucky:['p27','p40','p71'],
+ item:['p35','p38','p53','p56','p43'],
+ event:['p62','p76','p50','north','p58'],
+ duel:['p69','p55'],
+ chance:['p25','p33']
+};
+const baseKinds={};
+for(const [kind,keys] of Object.entries(allocation))for(const key of keys){
+  if(key in baseKinds)throw Error('Duplicate space '+key);
+  baseKinds[key]=kind
+}
+const stops=[
+ {kind:'shop',a:'p44',b:'start',x:497,y:548,tx:470,ty:605},
+ {kind:'casino',a:'p28',b:'p29',x:599,y:80,tx:517,ty:45},
+ {kind:'shop',a:'p54',b:'p55',x:977,y:369,tx:1048,ty:358},
+ {kind:'shop',a:'p21',b:'p22',x:91,y:255,tx:43,ty:255}
+];
+
+const landingKeys=Object.keys(types).slice(0,11);
+const encounterSpaces={p76:"trick",p50:"solo",p43:"boss"};
+const kinds=[];
+function assignSpaces(){
+  for(let q=0;q<4;q++){
+    const m={};
+    for(const key in xy){
+      let k=key;
+      for(let i=0;i<q;i++)k=rotateSpace(k,i);
+      m[k]=(rules.second&&key==='p63'?'solo':encounterSpaces[key])||baseKinds[key]||'blue'
+    }
+    kinds[q]=m
+  }
+}
+let stats;
+
+const ring=['p49','north','p60','south'];
+function positionBoard(){
+  Object.assign(xy,{
+    G:[600,186],E:[600,458],north:[600,244],south:[600,400],
+    p49:[522,322],p60:[678,322],bendW:[570,352],bendE:[630,292],
+    p74:[600,518],e:[600,577],p44:[532,563],p43:[676,557],
+    p50:[661,456],t5:[721,445],p76:[546,151],p61:[501,221],
+    p62:[430,207],p63:[365,181],p58:[761,199],t6:[716,247]
+  })
+}
+// IDs describe current board positions. After an odd turn the two bends swap
+// sides on the next pull. Every physical platform space returns after four.
+function rotateSpace(k,mask){
+  const i=ring.indexOf(k);
+  if(i>=0)return ring[(i+1)%4];
+  if(mask&1){
+    if(k==='bendW')return 'bendE';
+    if(k==='bendE')return 'bendW';
+  }
+  return k
+}
+function rotateState(s){
+  const move=k=>rotateSpace(k,s.mask);
+  return {...s,mask:s.mask^1,quarter:(s.quarter+1)%4,pos:s.pos.map(move),
+    now:move(s.now),preview:move(s.preview)}
+}
+function slot(k,mask){
+  if(k==='bendW')return [570,mask&1?292:352];
+  if(k==='bendE')return [630,mask&1?352:292];
+  return xy[k]
+}
+function aboard(k){return (ring.includes(k)||k==='bendW'||k==='bendE')}
+
+const fixedSites=Array.from({length:8},(_,i)=>'t'+i);
+const initialSites=[...fixedSites,'p60','bendW'];
+const actors=Array.from({length:10},(_,p)=>(1+(p>>1))+(p%2?'b':'a'));
+function build(mask){
+  const lines=routes.slice();
+  lines.splice(lines.length-1,0,['p58','G']);
+  if(mask&2)lines[lines.length-1]=lines.at(-1).slice().reverse();
+  const junction=[['p49','bendW',mask&1?'north':'south'],
+    ['p60','bendE',mask&1?'south':'north'],['north','G'],['south','E']];
+  const edges={},dist={};
+  for(const line of [...lines,...junction]) for(let i=1;i<line.length;i++) (edges[line[i-1]]??=[]).push(line[i]);
+  for(const u in xy){
+    const d={[u]:0},q=[u];
+    for(const x of q)for(const y of edges[x])if(!(y in d)){q.push(y);d[y]=d[x]+1}
+    if(q.length!==Object.keys(xy).length)throw Error('Unreachable space');
+    dist[u]=d;
+  }
+  return {mask,lines,edges,dist}
+}
+let boards;
+const nearest=(b,pos,now)=>Math.min(...pos.map(x=>b.dist[x][now]));
+function randomSource(seed){
+  return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+}
+
+// Payout models only. The actual cards, wheel and skill challenges are still open.
+const games=[
+  {name:'Blackjack',pay:1,push:.10},
+  {name:'Roulette',pay:2,push:0},
+  {name:'Higher or Lower',pay:1,push:0},
+  {name:'The Vault',pay:4,push:0},
+  {name:'The Pendulum',pay:2,push:0}
+];
+const rewards=[
+ [38,'five','Gain 5 coins','Lose 5 coins'],
+ [12,'ten','Gain 10 coins','Lose 10 coins'],
+ [10,'self','Your next roll +2','Your next roll −2'],
+ [12,'item','Receive a random item','Lose a random item'],
+ [10,'partner','Partner’s next roll +3','Partner’s next roll −2'],
+ [8,'shop','Next shop discount','Next shop surcharge'],
+ [3,'roll','Roll again','Next roll capped at 3'],
+ [2,'rivals','Take up to 3 from each rival','Give up to 3 to each rival'],
+ [5,'jackpot','Jackpot · gain 20 coins','Lose half your coins']
+];
+// Names, prices and effects are candidates for the design interview.
+const goods=[
+  ['Stride','Active',4,'Add 2 to this roll.'],
+  ['Second Chance','Active',5,'Replace the die result with a fresh roll.'],
+  ['Shield','Reactive',5,'Cancel an incoming item attack.'],
+  ['Brakes','Active',3,'Subtract 1 from this roll, minimum 1.'],
+  ['Double Dice','Active',8,'Add a second six-sided die.'],
+  ['Pace Setter','Active',8,'Set the die to exactly 4.'],
+  ['Relay Baton','Active',9,'Give your teammate +4 on their next turn. Solo keeps it for next turn.'],
+  ['Perfect Six','Active',13,'Set the die to exactly 6.'],
+  ['Dead Weight','Active',5,'Subtract 2 from a rival’s next roll, minimum 1.'],
+  ['Heist Contract','Active',15,'Take 8 coins or risk a 15-coin fee on a star theft. The target can defend.'],
+  ['Detour','Active',8,'Choose a rival’s next fork for them.'],
+  ['Tripwire','Active',9,'Replace a rival’s next roll with a random 1, 2 or 3.'],
+  ['Bag Snatch','Active',12,'Take one random item from a rival.'],
+  ['Rain Boots','Passive',4,'Ignore the next Red space you land on.'],
+  ['Loyalty Card','Passive',3,'Take 4 coins off your next purchase.'],
+  ['Safety Net','Reactive',7,'Refund half a casino coin loss, rounded down.'],
+  ['Payday','Passive',7,'Earn 6 extra coins on your next Blue space.'],
+  ['Remote Lever','Active',13,'Trigger an available lever. It locks for the round.'],
+  ['Star Compass','Active',9,'Privately reveal where the next star will appear.'],
+  ['Portal','Active',11,'Join your teammate. A solo player can jump to a shop approach.'],
+  ['Loaded Dice','Active',15,'Choose any result from 1 to 6.'],
+  ['Counterfeit Coin','Reactive',10,'Try to buy a star for half price. If caught, pay a fine and miss the star.'],
+  ['Reverse Gear','Active',8,'Retrace your path for this roll.'],
+  ['Sabotaged Lever','Active',10,'Trap a lever. The next player to pull it loses 5 coins.'],
+  ['Insurance Policy','Reactive',14,'Prevent the theft of one star or a one-star Duel loss.'],
+  ['Time Capsule','Active',5,'Deposit 5 more team coins. Collect 15 after three rounds.'],
+  ['Switcheroo','Active',16,'Swap with anyone. You can buy on arrival. The displaced player checks at their next turn. Skip ordinary landing effects.'],
+  ['Gust','Active',8,'Push one rival back 2–6 steps along their own trail with an equal chance of each roll.'],
+  ['Star Signal','Active',17,'Move the active star to a different site. Keep its price and the next star.'],
+  ['Star Challenge','Active',18,'Choose any rival for a compulsory one-star Duel. Both teams must have a star.']
+];
+const branches=['West','East','South'],focus=['Movement','Interference','Economy and support'];
+const shelves=[[3,4,22,5,6,19,7,20,26],[8,11,27,10,12,23,9,28,29],[13,14,16,15,18,25,17,21,24]];
+const regionFor=id=>shelves.findIndex(row=>row.includes(id));
+const isRare=id=>regionFor(id)>=0&&shelves[regionFor(id)].indexOf(id)>=6;
+const shelfCount=id=>id<3?Infinity:isRare(id)?1:2;
+function stockFor(region,round,total,seed){
+  const batch=Math.floor((round-1)/4),batches=Math.ceil(total/4);
+  const stage=Math.min(2,Math.floor(batch*3/batches));
+  const shared=[0,1,2],first=(batch+seed)%3;
+  const rng=randomSource(seed*17207+region*539+batch*317+52);
+  const pool=shelves[region].slice(0,3+stage*3);
+  const draw=start=>pool.splice(start+Math.floor(rng()*(pool.length-start)),1)[0];
+  return [shared[first],shared[(first+1)%3],draw(stage*3),draw(0),draw(0)]
+}
+function signalSites(board,sites,current,queued){
+  const distance=board.dist;
+  return sites.filter(x=>x!==current&&x!==queued&&distance[current][x]>=12&&distance[x][current]>=12)
+}
+function drawItems(round,total,rng,behind=0,boost=1.5){
+  const stage=Math.min(2,Math.floor((round-1)*3/total));
+  const choices=[0,1,2,...shelves.flatMap(row=>row.slice(0,3+stage*3))];
+  return Array.from({length:3},()=>{
+    const weight=i=>isRare(i)?(behind>=2?boost:1):goods[i][2]>=7?3:5;
+    let x=rng()*choices.reduce((s,id)=>s+weight(id),0);
+    let j=0;while(j<choices.length-1&&x>=weight(choices[j]))x-=weight(choices[j++]);
+    return choices.splice(j,1)[0]
+  })
+}
+
+function drawReward(x){
+  let edge=0;
+  return rewards.find(row=>(edge+=row[0])>x*100)||rewards.at(-1)
+}
+// The opened vault is sampled blindly, including the prize. Staying and
+// switching on an empty reveal have the same unconditional probability.
+function vaultTrial(target,prizeDraw,revealDraw,switchPick){
+  const prize=Math.floor(prizeDraw*(target+1));
+  const opened=target===2?1+Math.floor(revealDraw*2):-1;
+  const eligible=opened!==-1&&opened!==prize;
+  const choice=eligible&&switchPick?3-opened:0;
+  return {won:choice===prize,openedPrize:opened===prize,switched:eligible&&switchPick}
+}
+const luckModes=['Count only','Coins','Weighted wheels'];
+function presets(price){
+  const tier=Math.max(0,Math.floor((price-15)/10));
+  const min=rules.scale==='all'?5+5*tier:rules.scale==='low'?5:5+Math.round(10*tier/3);
+  return [min,10+tier*5,15+tier*10]
+}
+function chance(game,edge){return (1-game.push-edge)/(game.pay+1)}
+function payout(game,stake,roll,edge){
+  const win=chance(game,edge);
+  return roll<win?stake*game.pay:roll<win+game.push?0:-stake
+}
+function starWin(target){return 1/(target+1)}
+function starResult(target,roll){return roll<starWin(target)?target:-1}
+function offerRate(round){
+  return round>rules.rounds-3?(rules.finalRate||[.12,.15,.18][round-rules.rounds+2]):.10
+}
+function rollVisit(r,owned,balance,round=1){
+  const game=games[Math.floor(r()*games.length)];
+  const eligible=owned>0&&balance>0,offer=r()<offerRate(round)&&eligible;
+  return {game,offer,eligible,rolls:[r(),r(),r()]}
+}
+function playVisit(r,balance,owned,price,behind,late,round){
+  const {game,offer,eligible,rolls}=rollVisit(r,owned,balance,round);
+  const bets=[],chips=presets(price);
+  let after=balance,starChange=0,target=0,first=0,vault=null,pressed=false;
+  if(offer){
+    target=rules.takeStar===3?(behind>=2&&late?2:0):rules.takeStar;
+    if(target){
+      vault=vaultTrial(target,rolls[0],rolls[1],rules.switchPick);
+      first=vault.won?target:-1;
+      pressed=(first>0||owned>1)&&(rules.press==='both'||rules.press==='loss'&&first<0||rules.press==='win'&&first>0);
+      starChange=first+(pressed?(rolls[2]<.5?1:-1):0)
+    }
+  }
+  if(!target){
+    const cap=rules.policy===1?1:3;
+    for(let i=0;i<cap;i++){
+      if(i>0&&rules.policy!==3&&after>=price)break;
+      // The first bet is compulsory. A player here just for the shortcut bets small.
+      const prefer=rules.policy===2&&after>=price?1:rules.stake;
+      const stake=prefer===0?after:(chips.slice(0,prefer).filter(x=>x<=after).at(-1)??(i===0?after:0));
+      if(!stake)break;
+      const delta=payout(game,stake,rolls[i],rules.edge);
+      after+=delta;
+      bets.push({stake,delta})
+    }
+  }
+  return {balance,price,eligible,closing:round>rules.rounds-3,after,starChange,first,vault,pressed,target,offer,late,behind,bets,game:game.name}
+}
+
+// Draws are independent of movement. A fight's outcome is still a design question.
+const bossEffects=[
+  ['Redistribution','Pool the coins and divide them between the teams.'],
+  ['Star robbery','The team that landed here loses one star if it owns one.'],
+  ['Heavy tax','Each team pays a share of its positive balance.'],
+  ['Survival','Everyone joins a survival minigame. The players who fall short face a penalty.'],
+  ['Shuffle','Shuffle the pawns across their current positions.'],
+  ['Price surge','Temporarily raise the asking price of the active star.'],
+  ['Bounty','Put a temporary bounty on the leading team.']
+];
+const tricks=[
+  ['Trade places','Swap your position with another player.'],
+  ['Mixed bags','Exchange your items with a rival.'],
+  ['Reverse','Move backwards on your next turn.'],
+  ['Mystery purchase','Spend team coins on a mystery item.'],
+  ['Pickpocket','Give some of your coins to a rival team.'],
+  ['Lever pull','Trigger an available lever.'],
+  ['Star shuffle','Relocate the active star without increasing its price.']
+];
+const soloRewards=[
+  ['Coins','Win 10 coins for your team.'],
+  ['Item','Win one random item.'],
+  ['Movement','Win +3 steps on your next roll.']
+];
+function duelOptions(random,me,team,state){
+  const {scores,coins,sizes,price,round,rounds,items}=state;
+  const other=scores.map((_,i)=>i).filter(i=>i!==me);
+  const leads=i=>!scores.some((n,j)=>n>scores[i]||n===scores[i]&&coins[j]>coins[i]);
+  const rivals=other.filter(i=>coins[i]>=5||leads(i));
+  if(!rivals.length&&other.length)rivals.push(other.reduce((a,b)=>coins[b]>coins[a]?b:a));
+  const options=[];
+  while(rivals.length&&options.length<3){
+    const weights=rivals.map(i=>scores[i]>scores[me]||scores[i]===scores[me]&&coins[i]>coins[me]?2:1);
+    let draw=random()*weights.reduce((a,b)=>a+b,0);
+    let j=0;while(j<weights.length-1&&draw>=weights[j])draw-=weights[j++];
+    const rival=rivals.splice(j,1)[0],paired=team&&sizes[me]===2&&sizes[rival]===2;
+    const label=paired?'Team '+(rival+1):'Player '+actors[2*rival+Math.floor(random()*sizes[rival])];
+    const limit=Math.min(coins[rival],coins[me]);
+    const base=Math.max(1,Math.round(price/4)),stakes=[];
+    const cap=Math.min(limit,Math.max(1,Math.floor(price/2)));
+    const coin=amount=>({kind:'coins',amount,raise:Math.max(amount,Math.min(limit,price))});
+    const amount=Math.max(1,Math.round(base*(.8+.4*random())));
+    const leader=leads(rival),poorLead=leader&&coins[rival]<5;
+    const noCoins=(coins[rival]<5&&(!leader||rules.leader==='assets'))||limit<=-10;
+    if(!noCoins)stakes.push(coin(limit<5?Math.min(5,10+limit):Math.min(cap,amount)));
+    if(round>rounds/3&&items[rival]&&items[me]&&random()<.65)stakes.push({kind:'item',amount:1});
+    if(round>rounds*2/3&&scores[rival]&&scores[me]&&random()<.25)stakes.push({kind:'star',amount:1});
+    if(limit>=5&&stakes.length<3){
+      const bigger=Math.min(cap,Math.round(price*(.4+.1*random())));
+      if(bigger>stakes[0].amount)stakes.push(coin(bigger))
+    }
+    const special=random(),pool=['swap','dice','lever','ticket'];
+    if((round>rounds/3&&special<.15)||!stakes.length){
+      stakes.push({kind:pool[Math.floor(4*special/(special<.15&&round>rounds/3?.15:1))],amount:1})
+    }
+    options.push({rival,label,paired,stakes,leader,poorLead});
+  }
+  return options
+}
+function encounterDeck(random){
+  let pair=[];
+  function oneOf(list){return list[Math.floor(random()*list.length)]}
+  return (kind,p,state)=>{
+    if(kind==='duel'){
+      if(!pair.length)pair=random()<.5?[true,false]:[false,true];
+      const team=pair.pop(),me=p>>1;
+      const options=duelOptions(random,me,team,state);
+      return {kind,p,team,options,state,title:team?'Team duel':'Individual duel',text:'Choose a rival or spin once. The Duel is compulsory.'}
+    }
+    let card;
+    if(kind==='solo'){
+      const roll=random();
+      card=soloRewards[roll<.50?0:roll<.90?1:2];
+      if(card===soloRewards[2]&&state.round===state.rounds)card=soloRewards[0];
+      return {kind,p,state,title:card[0],text:card[1],hard:random()<.2&&state.coins[p>>1]>=5}
+    }else if(kind==='boss'){
+      card=random()<.05?['Lucky escape','Your team receives one star.']:oneOf(bossEffects)
+    }else if(kind==='trick')card=oneOf(tricks);
+    else return null;
+    return {kind,p,title:card[0],text:card[1]}
+  }
+}
+
+const riskProfiles=[
+  {label:'Even',pay:1,games:['Blackjack','Higher or Lower']},
+  {label:'Bold',pay:2,games:['Roulette','The Pendulum']},
+  {label:'Long shot',pay:4,games:['The Vault','Lucky Number']}
+];
+function creditAllowed(c,used){
+  return !!rules.credit&&!used&&c<0&&c>-10
+}
+function rescueVisit(r,balance,price,profile=rules.profile??0){
+  const cfg=riskProfiles[profile],name=cfg.games[Math.floor(r()*cfg.games.length)];
+  const stake=Math.min(5,balance+10);
+  if(balance>=0||stake<1)throw Error('Outside credit range');
+  const delta=r()<1/(cfg.pay+1)?stake*cfg.pay:-stake;
+  return {balance,price,after:balance+delta,credit:true,starChange:0,offer:false,eligible:false,target:0,pressed:false,game:cfg.label+' · '+name,bets:[{stake,delta}]}
+}
+function simulate(seed,radius,decisions,edits,detour=.5,collectOnly=false){
+  const duelDraw=randomSource(seed*8713+2107),creditDraw=randomSource(seed*9907+989);
+  const usedCredit=Array(5).fill(false);
+  const resetCredit=()=>coins.forEach((n,i)=>{if(n>=0)usedCredit[i]=false});
+  const diversion=randomSource(451+seed*55507),luckDraw=randomSource(90217+seed*1973),coins=Array(5).fill(rules.start);
+  if(rules.stress)coins[0]=-5;
+  const dice=randomSource(1839632+(seed+34)*997),deck=randomSource(329+seed*653);
+  const pos=Array(10).fill('start'),scores=Array(5).fill(0),frames=[];
+  const modifiers=Array(10).fill(0);
+  const encounterFor=encounterDeck(randomSource(76234+seed*56879));
+  const visited=scores.map(()=>({}));
+  // Reapply identical landings without bets since this team's last purchase.
+  // Reset this comparison at a purchase. Do not simulate alternate routes.
+  const reference=coins.slice();
+  const casinoDraw=randomSource(781123+seed*17303);
+  let runner=-1;
+  let price=rules.price,sites=initialSites.slice(),quarter=0,goal=null;
+  let now=seed===1?'p60':sites[Math.floor(deck()*sites.length)];
+  const packs=Array.from({length:10},()=>[]),itemDraw=randomSource(seed*761+2359);
+  const shopEffect=Array(5).fill(0),capped=Array(10).fill(false);
+  const extraDraw=randomSource(seed*3287+33);
+  let pickup;
+  function landingChange(landed,balance,p,t){
+    balance=Math.max(0,balance);
+    let prize=0,recipient=-1,bonus=0,spin='',effect='',transfer=0,extra=0;
+    const k=p>>1,positive=landed==='lucky',sign=positive?1:-1;
+    if(landed==='item'){
+      const behind=Math.max(...scores)-scores[k];
+      const options=drawItems(Math.ceil(t/10),rules.rounds,itemDraw,behind,rules.rareBoost);
+      const chosen=options[Math.floor(itemDraw()*3)],full=packs[p].length>=3;
+      if(!full)packs[p].push(chosen);
+      pickup={options,chosen,full,behind,late:Math.ceil(t/10)>Math.ceil(2*rules.rounds/3)}
+    }
+    if(rules.luck&&(positive||landed==='unlucky')){
+      const r=luckDraw();
+      if(rules.luck===1)prize=4+2*Math.floor(r*3);
+      else{
+        const row=drawReward(r);
+        spin=row[1];effect=row[positive?2:3];
+        if(spin==='five')prize=5;
+        if(spin==='ten')prize=10;
+        if(spin==='jackpot')prize=positive?20:Math.floor(balance/2);
+        if(spin==='item'){
+          if(positive){
+            const item=drawItems(Math.ceil(t/10),rules.rounds,itemDraw)[0];
+            if(packs[p].length<3){packs[p].push(item);effect='Received '+goods[item][0]}
+            else effect='Inventory full · Passed'
+          }else if(!packs[p].length)effect='No item to lose';
+          else effect='Lost '+goods[packs[p].splice(Math.floor(itemDraw()*packs[p].length),1)[0]][0]
+        }
+        if(spin==='shop')shopEffect[k]=sign;
+        if(spin==='rivals'){
+          for(let j=1;j<=4;j++){
+            const rival=(k+j)%5;
+            const amount=positive?Math.max(0,Math.min(3,coins[rival])): -Math.min(3,Math.floor(balance/4));
+            coins[rival]-=amount;
+            reference[rival]=Math.max(Math.min(0,reference[rival]),reference[rival]-amount);
+            transfer+=amount
+          }
+          prize=Math.abs(transfer)
+        }
+        if(spin==='roll'&&positive)extra=1+Math.floor(extraDraw()*6);
+        if(spin==='self'||spin==='partner'||(spin==='roll'&&!positive)){
+          const who=spin==='partner'?(p^1):p,wait=((who-p+10)%10)||10;
+          if(t+wait>rules.rounds*10||modifiers[who]||capped[who]){
+            effect='Roll unavailable · coins instead';prize=5
+          }else{
+            recipient=who;
+            if(spin==='roll')capped[who]=true;
+            else{bonus=positive?(spin==='partner'?3:2):-2;modifiers[who]=bonus}
+          }
+        }
+      }
+    }
+    const amount={blue:rules.gain,red:-rules.loss,lucky:prize,unlucky:-prize}[landed]||0;
+    return {prize,amount,recipient,bonus,delta:Math.max(-balance,amount),spin,effect,transfer,extra}
+  }
+  function draw(exclude){
+    const arr=sites.filter(k=>!exclude.includes(k));
+    return arr[Math.floor(deck()*arr.length)]
+  }
+  let next=seed===1?'bendW':draw([now]),shown=false,b=boards[0],secondGoal=null,pulls=0,used=0;
+  const reveal=()=>{if(!shown&&nearest(b,pos,now)<=radius)shown=true};
+  const state=()=>({counts:packs.map(bag=>bag.length),pos:pos.slice(),scores:scores.slice(),coins:coins.slice(),price,now,preview:shown?next:null,mask:b.mask,quarter,pulls,used});
+  const flip=bit=>{
+    if(used&bit)return;
+    if(bit===1){
+      const move=k=>rotateSpace(k,b.mask);
+      pos.splice(0,pos.length,...pos.map(move));
+      sites=sites.map(move);
+      now=move(now);next=move(next);goal=move(goal);secondGoal=move(secondGoal);
+      quarter=(quarter+1)%4;
+      for(let t=0;t<visited.length;t++){
+        visited[t]=Object.fromEntries(Object.entries(visited[t]).map(([k,v])=>[move(k),v]))
+      }
+    }
+    b=boards[b.mask^bit];used|=bit;pulls++;reveal()
+  };
+  function finish(t,move={}){
+    for(const bit of [1,2])if(edits[t]&bit)flip(bit);
+    frames.push(collectOnly&&t<rules.rounds*10?move:{...move,...state()})
+  }
+  reveal();finish(0);
+  for(let t=1;t<=rules.rounds*10;t++){
+    pickup=null;
+    const p=(t-1)%10,k=p>>1,die=1+Math.floor(dice()*6),modifier=modifiers[p],cap=capped[p],path=[pos[p]],steps=[],offers=[],visits=[];
+    let roll=cap?Math.min(3,die):Math.max(1,die+modifier),extraStep=0,extraDie=0,landing=null;
+    modifiers[p]=0;capped[p]=false;
+    if(t>1&&p===0)used=0;
+    const starChecks=[];
+    let claim=false,paid=0,short=0,prepaid=null,swing=0,starStep=0;
+    if(p%2===0)secondGoal=null;
+    goal=now;
+    if(shown){
+      if(p%2===0){
+        if(b.dist[pos[p]][now]+b.dist[pos[p+1]][next]>b.dist[pos[p]][next]+b.dist[pos[p+1]][now])goal=next;
+        secondGoal=goal===now?next:now
+      }else goal=secondGoal===now||secondGoal===next?secondGoal:next
+    }else if(p%2)goal=null;
+    if(p%2===0){
+      runner=-1;
+      if(detour===3&&(coins[k]>0||creditAllowed(coins[k],usedCredit[k])))runner=p+1;
+      if(detour===2&&(coins[k]>0||creditAllowed(coins[k],usedCredit[k]))&&coins[k]<price){
+        runner=b.dist[pos[p]].p28<b.dist[pos[p+1]].p28?p:p+1;
+      }
+    }
+    let seeking=(coins[k]>0||creditAllowed(coins[k],usedCredit[k]))&&runner===p&&(detour===3||coins[k]<price);
+    if(runner!==-1)goal=now;
+    const plan=seeking?'Casino':goal===null?'Exploring':goal===now?'Racing':'Preview';
+    for(let j=1;j<=roll;j++){
+      const x=pos[p],choices=b.edges[x];
+      function cost(y){
+        if(seeking)return b.dist[y].p28;
+        if(goal)return b.dist[y][goal];
+        return (visited[k][y]||0)*100-b.dist[y][now]
+      }
+      const y=x==='p28'?((coins[k]>0||creditAllowed(coins[k],usedCredit[k]))&&diversion()<detour?'p29':'t3'):choices.reduce((a,c)=>cost(a)<=cost(c)?a:c);
+      for(const stop of stops)if(stop.a===x&&stop.b===y){
+        if(stop.kind==='casino'){
+          const visit=coins[k]<=0?rescueVisit(creditDraw,coins[k],price):playVisit(casinoDraw,coins[k],scores[k],price,Math.max(...scores)-scores[k],t>10*Math.floor(rules.rounds*.75),Math.ceil(t/10));
+          if(visit.credit)usedCredit[k]=true;
+          coins[k]=visit.after;
+          scores[k]+=visit.starChange;
+          visits.push({type:stop.kind,step:j,...visit});
+          if(detour!==3||coins[k]<=0)seeking=false
+        }else{
+          const shop={p21:0,p54:1,p44:2}[stop.a];
+          visits.push({type:stop.kind,step:j,shop,price,balance:coins[k],stock:stockFor(shop,Math.ceil(t/10),rules.rounds,seed),adjustment:shopEffect[k]});
+          shopEffect[k]=0
+        }
+      }
+      pos[p]=y;path.push(y);visited[k][y]=(visited[k][y]||0)+1;
+      resetCredit();
+      if(y===now&&j===roll){
+        prepaid=landingChange(kinds[quarter][y],coins[k],p,t);
+        coins[k]+=prepaid.delta;
+        reference[k]=Math.max(Math.min(0,reference[k]),reference[k]+prepaid.amount);
+      }
+      if(y===now){
+        starStep=j;
+        swing=Number(coins[k]>=price)-Number(reference[k]>=price);
+        short=Math.max(0,price-coins[k]);
+        starChecks.push({step:j,price,short,swing,site:y});
+      }
+      if(starStep===j&&!short){
+        paid+=price;coins[k]-=price;price+=rules.rise;
+        reference[k]=coins[k];scores[k]++;claim=true;
+        if(!coins[k])seeking=false;
+        const old=now;now=next;next=draw([old,now]);shown=false;goal=now;
+        secondGoal=now
+      }else if(shown&&y===next)goal=now;
+      reveal();
+      const bit=levers.indexOf(y)+1;
+      if(bit&&!(used&bit)){
+        // Store arrival before applying the decision. The following hop reads the new graph.
+        const id=t*20+j;
+        if(!collectOnly)offers.push({id,bit,step:j,before:state()});
+        if(decisions[id])flip(bit)
+      }
+      if(j===roll&&kinds[quarter][pos[p]]==='lucky'&&rules.luck===2){
+        landing=landingChange('lucky',coins[k],p,t);
+        if(landing.extra){
+          if(!extraStep){
+            extraStep=j;extraDie=landing.extra;roll+=extraDie;landing=null
+          }else landing={...landing,amount:5,delta:5,prize:5,effect:'Repeat roll · 5 coins instead'}
+        }
+      }
+      if(!goal&&shown)goal=next;
+      if(!collectOnly)steps.push(state())
+    }
+    const landed=kinds[quarter][pos[p]];
+    const {prize,amount,delta,recipient,bonus,spin,effect,transfer}=prepaid||landing||landingChange(landed,coins[k],p,t);
+    if(!prepaid){
+      coins[k]+=delta;
+      reference[k]=Math.max(Math.min(0,reference[k]),reference[k]+amount)
+    }
+    resetCredit();
+    const encounter=encounterFor(landed,p,landed==='duel'||landed==='solo'?{
+      coins:coins.slice(),scores:scores.slice(),usedCredit:usedCredit.slice(),items:scores.map((_,i)=>packs[2*i].length+packs[2*i+1].length),sizes:[2,2,2,2,2],price,rounds:rules.rounds,round:Math.ceil(t/10)
+    }:null);
+    if(encounter&&['boss','trick'].includes(encounter.kind)){
+      encounter.starless=!scores[k];
+      if(!collectOnly)encounter.context={...state(),round:Math.ceil(t/10),rounds:rules.rounds,sites:sites.slice(),next,seed:seed*499+t*997}
+    }
+    if(encounter)encounter.extraMarket=(seed*31+t*17)%5===0;
+    let duel=null;
+    if(landed==='duel'){
+      const options=encounter.options;
+      const spun=options[Math.floor(duelDraw()*options.length)];
+      const pick=(rules.targetLeader&&options.find(o=>o.leader))||spun,rival=pick.rival;
+      const wager=pick.stakes[0].kind==='coins'?pick.stakes[0].amount:0;
+      const win=duelDraw()<.5,change=win?wager:-wager;
+      const loser=win?rival:k;
+      const before=coins[loser];
+      coins[k]+=change;coins[rival]-=change;
+      reference[k]+=change;reference[rival]-=change;
+      resetCredit();
+      duel={rival,change,loser,before,after:coins[loser],poorLead:pick.poorLead,offered:options.some(o=>o.poorLead)};
+      if(change&&before>=0&&rules.credit===2&&creditAllowed(coins[loser],usedCredit[loser])){
+        const bet=rescueVisit(creditDraw,coins[loser],price);
+        duel.rescue=bet;usedCredit[loser]=true;
+        coins[loser]=bet.after;
+        resetCredit()
+      }
+    }
+    finish(t,{starChecks,pickup,itemNotice:spin==='item'&&effect.startsWith('Received ')?packs[p].at(-1):null,encounter,duel,steps,p,roll,die,cap,extraStep,extraDie,spin,effect,transfer,modifier,bonus,recipient,claim,path,offers,plan,visits,landed,short,prize,paid,delta,swing,starStep})
+  }
+  return frames
+}
+const star=Array.from({length:10},(_,i)=>[Math.sin(i*Math.PI/5)*(i%2?11:24),-Math.cos(i*Math.PI/5)*(i%2?11:24)].join(',')).join(' ');
+const symbol=(k,body,dx=0,dy=0)=>'<g transform="translate('+(xy[k][0]+dx)+' '+(xy[k][1]+dy)+')">'+body+'</g>';
+function link(a,b,weight,colour){
+  return '<path d="M'+xy[a]+'L'+xy[b]+'" stroke="'+colour+'" stroke-width="'+weight+'"/>'
+}
+function arrow(a,b,heavy){
+  const [x,y]=xy[a],[u,v]=xy[b],theta=Math.atan2(v-y,u-x)*180/Math.PI;
+  if(heavy)return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" stroke="white" stroke-width="2.2" stroke-linejoin="round" d="M-9 -12 L10 0 -9 12Z"/>';
+  return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" d="M-6 -7 L8 0 -6 7Z"/>'
+}
+
+function platformSVG(quarter,delta=0){
+  const angle=quarter*90,on=quarter%2;
+  const spin=!delta?'':'<animateTransform attributeName="transform" type="rotate" from="'+(angle-delta*90)+'" to="'+angle+'" dur=".55s" fill="freeze"/>';
+  const fade=!delta?'':'<animate attributeName="opacity" values="0;0;1" keyTimes="0;0.78;1" dur="0.55s" fill="freeze"/>';
+  return '<circle r="99" fill="#f5f5f1" stroke="#85857e" stroke-width="2.6" stroke-dasharray="7 6"/>'+
+    '<path stroke="#181818" stroke-width="5" d="M0 -136V-78 M0 78V136"/>'+
+    '<path d="M-8 -103L0 -116L8 -103Z M-8 101L0 114L8 101Z"/>'+
+    '<g transform="rotate('+angle+')">'+spin+
+    '<path d="M-78 0 Q0 15 0 78 M78 0 Q0 -15 0 -78" fill="none" stroke="#161616" stroke-width="7"/>'+
+    '<path d="M57 -77 L77 -57 L56 -56 Z" fill="#111"/>'+
+    [[-78,0],[0,-78],[78,0],[0,78],[-30,30],[30,-30]].map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="14" fill="white" stroke="#191919" stroke-width="4"/>').join('')+
+    '</g><g>'+fade+
+    '<path transform="translate(-51 '+(on?-12:12)+') rotate('+(on?-30:30)+')" d="M-6 -10 L9 0 -6 10Z"/>'+
+    '<path transform="translate(51 '+(on?12:-12)+') rotate('+(on?150:-150)+')" d="M-6 -10 L9 0 -6 10Z"/></g>'
+}
+let isolate='future';
+const highlighted=k=>isolate==='future'?['boss','trick','solo','duel'].includes(k):isolate==='luckPair'?k==='lucky'||k==='unlucky':k===isolate;
+function distribution(){return $('candidate').value==='spaces'}
+function disc(kind){
+  const [,glyph,colour]=types[kind];
+  if(kind==='blue')return '<circle r="13" stroke="'+colour+'" stroke-width="4" fill="#e0efff"/><path d="M-6 0H6 M0 -6V6" stroke="'+colour+'" stroke-width="3.5"/>';
+  return '<circle r="16" fill="'+colour+'" stroke="white" stroke-width="1.4"/><text y="7" font-size="21" fill="white">'+glyph+'</text>'
+}
+function destinations(){
+  return '<g id="destinations">'+stops.map(({kind,x,y,tx,ty})=>{
+    const w=kind==='casino'?88:66;
+    return '<g data-kind="'+kind+'"><path d="M'+x+' '+y+'L'+tx+' '+ty+'" stroke="#222" fill="none" stroke-width="2" stroke-dasharray="3 4"/><circle cx="'+x+'" cy="'+y+'" r="6" fill="#111" stroke="white" stroke-width="2"/><rect x="'+(tx-w/2)+'" y="'+(ty-15)+'" width="'+w+'" height="30" rx="6" fill="#171717"/><text x="'+tx+'" y="'+(ty+6)+'" fill="white">'+types[kind][0].toUpperCase()+'</text></g>'
+  }).join('')+'</g>'
+}
+function token(k){
+  return '<i class="dot" style="background:'+types[k][2]+'">'+types[k][1]+'</i>'
+}
+function filterMap(){
+  $('map').querySelectorAll('[data-kind]').forEach(g=>{
+    g.classList.toggle('muted',!!isolate&&!highlighted(g.dataset.kind));
+    g.classList.toggle('selected',highlighted(g.dataset.kind))
+  });
+  $('map').querySelector('.road').style.opacity=isolate?'.19':'.58';
+  $('map').querySelector('#mechanism').style.opacity=isolate?'.12':'.65'
+}
+function populate(){
+  const avg=stats.hits;
+  function list(keys){
+    return '<div class="cols"><span>Type</span><span>Count</span><span>Per game</span></div>'+keys.map(k=>{
+      const count=landingKeys.includes(k)?Object.values(kinds[0]).filter(t=>k===t).length:stops.filter(t=>t.kind===k).length;
+      return '<button class="entry" data-category="'+k+'" aria-pressed="'+highlighted(k)+'"><span>'+token(k)+types[k][0]+'</span><span>'+count+'</span><span>'+avg[k].toFixed(1)+'</span></button>'
+    }).join('')
+  }
+  $('spaceList').innerHTML=list(landingKeys);
+  $('passList').innerHTML=list(['shop','casino']);
+  $('all').disabled=!isolate;
+  $('focusEnc').setAttribute('aria-pressed',isolate==='future');
+  $('pair').setAttribute('aria-pressed',isolate==='luckPair');
+  if(isolate==='future'){
+    $('inspect').textContent='Boss and Trickster each have one space. Both Duel spaces stay in place. The second Solo space is just before H when enabled.'
+  }else if(isolate==='luckPair'){
+    $('inspect').textContent='Only the final space counts. The new Lucky is just before the eastern shop. The casino detour ends on Blue.'
+  }else if(isolate){
+    const pct=100*Object.values(kinds[0]).filter(t=>t===isolate).length/84;
+    $('inspect').textContent=types[isolate][3]+(pct?' '+pct.toFixed(1)+'% of spaces · '+(avg[isolate]*10/rules.rounds).toFixed(1)+'% of landings.':'')
+  }else $('inspect').textContent='Per game shows average landings or visits across 500 simulated matches with 10 players.';
+}
+function focusType(k){
+  isolate=isolate===k?'':k;filterMap();populate()
+}
+$('breakdown').onclick=e=>{
+ const button=e.target.closest('[data-category]');
+ if(button){
+   focusType(button.dataset.category);
+   $('breakdown').querySelector('[data-category="'+button.dataset.category+'"]').focus({preventScroll:true})
+ }
+};
+$('map').addEventListener('click',e=>{
+ if(!distribution())return;
+ const g=e.target.closest('[data-kind]');if(g)focusType(g.dataset.kind)
+});
+function signed(x){return x>0?'+'+x:String(x)}
+function summary(f,remaining,offer){
+  const events=[];
+  for(const v of f.visits||[]){
+    if(v.step>step)continue;
+    let text=v.adjustment?'Shop · '+(v.adjustment>0?'discount':'surcharge')+' token used':'Shop passed';
+    if(v.type==='casino'){
+      const action=v.target?'Try +'+v.target+(v.vault.openedPrize?' · prize revealed':v.vault.switched?' · switched':v.target===2?' · stayed':'')+' · '+signed(v.first)+(v.pressed?' → '+signed(v.starChange):'')+' ★':v.bets.map(b=>b.stake+' → '+(b.delta?signed(b.delta):'push')).join(' / ')||'Passed';
+      text=(v.target?'Star vaults':v.game)+' · '+action+' · '+v.balance+' → '+v.after+' coins'+(v.offer&&!v.target?' · star offer declined':'')
+    }
+    if(v.type==='shop')text=branches[v.shop]+' shop · '+v.stock.map(id=>goods[id][0]).join(', ')+(v.adjustment?' · '+(v.adjustment>0?'discount':'surcharge'):'');
+    events.push([v.step,token(v.type)+text])
+  }
+  if(f.pickup&&!remaining&&!offer)events.push([f.roll+.15,f.pickup.full?'Inventory full · Passed':isRare(f.pickup.chosen)?'Rare · '+actors[f.p]+' acquired '+goods[f.pickup.chosen][0]:'Picked up an item']);
+  if(f.extraStep&&step>=f.extraStep)events.push([f.extraStep+.1,token('lucky')+'Lucky · free roll '+f.extraDie]);
+  if(turn&&!remaining&&!offer){
+    if(f.itemNotice!=null){
+      events.push([f.roll+.1,token('lucky')+(isRare(f.itemNotice)?actors[f.p]+' acquired '+goods[f.itemNotice][0]:'Lucky · Received an item')])
+    }else if(f.spin)events.push([f.roll+.1,token(f.landed)+types[f.landed][0]+' · '+(f.spin==='item'&&f.effect.startsWith('Lost ')?'Lost an item':f.effect)+(f.delta?' ('+signed(f.delta)+' coins)':'')]);
+    else events.push([f.roll+.1,token(f.landed)+'Landed on '+types[f.landed][0]+((['blue','red'].includes(f.landed)||f.prize)?' · '+signed(f.delta)+' coins':'')])
+  }
+  if(turn&&!remaining&&!offer&&f.bonus)events.push([f.roll+.15,actors[f.recipient]+' gets '+signed(f.bonus)+' on their next roll']);
+  for(const c of f.starChecks||[])if(c.step<=step&&(c.step!==f.roll||!offer)){
+    events.push([c.step+.2,!c.short?'★ Bought for '+c.price:'★ Missed by '+c.short+(c.short===1?' coin':' coins')])
+  }
+  if(f.duel?.rescue&&!remaining&&!offer){
+    const b=f.duel.rescue;events.push([f.roll+.26,'Team '+(f.duel.loser+1)+' · '+b.game+' · '+b.balance+' → '+b.after])
+  }
+  if(f.duel&&!f.duel.change&&!remaining&&!offer)events.push([f.roll+.25,'Non-coin Duel · Preview only']);
+  if(f.duel?.change&&!remaining&&!offer)events.push([f.roll+.25,'Duel · Team '+((f.p>>1)+1)+' '+signed(f.duel.change)+' coins · Team '+(f.duel.rival+1)+' '+signed(-f.duel.change)]);
+  if(f.encounter&&!remaining&&!offer)events.push([f.roll+.3,'<button id="reviewEnc">'+f.encounter.title+' · View draw</button>']);
+  $('outcome').innerHTML=events.sort((a,b)=>a[0]-b[0]).map(x=>'<span class="chip">'+x[1]+'</span>').join('')||'<span class="sub">Use Next casino to review a visit. Bets show the stake followed by the net result.</span>'
+}
+
+function boardSVG(board,quarter,delta){
+  let s='<g fill="#161616"><g class="road">',hit='';
+  for(const [i,r] of board.lines.entries()){
+    const bridge=i===board.lines.length-1;
+    const points=r.map(k=>xy[k]);
+    if(!bridge){
+      let path='M'+points[0];
+      points.slice(1).forEach(([x,y],j)=>{
+        const a=points[j-1]||points[j],b=points[j],c=points[j+2]||[x,y];
+        path+='C'+[b[0]+(x-a[0])/6,b[1]+(y-a[1])/6,x-(c[0]-b[0])/6,y-(c[1]-b[1])/6,x,y]
+      });
+      s+='<path d="'+path+'" fill="none" stroke="#151515" stroke-width="3.4"/>'
+    }else{
+      const path='M'+points.join('L');
+      s+=link(r[2],r[3],34,'white');
+      s+='<g data-line="west"><path d="'+path+'" stroke-width="8" stroke-linejoin="round" fill="none" stroke="#171717"/>';
+      s+='<path transform="translate(202 255) rotate(-45)" d="M-20 -12H20 M-20 12H20" stroke="#111" stroke-width="3"/>';
+      s+='</g>';
+      hit+='<path class="hot" data-lever="2" d="'+path+'"><title>Reverse west bridge</title></path>'
+    }
+    for(let j=1;j<r.length;j++){
+      if(bridge&&[1,3,5].includes(j))continue;
+      if(bridge||j===1||r[j-1]==='p58'||j===r.length-1&&r.length>3||r.length>6&&j===4)s+=arrow(r[j-1],r[j],bridge)
+    }
+  }
+
+  s+='</g><g id="mechanism" transform="translate(600 322)">'+platformSVG(quarter,delta)+'</g>';
+  hit+='<circle cx="600" cy="322" r="90" fill="transparent" data-lever="1"><title>Rotate clockwise</title></circle>';
+  for(const k in xy){
+    if(aboard(k))continue;
+    let shape='<circle r="12" stroke="#161616" stroke-width="3.4" fill="white"/>';
+    if(board.edges[k].length>1)shape='<circle r="21"/><text font-size="23" fill="white" y="8">'+(k==='b'?'H':k==='p28'?'J':k==='p58'?'K':k)+'</text>';
+    if(k==='start')shape='<rect x="-20" y="-20" width="40" height="40" stroke="#111" stroke-width="4" fill="white"/><text y="8" font-size="23">S</text>';
+    if(levers.includes(k))shape='<path d="M0 -25L25 0 0 25 -25 0Z"/><text y="7" fill="white" font-size="21">'+(1+levers.indexOf(k))+'</text>';
+    const kind=kinds[quarter][k];
+    const regular=!levers.includes(k)&&board.edges[k].length===1&&k!=='start';
+    shape=regular?disc(kind):shape.replace('r="21"','r="21" stroke="'+types[kind][2]+'" stroke-width="4"');
+    s+='<g data-kind="'+kind+'"><title>'+types[kind][0]+'</title>';
+    s+=symbol(k,levers.includes(k)?'<g id="pad'+(levers.indexOf(k)+1)+'">'+shape+'</g>':shape)
+  s+='</g>';
+  }
+  return s+destinations()+'</g><g id="pieces"></g>'+hit
+}
+
+let lastBoard=-1,lastQuarter=-1;
+function showMap(f,state,partial){
+  const diff=(state.quarter-lastQuarter+4)%4;
+  const delta=lastQuarter<0||matchMedia('(prefers-reduced-motion: reduce)').matches?0:diff===1?1:diff===3?-1:0;
+  if(lastBoard!==state.mask||lastQuarter!==state.quarter){
+    $('map').innerHTML=boardSVG(boards[state.mask],state.quarter,delta);
+    lastBoard=state.mask;lastQuarter=state.quarter
+  }
+  function ride(k,content){
+    if(!aboard(k))return content;
+    const [x,y]=slot(k,state.mask),angle=-90*delta;
+    const motion=(a,cx,cy)=>delta?'<animateTransform attributeName="transform" type="rotate" from="'+a+' '+cx+' '+cy+'" to="0 '+cx+' '+cy+'" dur=".55s" fill="freeze"/>':'';
+    return '<g>'+motion(angle,600,322)+'<g>'+motion(-angle,x,y)+'<g transform="translate('+(x-xy[k][0])+' '+(y-xy[k][1])+')">'+content+'</g></g></g>'
+  }
+  levers.forEach((k,i)=>{
+    const pad=$('pad'+(i+1)),locked=!!(state.used&(i+1));
+    pad.querySelector('text').textContent=locked?'–':i+1;
+    pad.style.opacity=locked&&!distribution()?'.42':'1';
+    if(distribution())pad.querySelector('text').textContent=i+1
+  });
+  let html='';
+  for(const k in xy)if(aboard(k)){
+    const kind=kinds[state.quarter][k];
+    html+=ride(k,symbol(k,'<g data-kind="'+kind+'"><title>'+types[kind][0]+'</title>'+disc(kind)+'</g>'))
+  }
+  if(distribution()){
+    $('pieces').innerHTML=html;
+    filterMap();return
+  }
+  if(f.path)for(const k of f.path.slice(0,partial??-1))if(!aboard(k))html+=symbol(k,'<circle r="18" stroke="#777" fill="none" stroke-width="3" stroke-dasharray="4 3"/>');
+  for(const k of [state.now,state.preview])if(k)html+=ride(k,symbol(k,'<circle r="25" fill="white"/><polygon points="'+star+'" fill="'+(k===state.now?'#131313':'white')+'" stroke="#111" stroke-width="3.5" stroke-linejoin="round"/>'));
+  const groups={};
+  state.pos.forEach((k,i)=>(groups[k]??=[]).push(i));
+  // Place riders clear of a star, letter or lever and avoid covering adjacent pawns.
+  const placed=[];
+  for(const [k,list] of Object.entries(groups)){
+    const active=list.includes(f.p),id=active?f.p:list[0],amt=list.length-1;
+    const special=boards[state.mask].edges[k].length>1||levers.includes(k)||k===state.now||k===state.preview||k==='start';
+    let dx=0,dy=0;
+    if(special&&aboard(k)){
+      // A star and a pawn can share a space when a preview activates.
+      const [sx,sy]=slot(k,state.mask);
+      dx=Math.round((600-sx)*.56);dy=Math.round((322-sy)*.56);
+      if(k.startsWith('bend')){dx*=1.8;dy*=1.8}
+    }else if(special){
+      let best=-Infinity;
+      for(let i=0;i<12;i++){
+        const u=44*Math.cos(i*Math.PI/6),v=44*Math.sin(i*Math.PI/6),x=xy[k][0]+u,y=xy[k][1]+v;
+        const gap=Math.min(x-7,1233-x,y-7,643-y,...Object.keys(xy).filter(n=>n!==k).map(n=>Math.hypot(xy[n][0]-x,xy[n][1]-y)),...placed.map(([a,b])=>Math.hypot(x-a,y-b)));
+        if(gap>best){dx=u;dy=v;best=gap}
+      }
+      html+=symbol(k,'<path stroke="#111" stroke-width="2" d="M'+[.45*dx,.45*dy]+'L'+[dx,dy]+'"/>')
+    }
+    placed.push([xy[k][0]+dx,xy[k][1]+dy]);
+    const count=amt?'<circle cx="19" cy="-14" r="12" fill="#111" stroke="white" stroke-width="2"/><text x="19" y="-10" fill="white" font-size="13">+'+amt+'</text>':'';
+    const marker=symbol(k,'<title>'+list.map(p=>actors[p]).join(', ')+'</title><circle r="20" fill="white" stroke="white" stroke-width="3"/><circle r="17" fill="'+(active?'#111':'white')+'" stroke="#111" stroke-width="3"/><text y="6" font-size="17" fill="'+(active?'white':'black')+'">'+actors[id]+'</text>'+count,dx,dy)
+    html+=ride(k,marker)
+  }
+  $('pieces').innerHTML=html
+}
+let seed=1,turn=0,step=0,frames,decisions={},edits={};
+let study=null;
+let timer,playing=false,continuous=false,pending=null,compare=false,message='';
+const passMode=()=>$('mode').value==='pass';
+const switches=[$('middle'),$('west')];
+for(let i=1;i<=5;i++)$('watch').add(new Option('Team '+i,i-1));
+function recalc(){frames=simulate(seed,+$('radius').value,decisions,edits,+$('rate').value)}
+function stateAtCursor(){
+  const f=frames[turn];
+  return pending?pending.before:step&&step<f.roll?f.steps[step-1]:f
+}
+function nextEvent(test){return frames.findIndex((f,i)=>i>turn&&test(f,i))}
+function reveals(f,i){return f.preview&&(!frames[i-1].preview||f.claim)}
+function render(){
+  const distMode=distribution();
+  document.body.classList.toggle('distribution',distMode);
+  $('spaceActions').hidden=!distMode;
+  $('breakdown').hidden=!distMode;
+  $('economy').hidden=!!study;
+  for(const id of ['intro','settings','controls'])$(id).hidden=!!study||distMode;
+
+  const f=frames[turn],s=study||stateAtCursor(),team=(f.p??0)>>1;
+  const offer=study||distMode?null:pending;
+  const alternative=offer?.bit===1?rotateState(s):offer?{...s,mask:s.mask^2}:s;
+  const shown=compare&&!study?alternative:s;
+  const {mask,pos:riders,now}=shown;
+  const b=boards[mask],pass=passMode(),remaining=(f.roll||0)-step;
+  const port=mask&1,west=mask&2;
+  showMap(f,shown,step||null);
+  $('preview').textContent='★ '+s.price+' coins  ·  '+(study?'Inspection · match paused':compare?'Previewing the new connections':s.preview?'☆ Next star revealed':'☆ Next star hidden');
+  $('closest').textContent='Closest player · '+nearest(b,riders,now)+' steps to ★';
+  if(distMode){
+    $('preview').textContent='84 landing spaces';
+    $('closest').textContent='Select a type to isolate it';
+    $('legend').innerHTML='<span>Letters · forks</span><span>Diamonds · levers</span><span>S · start</span><span>K is an Event · Other forks, levers and start pay +'+rules.gain+'</span>';
+    populate();
+  }else $('legend').innerHTML='<span>★ Active</span><span>☆ Preview</span><span>◆ Lever</span><span>● Fork</span><span>◯ Centre</span>';
+  $('study').hidden=!study;
+  $('hint').textContent=pending?'One pull per lever each round. Leave it to keep the lever available.':pass?'Stop on each diamond and decide before walking the rest of the roll.':'Click an available lever between turns. Each can be pulled once per round.';
+  $('type').textContent='Platform';
+  $('size').textContent=Object.keys(xy).length+' spaces · 10 players';
+  const aboardPlayers=s.pos.flatMap((k,i)=>aboard(k)?[actors[i]]:[]);
+  if(aboard(now))aboardPlayers.push('★');
+  if(aboard(shown.preview))aboardPlayers.push('☆');
+  $('riders').textContent=aboardPlayers.length?'Riding · '+aboardPlayers.join(', '):'No visible riders';
+  $('quarter').textContent='Orientation '+(shown.quarter*90)+'° · clockwise';
+  $('ports').innerHTML=port?'West → G<br>East → E':'West → E<br>East → G';
+  $('mini').innerHTML='<g transform="scale(.35)">'+platformSVG(shown.quarter)+'</g>';
+  $('change').textContent=compare&&pending.bit===1?'Connections after this pull':port?'Next pull sends west to E':'Next pull sends west to G';
+  $('direction').textContent=west?'Lower left → upper right':'Upper right → lower left';
+  const busy=playing||remaining>0;
+  const locked=!!pending||remaining>0;
+  switches.forEach((el,i)=>{
+    const active=pending?.bit===i+1;
+    const spent=!!(s.used&(i+1));
+    el.disabled=!!study||spent||(pass?!active:busy);
+    el.classList.toggle('used',spent);
+    $('lock'+(i+1)).textContent=spent?'Used this round':'Available';
+    el.setAttribute('aria-pressed',!!(mask&(i+1)));
+    el.classList.toggle('focus',!study&&active);
+    el.title=spent?'Available next round':active?'Preview the change':pass?'Stop at this lever to use it':'Change connection'
+  });
+  $('map').querySelectorAll('[data-lever]').forEach(el=>{
+    const clickable=!switches[Number(el.dataset.lever)-1].disabled;
+    el.style.pointerEvents=clickable?(el.tagName==='circle'?'all':'stroke'):'none';
+    el.style.cursor=clickable?'pointer':'default'
+  });
+  $('watch').hidden=pass||!!study;
+  const selected=pass||+$('watch').value<0?team:+$('watch').value;
+  $('heading').textContent='Team '+(selected+1)+' · steps to ★';
+  $('unit').textContent=offer?'Leave → Pull':'Shortest path';
+  $('values').innerHTML=[2*selected,2*selected+1].map(p=>{
+    const dist=frame=>boards[frame.mask].dist[frame.pos[p]][frame.now];
+    const after=offer?' → '+dist(alternative):'';
+    return '<div><small>Player '+actors[p]+'</small>'+dist(s)+after+'</div>'
+  }).join('');
+  $('clock').textContent='Round '+Math.max(1,Math.ceil(turn/10))+' / '+rules.rounds+'   ·   Turn '+turn+' / '+rules.rounds*10;
+  const detail=remaining||pending?'Step '+step+' of '+f.roll:[f.plan,f.claim?'★ Claimed':'',f.offers?.length?'Lever '+f.offers[0].bit:''].filter(Boolean).join(' · ');
+  $('status').textContent=message||(turn?actors[f.p]+' rolled '+f.die+(f.cap?' (cap 3)':f.modifier?' ('+signed(f.modifier)+')':'')+(f.extraStep&&step>=f.extraStep?' + bonus '+f.extraDie:'')+' · '+detail:'Press Play or Next lever to try the first decision.');
+  $('prompt').classList.toggle('visible',!!offer);
+  $('compare').textContent=compare?'Show current':'Preview pull';
+  $('compare').setAttribute('aria-pressed',compare);
+  if(pending){
+    const count=remaining?remaining+' step'+(remaining===1?'':'s')+' left':'final step';
+    $('question').textContent=actors[f.p]+' · '+count+' · '+(pending.bit===1?'Rotate the platform?':'Reverse the west bridge?');
+    $('pull').textContent=pending.bit===1?'Pull and rotate':'Pull and reverse'
+  }
+  $('play').textContent=playing?'Pause':turn===rules.rounds*10&&!remaining?'Replay':remaining?'Resume':'Play';
+  $('time').value=turn;
+  $('back').disabled=turn===0;
+  $('forward').disabled=turn===rules.rounds*10||locked;
+  $('play').disabled=!!pending;
+  $('mode').disabled=!!pending||busy;
+  $('redo').hidden=busy||!pass||!f.offers?.length||!!pending;
+  $('jump').disabled=locked||nextEvent(x=>x.offers.length)<0;
+  $('discover').disabled=locked||nextEvent(reveals)<0;
+  $('nextStock').disabled=locked||nextEvent(stockEvent)<0;
+  $('nextDuelJump').disabled=locked||nextEvent(f=>f.landed==='duel')<0;
+  $('nextEncJump').disabled=locked||nextEvent(f=>f.encounter)<0;
+  $('nextLuck').disabled=locked||nextEvent(isLuck)<0;
+  $('casinoJump').disabled=locked||nextEvent(casinoVisit)<0;
+  $('star').disabled=locked||nextEvent(x=>x.claim)<0;
+  $('teams').innerHTML=s.scores.map((n,i)=>'<div class="'+(turn&&team===i?'on':'')+'">Team '+(i+1)+' <span>'+n+' ★ · '+s.coins[i]+' coins</span><small style="display:block">Items · '+actors[i*2]+' × '+s.counts[i*2]+' · '+actors[i*2+1]+' × '+s.counts[i*2+1]+'</small></div>').join('');
+  summary(f,remaining,offer);
+  $('record').textContent='Match '+seed+'  ·  '+s.pulls+' pulls  ·  '+new Set(s.pos).size+' spaces occupied'
+}
+function stop(){
+  clearTimeout(timer);playing=false;continuous=false;compare=false;message=''
+}
+function ask(offer){
+  clearTimeout(timer);playing=false;pending=offer;step=offer.step;compare=false;message='';render()
+}
+function schedule(callback,ms){timer=setTimeout(callback,ms/Number($('speed').value))}
+function finish(){
+  const f=frames[turn];
+  if(!continuous||turn===rules.rounds*10){playing=false;continuous=false;render();return}
+  render();schedule(advance,f.claim?1450:1000)
+}
+function hop(){
+  const f=frames[turn];step++;message='';
+  const offer=f.offers.find(o=>o.step===step);
+  if(passMode()&&offer&&!(offer.id in decisions)){ask(offer);return}
+  if(step===f.roll){finish();return}
+  render();schedule(hop,340)
+}
+function advance(){
+  if(turn===rules.rounds*10){stop();render();return}
+  turn++;step=0;hop()
+}
+function toggle(){
+  if(pending)return;
+  if(playing){stop();render();return}
+  if(turn===rules.rounds*10&&step===frames[turn].roll)seek(0);
+  playing=true;continuous=true;message='';
+  if(step<frames[turn].roll)hop();else advance()
+}
+function choose(pull){
+  if(!pending)return;
+  const {id,bit}=pending;
+  if((decisions[id]??false)!==pull){
+    for(const k in decisions)if(+k>id)delete decisions[k];
+    for(const k in edits)if(+k>=turn)delete edits[k]
+  }
+  decisions[id]=pull;
+  pending=null;compare=false;
+  recalc();
+  message=pull?(bit===1?'Platform rotated clockwise':'West bridge reversed'):'Path unchanged';
+  if(step===frames[turn].roll){finish();return}
+  playing=true;render();
+  // Hold the arrival pose while the new tracks rotate, then spend just the remaining steps.
+  timer=setTimeout(hop,pull?690:300)
+}
+function seek(t,review=false){
+  stop();pending=null;
+  turn=Math.max(0,Math.min(rules.rounds*10,t));
+  const f=frames[turn];step=f.roll||0;
+  const offer=f.offers?.find(o=>review||!(o.id in decisions));
+  if(passMode()&&offer){ask(offer);return}
+  render()
+}
+function jump(test,review=false){
+  if(pending)return;
+  const target=nextEvent((f,i)=>test(f,i)||passMode()&&f.offers.some(o=>!(o.id in decisions)));
+  if(target>=0)seek(target,review)
+}
+function layout(){
+  positionBoard();
+  xy.p42=[749,523];
+  assignSpaces();boards=[0,1,2,3].map(build)
+}
+function restart(){decisions={};edits={};recalc();seek(0)}
+$('candidate').onchange=()=>{
+  clearTimeout(timer);playing=false;continuous=false;compare=false;
+  study=$('candidate').value==='study'?stateAtCursor():null;
+  $('economy').open=distribution();
+  lastQuarter=-1;render()
+};
+$('return').onclick=()=>{$('candidate').value='match';$('candidate').onchange()};
+$('rotate').onclick=()=>{study=rotateState(study);render()};
+function previewPull(){
+  if(!pending)return;
+  compare=!compare;render()
+}
+function sandbox(bit){
+  if(study||distribution())return;
+  if(pending){if(pending.bit===bit)previewPull();return}
+  if(passMode()||playing||step<frames[turn].roll||(frames[turn].used&bit))return;
+  for(const k in decisions)if(+k>=20*(turn+1))delete decisions[k];
+  for(const k in edits)if(+k>turn)delete edits[k];
+  edits[turn]=(edits[turn]||0)^bit;
+  recalc();message=bit===1?'Platform rotated clockwise':'West bridge reversed';render()
+}
+switches.forEach((el,i)=>el.onclick=()=>sandbox(i+1));
+$('map').onclick=e=>{if(e.target.dataset.lever)sandbox(+e.target.dataset.lever)};
+$('watch').onchange=render;
+$('mode').onchange=()=>seek(turn);
+$('fresh').onclick=()=>{seed++;restart()};
+$('radius').onchange=updateEconomy;
+$('reset').onclick=restart;
+$('time').oninput=()=>seek(+$('time').value);
+$('play').onclick=toggle;
+$('forward').onclick=()=>seek(turn+1);
+$('back').onclick=()=>seek(turn-1);
+$('jump').onclick=()=>jump(f=>f.offers.length,true);
+$('discover').onclick=()=>jump(reveals);
+function casinoVisit(f){return f.visits?.some(v=>v.type==='casino')}
+function stockEvent(f){return !!f.pickup||f.visits?.some(v=>v.type==='shop')}
+$('nextStock').onclick=()=>jump(stockEvent);
+$('nextDuelJump').onclick=()=>jump(f=>f.landed==='duel');
+$('nextEncJump').onclick=()=>jump(f=>f.encounter);
+$('nextLuck').onclick=()=>jump(isLuck);
+$('casinoJump').onclick=()=>jump(casinoVisit);
+$('star').onclick=()=>jump(f=>f.claim);
+$('compare').onclick=previewPull;
+$('pull').onclick=()=>choose(true);
+$('leave').onclick=()=>choose(false);
+$('redo').onclick=()=>seek(turn,true);
+document.addEventListener('keydown',e=>{
+  if($('eventsLab').open||$('powerLab').open||$('storeLab').open||$('encounter').open||$('wheel').open||$('practice').open||study||distribution()||e.target.matches('select,input,summary')||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'&&!$('forward').disabled)seek(turn+1);
+  else if(e.key==='ArrowLeft')seek(turn-1);
+  else if(e.key===' '&&!e.target.matches('button'))toggle();
+  else return;
+  e.preventDefault()
+});
+$('run').onclick=()=>$('return').click();
+$('focusEnc').onclick=()=>focusType('future');
+$('pair').onclick=()=>focusType('luckPair');
+$('all').onclick=()=>focusType('');
+function sampleDecisions(seed){
+  const decisions={},r=randomSource(seed+3461);
+  for(let t=1;t<=rules.rounds*10;t++)for(let j=1;j<=6;j++)decisions[20*t+j]=r()<.5;
+  for(let t=1;t<=rules.rounds*10;t++)for(let j=7;j<=15;j++)decisions[20*t+j]=r()<.5;
+  return decisions
+}
+function isLuck(f){return !!f.extraStep||f.landed==='lucky'||f.landed==='unlucky'}
+function sample(n,radius,rate){
+  const hits=Object.fromEntries(Object.keys(types).map(k=>[k,0]));
+  const examples={boss:[],trick:[]};
+  const totals={bossMatches:0,trickMatches:0,bossEmpty:0,trailDraw:0,trailRare:0,otherDraw:0,otherRare:0,fullPacks:0,shopFunded:0,westShop:0,eastShop:0,southShop:0,couldBuy:0,spare4:0,spare8:0,spare12:0,poorDraws:0,poorPicks:0,poorLoss:0,poorMatches:0,debtMatches:0,duelDebts:0,creditUses:0,creditWins:0,endDebt:0,closingOffers:0,closingEligible:0,closingMatches:0,closingBets:0,soloMatches:0,soloTeams:0,duelTeams:0,tiedRounds:0,soloWest:0,soloEast:0,bossGood:0,soloItems:0,soloMove:0,jackpots:0,spins:0,presses:0,transfers:0,extraRolls:0,shopUses:0,luckCoins:0,boosts:0,slows:0,luckyAfter:0,recovered:0,shortFunds:0,onlyAll:0,lateChances:0,lateWins:0,lateMatches:0,starWins:0,starLost:0,starGain:0,bets:0,starBets:0,offers:0,emptyWallet:0,up:0,down:0,stars:0,miss:0,starless:0,net:0,helped:0,hurt:0};
+  for(let seed=1;seed<=n;seed++){
+    const game=simulate(seed,radius,sampleDecisions(seed),{},rate,true);
+    const visitors=new Set(),challenges=Array(rules.rounds).fill(0);
+    let sawBoss=false,sawTrick=false;
+    let opportunity=false,closingOffer=false,negative=false,poor=false;
+    for(let i=1;i<game.length;i++){
+      const f=game[i];
+      hits[f.landed]++;
+      if(examples[f.landed])examples[f.landed].push([seed,i]);
+      if(f.pickup?.late){
+        const group=f.pickup.behind>=2?'trail':'other';
+        totals[group+'Draw']++;
+        if(f.pickup.options.some(isRare))totals[group+'Rare']++
+      }
+      if(f.pickup?.full)totals.fullPacks++;
+      if(f.duel?.offered)totals.poorDraws++;
+      if(f.duel?.poorLead){
+        totals.poorPicks++;poor=true;
+        if(f.duel.change>0)totals.poorLoss++
+      }
+      if(f.duel?.rescue){
+        totals.creditUses++;totals.bets++;
+        if(f.duel.rescue.after>f.duel.rescue.balance)totals.creditWins++
+      }
+      if(f.duel?.after<0){negative=true;totals.duelDebts++}
+      if(f.encounter){
+        const e=f.encounter;
+        if(e.kind==='solo'||e.kind==='duel')challenges[Math.floor((i-1)/10)]++;
+        if(e.kind==='duel'&&e.team)totals.duelTeams++;
+        if(e.kind==='boss'){sawBoss=true;if(e.starless)totals.bossEmpty++}
+        if(e.kind==='trick')sawTrick=true;
+        if(e.kind==='boss'&&e.title==='Lucky escape')totals.bossGood++;
+        if(e.kind==='solo'){
+          visitors.add(f.p>>1);
+          if(f.path.at(-1)==='p63')totals.soloWest++;else totals.soloEast++;
+          if(e.title==='Item')totals.soloItems++;
+          if(e.title==='Movement')totals.soloMove++
+        }
+      }
+      if(f.extraStep){hits.lucky++;totals.spins++;totals.extraRolls++}
+      if(f.spin)totals.spins++;
+      if(f.spin==='jackpot')totals.jackpots++;
+      if(f.spin==='rivals')totals.transfers++;
+      if(f.landed==='lucky'||f.landed==='unlucky')totals.luckCoins+=f.delta-f.transfer;
+      if(f.modifier>0)totals.boosts++;
+      if(f.modifier<0)totals.slows++;
+      for(const v of f.visits){
+        hits[v.type]++;
+        if(v.adjustment)totals.shopUses++;
+        if(v.type==='shop'){
+          totals[['westShop','eastShop','southShop'][v.shop]]++;
+          if(v.stock.some(id=>goods[id][2]<=v.balance))totals.couldBuy++;
+          if(v.balance>=v.price)totals.shopFunded++;
+          for(const n of [4,8,12])if(v.balance>=v.price+n)totals['spare'+n]++
+        }
+        if(v.type!=='casino')continue;
+        if(f.landed==='lucky'&&v.step===f.roll){
+          totals.luckyAfter++;
+          if(!v.after&&f.delta>0)totals.recovered++
+        }
+        if(v.credit){
+          totals.creditUses++;if(v.after>v.balance)totals.creditWins++;
+          if(v.after<0)negative=true
+        }
+        if(!v.credit&&v.balance<v.price){
+          totals.shortFunds++;
+          if(v.balance<=presets(v.price)[0])totals.onlyAll++
+        }
+        if(v.offer)totals.offers++;
+        if(v.closing&&v.eligible){
+          totals.closingEligible++;
+          if(v.offer){totals.closingOffers++;closingOffer=true}
+          if(v.target)totals.closingBets++
+        }
+        if(v.offer&&v.late&&v.behind>=2){
+          opportunity=true;totals.lateChances++;
+          if(v.starChange>=2)totals.lateWins++
+        }
+        if(v.target){
+          totals.starBets++;
+          if(v.starChange>0){totals.starWins++;totals.starGain+=v.starChange}
+          else totals.starLost-=v.starChange
+        }
+        totals.bets+=v.bets.length+Number(!!v.target)+Number(v.pressed);if(v.pressed)totals.presses++;
+        if(v.balance>0&&v.after===0)totals.emptyWallet++;
+        if(v.balance<v.price&&v.after>=v.price)totals.up++;
+        if(v.balance>=v.price&&v.after<v.price)totals.down++;
+        totals.net+=v.after-v.balance
+      }
+      for(const c of f.starChecks){
+        if(!c.short)totals.stars++;else totals.miss++;
+        if(c.swing===1)totals.helped++;
+        if(c.swing===-1)totals.hurt++
+      }
+    }
+    if(sawBoss)totals.bossMatches++;if(sawTrick)totals.trickMatches++;
+    totals.tiedRounds+=challenges.filter(x=>x>1).length;
+    totals.soloTeams+=visitors.size;
+    if(visitors.size)totals.soloMatches++;
+    if(poor)totals.poorMatches++;
+    if(negative)totals.debtMatches++;
+    if(game.at(-1).coins.some(c=>c<0))totals.endDebt++;
+    if(opportunity)totals.lateMatches++;
+    if(closingOffer)totals.closingMatches++;
+    totals.starless+=game.at(-1).scores.filter(v=>!v).length
+  }
+  for(const k in hits)hits[k]/=n;
+  for(const k in totals)totals[k]/=n;
+  return {hits,...totals,examples}
+}
+function estimateTime(){
+  const r=rules.rounds,turn=$('seconds').valueAsNumber,breakTime=$('breakTime').valueAsNumber;
+  $('turnCount').textContent=(10*r)+' turns and '+r+' minigames';
+  const duration=r*(10*turn+breakTime)+stats.bets*betSeconds()+encounterTime(stats);
+  $('estimate').textContent=turn>=0&&breakTime>=0&&Number.isFinite(duration)
+    ?'Estimated play time · '+Math.round(duration/60)+' min'
+    :'Enter both averages to see the estimate.';
+}
+$('timing').oninput=estimateTime;
+const cache=new Map(),betSeconds=()=>+$('duration').value;
+let selectedLayout=1,variants;
+function updateEconomy(){
+  const number=id=>+$(id).value;
+  const rounds=number('rounds'),automatic=rounds>20?1:2;
+  $('rise').options[0].textContent='Auto (+'+automatic+')';
+  rules={rareBoost:number('rareBoost'),leader:$('leader').value,profile:number('profile'),targetLeader:!!number('target'),credit:number('credit'),finalRate:number('finalRate')/100,luck:number('luck'),switchPick:!!number('switchRule'),press:$('pressRule').value,rounds,rise:number('rise')||automatic,start:number('cost'),gain:number('gain'),loss:number('gain'),price:number('cost'),policy:number('policy'),
+    scale:$('scale').value,takeStar:number('takeStar'),stake:number('stake'),edge:number('edge')};
+  $('priceGuide').innerHTML='<strong>Star price → stakes</strong>'+[15,25,35,45].map(price=>'<span>★ '+price+' → '+presets(price).join(' / ')+'</span>').join('');
+  $('candidate').querySelector('[value=match]').textContent=rules.rounds+'-round match';
+  $('time').max=rules.rounds*10;
+  types.blue[3]='Gain '+rules.gain+' coins.';
+  types.red[3]='Lose up to '+rules.loss+' coins.';
+  types.casino[3]='J costs one extra step and commits you to at least one wager.';
+  layout();lastBoard=-1;
+  variants=[false,true].map(second=>{
+    rules.second=second;assignSpaces();
+    const key=JSON.stringify([rules,number('radius'),number('rate')]);
+    if(!cache.has(key))cache.set(key,sample(500,number('radius'),number('rate')));
+    return cache.get(key)
+  });
+  drawTable();restart()
+}
+function encounterTime(v){
+  return ['solo','duel','boss','trick'].reduce((s,k)=>s+v.hits[k]*Math.max(0,+$(k+'Time').value),0)
+}
+function formatSeconds(n){
+  const t=Math.round(n);
+  return (t>=60?Math.floor(t/60)+'m ':'')+(t%60)+'s'
+}
+function drawTable(){
+  rules.second=!!selectedLayout;assignSpaces();lastBoard=-1;
+  stats=variants[selectedLayout];
+  const selectedLuck=rules.luck;
+  estimateTime();
+  types.lucky[3]=['Count only.','Gain 4, 6 or 8 coins.','Spin the Lucky wheel. A 5% jackpot pays 20 coins.'][selectedLuck];
+  types.unlucky[3]=['Count only.','Lose 4, 6 or 8 coins.','Spin the Unlucky wheel. A 5% result takes half the team balance.'][selectedLuck];
+  const rareRate=k=>stats[k+'Draw']?(stats[k+'Rare']/stats[k+'Draw']*100).toFixed(1)+'%':'No draws';
+  $('rareStats').textContent='500 matches · Two or more stars behind '+rareRate('trail')+' · Other teams '+rareRate('other');
+  $('shopStats').textContent='Shop passes per match · West '+stats.westShop.toFixed(1)+' · East '+stats.eastShop.toFixed(1)+' · South '+stats.southShop.toFixed(1);
+  const labels=['Solo','Teams trying Solo','Duel','Boss','Trickster','Time added'];
+  $('access').innerHTML='<table><thead><tr><th>Per match</th>'+labels.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+variants.map((v,i)=>{
+    const cells=[v.hits.solo.toFixed(1),v.soloTeams.toFixed(1)+' / 5',v.hits.duel.toFixed(1),v.hits.boss.toFixed(1),v.hits.trick.toFixed(1),formatSeconds(encounterTime(v))];
+    return '<tr class="'+(i===selectedLayout?'active':'')+'"><td><button data-policy="'+i+'" aria-pressed="'+(i===selectedLayout)+'">'+(i?'2 Solo spaces':'1 Solo space')+'</button></td>'+cells.map((x,j)=>'<td data-label="'+labels[j]+'">'+x+'</td>').join('')+'</tr>'
+  }).join('')+'</tbody></table>';
+  $('note').textContent=(rules.second?'Solo landings · '+stats.soloWest.toFixed(2)+' before H and '+stats.soloEast.toFixed(2)+' east of E. ':'Solo sits east of E. ')+stats.tiedRounds.toFixed(1)+' rounds per match have multiple Solo or Duel challenges. A second Solo space adds about '+formatSeconds(encounterTime(variants[1])-encounterTime(variants[0]))+' at the times below.';
+  $('closingSummary').textContent='Star offers · 10% → '+(rules.finalRate?$('finalRate').value+'%':'12% → 15% → 18%');
+  $('debtStat').textContent=(stats.debtMatches*100).toFixed(1)+'% of matches saw debt';
+  $('leaderData').textContent='A leader below five coins appeared on '+Math.round(500*stats.poorDraws)+' shortlists, was picked '+Math.round(500*stats.poorPicks)+' times and lost coins in '+Math.round(500*stats.poorLoss)+' of those Duels.';
+  $('debtData').textContent='Of 500 matches · '+Math.round(stats.debtMatches*500)+' had debt · '+Math.round(stats.endDebt*500)+' ended with debt · '+Math.round(stats.creditUses*500)+' credit bets · '+Math.round(stats.creditWins*500)+' won.';
+  $('closingData').textContent='Rounds '+(rules.rounds-2)+'–'+rules.rounds+' · '+(stats.closingMatches*100).toFixed(1)+'% of matches saw a star offer. Per match · '+stats.closingEligible.toFixed(2)+' eligible visits · '+stats.closingOffers.toFixed(2)+' offers · '+stats.closingBets.toFixed(2)+' accepted.';
+  $('coverage').textContent='Per match · '+stats.hits.casino.toFixed(1)+' visits · '+stats.bets.toFixed(1)+' bets · '+stats.offers.toFixed(1)+' star offers · '+stats.emptyWallet.toFixed(1)+' wallets emptied.'+(stats.shortFunds?' On '+(100*stats.onlyAll/stats.shortFunds).toFixed(1)+'% of visits short of star money, the minimum requires the full balance.':'');
+}
+$('durations').oninput=drawTable;
+$('access').onclick=e=>{
+  const button=e.target.closest('[data-policy]');
+  if(!button||+button.dataset.policy===selectedLayout)return;
+  selectedLayout=+button.dataset.policy;
+  drawTable();restart();
+  $('access').querySelector('[aria-pressed=true]').focus({preventScroll:true})
+};
+$('rareBoost').onchange=$('leader').onchange=$('target').onchange=$('profile').onchange=$('credit').onchange=$('finalRate').onchange=updateEconomy;
+$('topDemo').onclick=()=>{$('emptyExample').checked=false;$('topExample').checked=true;example('duel')};
+$('broke').onclick=()=>{$('topExample').checked=false;$('emptyExample').checked=true;example('duel')};
+$('endVault').onclick=()=>openPractice(true);
+$('boardInputs').onchange=updateEconomy;
+$('inputs').onchange=e=>e.target.id==='duration'?drawTable():updateEconomy();
+$('defaults').onclick=()=>{
+  selectedLayout=1;isolate='future';
+  for(const [key,value] of Object.entries({rareBoost:1.5,leader:'all',target:0,credit:2,profile:0,finalRate:0,luck:2,soloTime:20,duelTime:30,bossTime:10,trickTime:5,rounds:20,gain:3,cost:15,rise:0,policy:2,rate:2,radius:6,stake:2,edge:0.02,scale:'gradual',takeStar:3,duration:8,pressRule:'both',switchRule:1}))$(key).value=value;
+  updateEconomy()
+};
+const practiceDeck=encounterDeck(Math.random);
+const bossMenu=[...bossEffects,['Lucky escape','The landing team gains a star. The active star stays put.'],['Pay or split','Spend 10 team coins or have both partners lose two steps on their next rolls.']];
+const trickMenu=[...tricks,['Crossed wires','Exchange places with your own teammate.'],['Loose change','Drop up to 4 coins. Your teammate can recover them at the next shop.']];
+let eventLab;
+function testEffect(ctx,kind,p,index,variant=0){
+  const boss=kind==='boss',s={...ctx,coins:ctx.coins.slice(),scores:ctx.scores.slice(),pos:ctx.pos.slice(),counts:ctx.counts.slice()};
+  const me=p>>1,rand=randomSource(ctx.seed+index*711);
+  const pick=list=>list[Math.floor(rand()*list.length)],other=pick(s.pos.map((_,i)=>i).filter(i=>(i>>1)!==me));
+  const order=s.scores.map((_,i)=>i).sort((a,b)=>s.scores[b]-s.scores[a]||s.coins[b]-s.coins[a]||a-b);
+  const leader=order[0],take=(t,v)=>{const amt=Math.min(v,Math.max(0,s.coins[t]));s.coins[t]-=amt;return amt};
+  let msg='',buttons=[];
+  if(boss){
+    switch(index){
+      case 0:{
+        const sum=s.coins.reduce((a,b)=>a+Math.max(0,b),0);
+        s.coins=s.coins.map((c,i)=>Math.min(c,0)+Math.floor(sum/5)+(order.indexOf(i)>=5-sum%5?1:0));
+        msg='Shared '+sum+' coins. Any remainder goes to lower-ranked teams first. Debts count against the new shares.';break
+      }
+      case 1:{
+        if(s.scores[me]){s.scores[me]--;msg='Team '+(me+1)+' loses one star. The asking price stays the same.'}
+        else{buttons=['Take up to 10 coins','No penalty'];msg=variant?'No star to take. Team escapes.':'No star to take. Team loses '+take(me,10)+' coins instead.'}
+        break
+      }
+      case 2:{
+        buttons=['Half','Quarter','Half, cap at 10'];
+        let total=0;
+        s.coins.forEach((c,i)=>total+=take(i,Math.min(variant===2?10:Infinity,Math.floor(Math.max(0,c)/(variant===1?4:2)))));
+        msg='The bank takes '+total+' coins across the board. Fractions round down.';break
+      }
+      case 3:{
+        buttons=['Landing team fails','Both leaders fail','All survive'];
+        const losers=variant===0?[me]:variant===1?order.slice(0,2):[];
+        for(const i of losers)take(i,8);
+        msg='Example outcome only. Each losing team pays up to 8 coins once.';break
+      }
+      case 4:{
+        buttons=['All players','Swap partners only'];
+        if(variant)s.pos=ctx.pos.map((_,i)=>ctx.pos[i^1]);
+        else{
+          for(let j=s.pos.length-1;j>0;j--){const i=Math.floor(rand()*j);[s.pos[j],s.pos[i]]=[s.pos[i],s.pos[j]]}
+        }
+        msg='Positions change immediately. No landing effects. Players arriving on the star can check again at their next turn.';break
+      }
+      case 5:{
+        buttons=['Double','Add 10','Add 5'];
+        s.price=variant?s.price+(variant===1?10:5):s.price*2;
+        msg='Trial duration · Until the next purchase or the end of the next round. The usual increase uses the original price.';break
+      }
+      case 6:{
+        buttons=['Post bounty','Preview collection'];
+        const tied=order.filter(i=>s.scores[i]===s.scores[leader]&&s.coins[i]===s.coins[leader]);
+        const hunter=order.find(i=>!tied.includes(i));
+        msg='For two rounds, beat a marked team in a Duel to win 10 extra coins from the bank. Marked · '+tied.map(i=>'Team '+(i+1)).join(', ');
+        if(hunter==null)msg='Everyone tied. Redraw the event.';
+        else if(variant){s.coins[hunter]+=10;msg='Team '+(hunter+1)+' wins the bounty. Only the bonus is shown.'}
+        break
+      }
+      case 7:s.scores[me]++;msg='A 5% escape. Team '+(me+1)+' gains one star.';break;
+      case 8:{
+        buttons=['Pay 10','Both lose 2 steps'];
+        if(!variant&&s.coins[me]>=10){take(me,10);msg='Team '+(me+1)+' pays to preserve both rolls.'}
+        else msg=(variant?'':'Not enough coins. ')+'Both next rolls lose 2 steps, minimum 1. This preview leaves the dice unchanged.';
+        break
+      }
+    }
+  }else{
+    const foe=other>>1;
+    switch(index){
+      case 0:case 7:{
+        const t=index===7?p^1:other;
+        [s.pos[p],s.pos[t]]=[s.pos[t],s.pos[p]];
+        msg='Players '+actors[p]+' and '+actors[t]+' trade places. Check any star arrival on the next turn.';break
+      }
+      case 1:{
+        buttons=['Swap one item','Exchange bags','Redraw if empty'];
+        if(variant===1){[s.counts[p],s.counts[other]]=[s.counts[other],s.counts[p]];msg='Players '+actors[p]+' and '+actors[other]+' trade bags, including empty ones.'}
+        else if(s.counts[p]&&s.counts[other])msg='Players '+actors[p]+' and '+actors[other]+' exchange one random item each. Bag sizes stay the same.';
+        else if(variant===2)msg='An empty bag prevents the swap. Draw another effect.';
+        else msg='An empty bag prevents the swap. Team '+(me+1)+' pays '+take(me,3)+' coins instead.';
+        break
+      }
+      case 2:msg=ctx.round===ctx.rounds?'No next roll. Redraw this effect.':'Player '+actors[p]+' retraces their trail next turn. Only the final space resolves.';break;
+      case 3:{
+        if(s.counts[p]>=3||s.coins[me]<5)msg='No room or fewer than 5 coins. Redraw this effect.';
+        else{take(me,5);s.counts[p]++;msg='Player '+actors[p]+' receives a random common item for 5 coins.'}
+        break
+      }
+      case 4:{const amt=take(me,4);s.coins[foe]+=amt;msg='Team '+(me+1)+' hands '+amt+' coins to Team '+(foe+1)+'.';break}
+      case 5:{
+        const bit=pick([1,2].filter(v=>!(ctx.used&v)));
+        if(!bit)msg='Both levers are locked. Redraw this effect.';
+        else{
+          if(bit===1)Object.assign(s,rotateState(s));else s.mask^=2;
+          s.used|=bit;msg='Lever '+bit+' activates and locks. '+(bit===1?'The platform carries its riders and star sites.':'The west bridge reverses.')
+        }
+        break
+      }
+      case 6:{
+        const choices=signalSites(boards[s.mask],s.sites,s.now,s.next);
+        s.now=pick(choices);msg='The active star moves '+boards[s.mask].dist[ctx.now][s.now]+' forward steps. The price and next site stay the same.';break
+      }
+      case 8:{const amt=take(me,4);msg='The team drops '+amt+' coins. Player '+actors[p^1]+' can recover them by passing a shop before the end of the next round.';break}
+    }
+  }
+  return {s,msg,buttons}
+}
+function eventMenuFor(k){return k==='boss'?bossMenu:trickMenu}
+function openEvents(kind,draw){
+  if(playing){stop();render()}
+  eventLab={kind,variant:0,cursor:-1};
+  if(!draw){
+    eventLab.cursor=0;
+    draw=landingFor(kind,0);
+    if(!draw)return
+  }
+  $('anotherLanding').disabled=!stats.examples[kind].length;
+  eventLab.draw=draw;
+  eventLab.index=eventMenuFor(kind).findIndex(row=>row[0]===draw.title);
+  paintEvent();
+  if(!$('eventsLab').open)$('eventsLab').showModal()
+}
+function landingFor(k,i){
+  const info=stats.examples[k][i];if(!info)return null;
+  const [n,t]=info;
+  return simulate(n,+$('radius').value,sampleDecisions(n),{},+$('rate').value)[t].encounter
+}
+function paintEvent(){
+  const {kind,draw,index,variant}=eventLab,ctx=draw.context;
+  const menu=eventMenuFor(kind),boss=kind==='boss',role=boss?'Boss':'Trickster';
+  const {s,msg,buttons}=testEffect(ctx,kind,draw.p,index,variant);
+  $('eventsTitle').textContent=role+' encounters';
+  for(const b of $('eventTypes').children)if(b.dataset.role)b.setAttribute('aria-pressed',b.dataset.role===kind);
+  $('eventFrequency').textContent=(stats[kind+'Matches']*100).toFixed(0)+'% of matches · '+stats.hits[kind].toFixed(2)+' per match';
+  $('eventWhere').textContent='Round '+ctx.round+' of '+ctx.rounds+' · Player '+actors[draw.p]+' · Team '+((draw.p>>1)+1);
+  $('eventMenu').innerHTML=menu.map(([name],i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+name+(i>=(boss?8:7)?' · New idea':'')+'</option>').join('');
+  $('eventCopy').textContent=menu[index][1];
+  $('eventButtons').innerHTML=buttons.map((b,i)=>'<button data-variant="'+i+'" aria-pressed="'+(i===variant)+'">'+b+'</button>').join('');
+  const affordable=x=>x.coins.filter(c=>c>=x.price).length;
+  const steps=(x,i)=>Math.min(...x.pos.slice(i*2,i*2+2).map(k=>boards[x.mask].dist[k][x.now]));
+  const cell=(a,b)=>'<td class="'+(a===b?'':'changed')+'">'+a+(a===b?'':' → '+b)+'</td>';
+  const heading=['Team','Coins','Stars','Items','Nearest pawn'].map(x=>'<th>'+x+'</th>').join('');
+  const rows=ctx.coins.map((_,i)=>'<tr class="'+(i===(draw.p>>1)?'landed':'')+'"><td>'+(i+1)+(i===(draw.p>>1)?' · Here':'')+'</td>'+cell(ctx.coins[i],s.coins[i])+cell(ctx.scores[i],s.scores[i])+cell(ctx.counts[2*i]+ctx.counts[2*i+1],s.counts[2*i]+s.counts[2*i+1])+cell(steps(ctx,i),steps(s,i))+'</tr>').join('');
+  $('eventLedger').innerHTML='<div class="row spread"><strong>Star price · '+ctx.price+(s.price===ctx.price?'':' → '+s.price)+'</strong><span>Teams able to buy · '+affordable(ctx)+' → '+affordable(s)+'</span></div><table><thead><tr>'+heading+'</tr></thead><tbody>'+rows+'</tbody></table><small>Nearest pawn shows steps to the active star. Items are counts across both bags.</small>';
+  $('eventResult').textContent=msg;
+}
+$('eventTypes').onclick=e=>{if(e.target.dataset.role)openEvents(e.target.dataset.role)};
+$('eventMenu').onchange=e=>{eventLab.index=+e.target.value;eventLab.variant=0;paintEvent()};
+$('eventButtons').onclick=e=>{if(e.target.dataset.variant!=null){eventLab.variant=+e.target.dataset.variant;paintEvent()}};
+$('anotherLanding').onclick=()=>{
+  const x=eventLab;x.cursor=(x.cursor+1)%stats.examples[x.kind].length;
+  x.draw=landingFor(x.kind,x.cursor);paintEvent()
+};
+$('drawEvent').onclick=()=>{
+  const x=eventLab,d=practiceDeck(x.kind,x.draw.p,x.draw.context);
+  x.index=eventMenuFor(x.kind).findIndex(r=>r[0]===d.title);x.variant=0;paintEvent()
+};
+$('currentEvent').onclick=()=>{
+  const x=eventLab;x.index=eventMenuFor(x.kind).findIndex(r=>r[0]===x.draw.title);x.variant=0;paintEvent()
+};
+
+$('endEvents').onclick=()=>$('eventsLab').close();
+let activeDraw,opponent,stake,spinTimer,sideBets,ownName;
+function example(kind,hard=false){
+  if(kind==='boss'||kind==='trick')return openEvents(kind);
+  const round=+$('phaseExample').value;
+  const state={round,rounds:20,price:round===4?15:round===11?25:35,coins:[35,40,8,48,50],scores:[2,4,1,3,2],items:[2,1,0,2,1],sizes:[2,2,2,2,$('oddExample').checked?1:2]};
+  if(kind==='duel'&&$('emptyExample').checked)state.coins[0]=0;
+  if(kind==='duel'&&$('topExample').checked){state.coins[1]=0;state.coins[2]=3}
+  const draw=practiceDeck(kind,0,state);
+  draw.extraMarket=$('extraExample').checked||Math.random()<.2;
+  if(hard)draw.hard=true;
+  showEncounter(draw,true)
+}
+function showEncounter(draw,practice=false){
+  if(draw.kind==='boss'||draw.kind==='trick')return openEvents(draw.kind,draw);
+  if(playing){stop();render()}
+  clearTimeout(spinTimer);stopClock();
+  activeDraw=draw;opponent=stake=null;
+  const {kind,title,text,options,p,state}=draw;
+  const duel=kind==='duel',solo=kind==='solo';
+  $('encLabel').innerHTML=token(kind)+types[kind][0]+(practice?' · Example':' · Round '+Math.ceil(turn/10)+' · Player '+actors[p]);
+  $('encTitle').textContent=duel?title+' · '+(draw.team?'Team '+((p>>1)+1):'Player '+actors[p]):title;
+  $('encText').textContent=text;
+  $('trySettings').hidden=!practice||!(duel||solo);
+  $('topLabel').hidden=$('emptyLabel').hidden=$('oddLabel').hidden=!duel;
+  $('riskExample').hidden=!solo;
+  $('opponents').innerHTML=duel?options.map((o,i)=>'<button data-opponent="'+i+'">'+o.label+'<small>'+(o.leader?'1st · ':'')+state.scores[o.rival]+' ★ · '+state.coins[o.rival]+' coins'+(draw.team&&!o.paired?' · 1v1':'')+'</small></button>').join('')+'<button id="spinRival">Spin for me</button>':'';
+  $('nextEnc').hidden=!practice;
+  for(const id of ['stakesPanel','audience','resolution'])$(id).replaceChildren();
+  $('choiceText').textContent=duel?'Your team · '+state.scores[p>>1]+' ★ · '+state.coins[p>>1]+' coins · Star price '+state.price+'. Teams ahead are more likely to appear.':solo?'Standard · No penalty for losing.':kind==='boss'?'5% chance of a lucky escape.':'One of seven possible disruptions.';
+  if(solo){
+    ownName='Player '+actors[p];
+    $('stakesPanel').innerHTML='<div class="row"><button data-solo="0">Play standard</button>'+(draw.hard?'<button data-solo="1">Hard · Double reward or lose 5 coins</button>':'')+'</div>'
+  }
+  if(!$('encounter').open)$('encounter').showModal()
+}
+function stakeName(s){
+  return ({item:'Item theft',star:'1 star',swap:'Position swap',ticket:'Casino ticket',dice:'Dice theft',lever:'Remote lever'})[s.kind]||s.amount+(s.amount===1?' coin':' coins')
+}
+function markChoice(el){
+  for(const b of el.parentElement.querySelectorAll('button'))b.setAttribute('aria-pressed',String(el===b))
+}
+function chooseRival(i){
+  const d=activeDraw;
+  opponent=d.options[i];
+  const {label,paired,stakes}=opponent;
+  ownName=paired?'Team '+((d.p>>1)+1):'Player '+actors[d.p];
+  for(const b of $('opponents').children)b.disabled=true;
+  const chosen=$('opponents').children[i];markChoice(chosen);
+  $('choiceText').textContent=ownName+' vs '+label+' · '+(paired?'2 vs 2':d.team?'1 vs 1 · Solo team fallback':'1 vs 1')+' · Star price '+d.state.price;
+  $('stakesPanel').innerHTML=(!stakes.some(s=>s.kind==='coins')?'<p>Only non-coin stakes are available.</p>':Math.min(d.state.coins[d.p>>1],d.state.coins[opponent.rival])<5?'<p>A coin loss can put a team in debt. Debt stops at −10.</p>':'')+'<strong>Choose the stake</strong><div class="row">'+stakes.map((s,i)=>'<button data-stake="'+i+'">'+stakeName(s)+'</button>').join('')+'</div><div id="raisePanel"></div>'
+}
+$('opponents').onclick=e=>{
+  if(opponent)return;
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id!=='spinRival'){chooseRival(+b.dataset.opponent);return}
+  const n=activeDraw.options.length,pick=Math.floor(Math.random()*n);
+  for(const el of $('opponents').children)el.disabled=true;
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return chooseRival(pick);
+  let step=0;
+  function tick(){
+    markChoice($('opponents').children[step%n]);
+    if(step>=2*n+pick){chooseRival(pick);return}
+    spinTimer=setTimeout(tick,70+step++*14)
+  }
+  tick()
+};
+$('stakesPanel').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.hasAttribute('data-solo')){
+    markChoice(b);stake={hard:b.dataset.solo==='1'};
+    return audience()
+  }
+  if(b.hasAttribute('data-stake')){
+    markChoice(b);stake={...opponent.stakes[+b.dataset.stake]};
+    $('audience').replaceChildren();
+    const canRaise=stake.kind==='coins'&&stake.raise>stake.amount;
+    $('raisePanel').innerHTML=canRaise?'<div class="row"><button id="baseStake">Keep '+stake.amount+'</button><label>Raise to <select id="raiseTo">'+Array.from({length:stake.raise-stake.amount},(_,i)=>'<option>'+(stake.raise-i)+'</option>').join('')+'</select></label><button id="askRaise">'+ownName+' asks</button><button id="counterRaise">'+opponent.label+' asks</button></div>':'';
+    if(!canRaise)audience()
+  }else if(b.id==='askRaise'||b.id==='counterRaise'){
+    stake.raise=+$('raiseTo').value;
+    const other=b.id==='askRaise'?opponent.label:ownName;
+    for(const el of $('stakesPanel').querySelectorAll('[data-stake]'))el.disabled=true;
+    $('raisePanel').innerHTML='<strong>'+other+' decides</strong><div class="row"><button id="acceptRaise">Accept '+stake.raise+'</button><button id="baseStake">Keep '+stake.amount+'</button></div>'
+  }else if(b.id==='acceptRaise'||b.id==='baseStake'){
+    if(b.id==='acceptRaise')stake.amount=stake.raise;
+    $('raisePanel').replaceChildren();audience()
+  }
+};
+// An illustrative bank seeds both sides so a single wager can still pay.
+let lockTimer,market;
+function stopClock(){
+  clearInterval(lockTimer);market=null
+}
+function audience(){
+  for(const b of $('stakesPanel').querySelectorAll('button'))b.disabled=true;
+  sideBets={};
+  const {state,p,title}=activeDraw,me=p>>1;
+  const risk=opponent?stakeName(stake):({Coins:'10 coins',Item:'1 item',Movement:'+3 steps'}[title]);
+  const teams=state.coins.map((c,i)=>i).filter(i=>i!==me&&i!==opponent?.rival&&state.coins[i]>0);
+  const a=opponent?ownName:'Win',b=opponent?opponent.label:'Lose';
+  const unit=Math.max(1,Math.round(state.price/10));
+  const extra=activeDraw.extraMarket;
+  market={unit,teams,locked:false,end:0,extra};
+  const sideLabel=opponent?'Photo finish':'Final second';
+  const stakeLabel=stake.hard?'Double '+risk+' or lose 5 coins':opponent?'Final stake · '+risk:'Prize · '+risk;
+  $('audience').innerHTML='<strong>'+stakeLabel+'</strong>'+
+    '<div class="side"><div class="row spread"><strong>Spectator bets</strong><span id="countBet" role="status">Practice · Open</span></div>'+
+    '<div class="row"><button id="startBets">Start 10s countdown</button><button id="lockBets">Lock now</button></div>'+
+    '<p id="prices"></p><small>Returns include stake. Prices move until lock.'+(extra?' '+sideLabel+' pays 3× total.':'')+'</small>'+
+    '<div id="privateBet" '+(teams.length?'':'hidden')+'><div class="row"><b>Phone preview</b><select aria-label="Player" id="viewer">'+
+    teams.flatMap(i=>Array.from({length:state.sizes[i]},(_,n)=>'<option value="'+(2*i+n)+'">Player '+actors[2*i+n]+'</option>')).join('')+'</select><span id="available"></span></div>'+
+    '<div class="row"><select aria-label="Amount" id="amount"></select><select aria-label="Prediction" id="prediction"><option value="1">'+a+'</option><option value="2">'+b+'</option>'+(extra?'<option value="3">'+sideLabel+'</option>':'')+'</select>'+
+    '<button id="reserve">Place bet</button><button id="cancelBet">Cancel bet</button></div><small id="myBet"></small><div id="feedback" role="status"></div></div>'+
+    (teams.length?'':'<p>No eligible spectators</p>')+
+    '<div id="reveal" hidden></div></div>'+
+    '<div id="testResult" hidden>'+(extra?'<label><input id="closeFinish" type="checkbox"> '+sideLabel+'</label>':'')+'<div class="row"><strong>Test result</strong><button data-result="1">'+a+'</button><button data-result="2">'+b+'</button></div></div>';
+  market.names=[a,b,sideLabel];updateMarket();$('audience').scrollIntoView({block:'nearest'})
+}
+function spendable(actor){
+  const team=actor>>1;
+  return activeDraw.state.coins[team]-Object.values(sideBets).reduce((reserved,v)=>reserved+(v.team===team&&v.actor!==actor?v.amount:0),0)
+}
+function submitBet(actor,amount,side){
+  if(!market||market.locked||market.end&&Date.now()>=market.end)return 'Bets are locked.';
+  const team=actor>>1;
+  if(!Number.isInteger(actor)||!market.teams.includes(team)||actor%2>=activeDraw.state.sizes[team])return 'Ineligible spectator.';
+  if(amount===0){delete sideBets[actor];return 'Bet cancelled.'}
+  const available=spendable(actor);
+  if(amount>available)return 'Only '+available+' coins available. Your previous bet is unchanged.';
+  if(![1,2,3].some(k=>Math.min(market.unit*k,available)===amount)||![1,2,3].includes(side)||side===3&&!market.extra)return 'Invalid selection.';
+  sideBets[actor]={team,actor,amount,side};
+  return 'Bet saved.'
+}
+function updateMarket(){
+  const pool=[0,market.unit*2,market.unit*2];
+  for(const v of Object.values(sideBets))if(v.side<3)pool[v.side]+=v.amount;
+  const odds=[0,...[1,2].map(i=>Math.min(3,(pool[1]+pool[2])/pool[i])),3];
+  $('prices').textContent='TV · '+market.names.slice(0,2).map((n,i)=>n+' '+odds[i+1].toFixed(2)+'×').join('  ·  ');
+  for(const v of Object.values(sideBets))v.gross=Math.round(v.amount*odds[v.side]);
+  if(!market.teams.length)return;
+  const actor=+$('viewer').value,bet=sideBets[actor],available=spendable(actor);
+  const amounts=[...new Set([1,2,3].map(k=>Math.min(k*market.unit,available)))].filter(Boolean);
+  if(bet&&!amounts.includes(bet.amount))amounts.push(bet.amount);
+  $('amount').innerHTML=amounts.map(n=>'<option value="'+n+'">'+n+' coins</option>').join('');
+  $('available').textContent='Team '+((actor>>1)+1)+' · '+(available-(bet?.amount||0))+' unreserved';
+  $('prediction').value=bet?.side||1;
+  if(bet)$('amount').value=bet.amount;
+  $('reserve').textContent=bet?'Update bet':'Place bet';
+  $('reserve').disabled=available<=0;
+  $('cancelBet').disabled=!bet;
+  $('myBet').textContent=bet?'Your bet · '+bet.amount+' on '+market.names[bet.side-1]+' · Current return '+bet.gross:'No bet placed. Switch players to preview another phone.';
+}
+function lockBets(){
+  clearInterval(lockTimer);market.locked=true;
+  $('countBet').textContent='Locked';
+  $('countBet').classList.remove('warning');
+  for(const b of $('audience').querySelectorAll('.side button,.side select'))b.disabled=true;
+  $('privateBet').hidden=true;
+  const slips=Object.values(sideBets);
+  $('reveal').innerHTML='<b>Final bets</b>'+(slips.length?slips.map(v=>'<div>Player '+actors[v.actor]+' · '+v.amount+' coins on '+market.names[v.side-1]+' → '+v.gross+' if correct</div>').join(''):' · Everyone passed');
+  $('reveal').hidden=false;
+  $('testResult').hidden=false
+}
+function tickBets(){
+  const remaining=Math.ceil((market.end-Date.now())/1000);
+  if(remaining<=0)return lockBets();
+  $('countBet').classList.toggle('warning',remaining<=3);
+  $('countBet').textContent=(remaining<=3?'Locking in ':'Bets open · ')+remaining+'s'
+}
+$('audience').onchange=e=>{
+  if(!market||market.locked)return;
+  if(market.end&&Date.now()>=market.end)return lockBets();
+  if(e.target.id==='viewer'){$('feedback').textContent='';updateMarket()}
+};
+$('audience').onclick=e=>{
+  const b=e.target.closest('button');if(!b||!market)return;
+  if(!market.locked&&market.end&&Date.now()>=market.end)return lockBets();
+  if(b.id==='reserve'||b.id==='cancelBet'){
+    $('feedback').textContent=submitBet(+$('viewer').value,b.id==='reserve'?+$('amount').value:0,+$('prediction').value);
+    updateMarket();return
+  }
+  if(b.id==='startBets'){
+    b.disabled=true;market.end=Date.now()+10000;tickBets();
+    lockTimer=setInterval(tickBets,100);return
+  }
+  if(b.id==='lockBets')return lockBets();
+  if(!market.locked||!b.dataset.result)return;
+  const extra=$('closeFinish')?.checked;
+  for(const btn of $('audience').querySelectorAll('button,input'))btn.disabled=true;
+  const win=b.dataset.result==='1';
+  const winner=win?ownName:opponent?.label;
+  const reward=({Coins:['10 coins','20 coins'],Item:['1 item','2 items'],Movement:['+3 steps','+6 steps']})[activeDraw.title];
+  const {state,p}=activeDraw;
+  const other=win?opponent?.label:ownName;
+  const effect=opponent?({swap:'may swap positions with '+other,lever:'can trigger a remote lever',ticket:'wins a free casino wager',dice:'takes 3 steps from the next roll of '+other,item:'chooses one item from '+other})[stake.kind]:null;
+  const result=opponent?winner+' '+(effect||'wins '+stakeName(stake)+' from '+other):win?ownName+' wins '+reward[+stake.hard]:stake.hard?'Team loses 5 coins':'No reward';
+  const net={};
+  for(const v of Object.values(sideBets)){
+    const correct=v.side===3?extra:v.side===+b.dataset.result;
+    net[v.team]=(net[v.team]||0)+(correct?v.gross:0)-v.amount
+  }
+  const side=Object.entries(net).map(([t,delta])=>'Team '+(+t+1)+' '+signed(delta)+' → '+(state.coins[t]+delta)+' coins');
+  if(opponent&&stake.kind==='coins'){
+    const n=stake.amount*(win?1:-1);
+    side.unshift('Balances · Team '+((p>>1)+1)+' → '+(state.coins[p>>1]+n)+' · Team '+(opponent.rival+1)+' → '+(state.coins[opponent.rival]-n))
+  }
+  $('resolution').textContent=[result,...side].join(' · ');
+  if(opponent&&stake.kind==='coins'){
+    const loser=win?opponent.rival:p>>1;
+    const balance=state.coins[loser]-stake.amount;
+    if(balance<0&&balance>-10&&!state.usedCredit?.[loser]){
+      const offer=document.createElement('div');
+      const cost=Math.min(5,balance+10);
+      offer.className='row';
+      $('resolution').append(offer);
+      function options(later){
+        offer.innerHTML='<strong>Team '+(loser+1)+' · '+(later?'At the casino':'Casino credit')+' · Risk '+cost+' coins</strong><small>Choose odds, then draw a game. Losing leaves '+(balance-cost)+' coins.</small>'+
+          riskProfiles.map((cfg,i)=>'<button data-credit="'+i+'">'+cfg.label+' · '+['50%','⅓','20%'][i]+' · +'+(cfg.pay*cost)+'</button>').join('')+
+          '<button id="skipCredit">'+(later?'Pass':'Save for casino')+'</button>';
+        offer.onclick=e=>{
+          const b=e.target.closest('button');if(!b)return;
+          if(b.id==='skipCredit'){
+            offer.innerHTML='Balance '+balance+(later?' · Passed':' · Credit unused <button id="laterBet">Preview casino visit</button>');return
+          }
+          if(b.id==='laterBet'){options(true);return}
+          if(!b.hasAttribute('data-credit'))return;
+          const bet=rescueVisit(Math.random,balance,state.price,+b.dataset.credit);
+          offer.textContent=bet.game+' · '+signed(bet.after-balance)+' coins · Balance '+bet.after+(bet.after<0?' · Credit used until debt clears':' · Debt cleared');
+          offer.onclick=null
+        }
+      }
+      options(false)
+    }
+  }
+  $('resolution').scrollIntoView({block:'nearest'})
+};
+$('tools').onclick=e=>{const b=e.target.closest('[data-demo]');if(b)example(b.dataset.demo)};
+$('topExample').onchange=$('emptyExample').onchange=$('extraExample').onchange=$('phaseExample').onchange=$('oddExample').onchange=()=>example(activeDraw.kind);
+$('riskExample').onclick=()=>example('solo',true);
+$('nextEnc').onclick=()=>example(activeDraw.kind);
+$('closeEnc').onclick=()=>$('encounter').close();
+$('encounter').onclose=()=>{clearTimeout(spinTimer);stopClock()};
+$('outcome').onclick=e=>{if(e.target.id==='reviewEnc')showEncounter(frames[turn].encounter)};
+for(const b of $('tools').querySelectorAll('[data-demo]'))b.insertAdjacentHTML('afterbegin',token(b.dataset.demo));
+let demo;
+function newVisit(comeback){
+  demo={comeback,coins:17,stars:comeback?3:1,price:comeback?35:25,log:[],phase:'fork'};
+  showVisit();
+  if(!$('practice').open)$('practice').showModal()
+}
+function showVisit(){
+  const {game,coins,stars,log,comeback,price,phase,target,winning,picked}=demo;
+  const atFork=phase==='fork',finished=phase==='end';
+  $('trialTitle').textContent=atFork?'Fork J':finished?'Visit complete':target?'Star vaults':'Casino';
+  $('scene').innerHTML=comeback?
+    '<b>Round 18 of 20</b> · The leader has 5 ★ and 13 coins. You started with 3 ★ and 17 coins. Coins break a tie.':
+    '<b>Race to the star</b> · Your teammate is heading for a '+price+'-coin star. Your team started with 17 coins.';
+  $('wallet').textContent=coins+' coins · '+stars+' ★'+(phase==='coins'?' · '+(3-log.length)+' bets left':'');
+  $('approach').hidden=!atFork;
+  $('minimum').textContent=atFork?'Minimum '+Math.min(coins,presets(price)[0])+' coins · Star price '+price:'';
+  $('profile').hidden=!game||!!target;
+  $('profile').innerHTML='';
+  if(game&&!target){
+    const win=chance(game,rules.edge);
+    $('profile').innerHTML='<b>'+game.name+' · coin payout model</b>Win '+(100*win).toFixed(1)+'% · Profit '+game.pay+'× stake · Lose '+(100*(1-win-game.push)).toFixed(1)+'%'+(game.push?' · Tie 10%':'')
+  }
+  $('starOptions').hidden=phase!=='offer';
+  $('vaultPanel').hidden=!target;
+  $('pressOptions').hidden=phase!=='press';
+  if(target){
+    const n=target+1,stay=phase==='switch',shown=!stay&&phase!=='pick';
+    const risk=1;
+    $('vaultTitle').textContent=stay?'Vault '+(demo.opened+1)+' was empty. Stay or switch?':phase==='pick'?'Pick one of '+n+' vaults. Risk '+risk+' ★.':demo.opened===winning?'The random reveal opened the prize. You lost one star.':picked===winning?'You found the prize.':'The prize was in vault '+(winning+1)+'.';
+    $('vaults').innerHTML=Array.from({length:n},(_,i)=>{
+      const opened=i===demo.opened;
+      const name=shown?(winning===i?'Prize':'Empty'):opened?'Empty':stay?(picked===i?'Stay':'Switch'):'Pick';
+      return '<button data-vault="'+i+'" class="'+(shown&&winning===i?'won ':'')+(picked===i?'picked ':'')+(opened?'opened':'')+'" '+(shown||opened?'disabled':'')+'>Vault '+(i+1)+'<br>'+name+'</button>'
+    }).join('');
+    if(phase==='press'){
+      $('press').textContent=demo.first===2?'Risk 1 more star':'Double or nothing';
+      const amount=1;
+      $('risk').textContent='Stop at '+stars+' ★ or risk '+amount+' ★ on one final 50/50 pick. Win to finish with '+(stars+amount)+' ★. Lose to finish with '+(stars-amount)+' ★.'
+    }
+  }
+  $('betButtons').hidden=phase!=='coins';
+  if(phase==='coins'){
+    const chips=presets(price);
+    for(const b of $('betButtons').querySelectorAll('[data-chip]')){
+      const i=+b.dataset.chip;
+      b.textContent=i?'Bet '+chips[i-1]:'All-in · '+coins;
+      b.disabled=i?coins<chips[i-1]:!coins
+    }
+  }
+  $('leaveVisit').hidden=phase!=='coins'||!log.length;
+  $('newVisit').hidden=!finished;
+  $('newVisit').textContent=comeback?'Reset 5–3 example':'New visit';
+  let note=coins>=price?'Your team can afford the star.':'Your team is '+(price-coins)+' coins short of the next star.';
+  if(comeback){
+    note=stars>5?'Your team leads on stars.':stars===5?(coins>13?'Level on stars. Your coins put you ahead for now.':'Level on stars. Check the coin totals.'):
+       'Your team trails by '+(5-stars)+' star'+(stars===4?'':'s')+'.';
+  }
+  $('ledger').innerHTML=log.concat([note]).join('<br>');
+  $('scenario').textContent=comeback?'Practice only · This example guarantees a star offer on entry.':'Practice only · Early round · 10% chance of a star offer.'
+}
+
+$('enter').onclick=()=>{
+  if(demo.phase!=='fork'||!demo.coins)return;
+  Object.assign(demo,rollVisit(Math.random,demo.stars,demo.coins));
+  if(demo.comeback)demo.offer=true;
+  demo.phase=demo.offer?'offer':'coins';
+  showVisit()
+};
+$('bypass').onclick=()=>{
+  demo.phase='end';demo.log.push('You saved one step. The game stays hidden.');showVisit()
+};
+$('decline').onclick=()=>{
+  if(demo.phase!=='offer')return;
+  demo.phase='coins';showVisit()
+};
+function pickVault(target,pressing=false){
+  Object.assign(demo,{target,pressing,opened:-1,winning:Math.floor(Math.random()*(target+1)),picked:null,phase:'pick'});
+  showVisit()
+}
+$('starOptions').onclick=e=>{
+  const b=e.target.closest('[data-target]');
+  if(!b||b.hidden||demo.phase!=='offer'||demo.stars<1||!demo.coins)return;
+  pickVault(+b.dataset.target)
+};
+$('vaults').onclick=e=>{
+  const b=e.target.closest('[data-vault]');
+  if(!b||b.disabled||!['pick','switch'].includes(demo.phase))return;
+  const d=demo;
+  if(d.phase==='switch')d.log.push(+b.dataset.vault===d.picked?'Stayed':'Switched');
+  d.picked=+b.dataset.vault;
+  if(d.phase==='pick'&&d.target===2){
+    const others=[0,1,2].filter(i=>i!==d.picked);
+    d.opened=others[Math.floor(Math.random()*2)];
+    if(d.opened!==d.winning){d.phase='switch';showVisit();return}
+  }
+  const win=d.picked===d.winning;
+  const delta=d.pressing?(win?1:-1):win?d.target:-1;
+  d.stars+=delta;
+  d.log.push((d.pressing?'Final pick':'First pick')+' · Vault '+(d.picked+1)+' · '+signed(delta)+' ★');
+  if(!d.pressing)d.first=delta;
+  d.phase=!d.pressing&&d.stars>=1?'press':'end';
+  if(!d.pressing&&!d.stars)d.log.push('No star left for a second wager.');
+  showVisit()
+};
+$('bank').onclick=()=>{if(demo.phase==='press'){demo.phase='end';showVisit()}};
+$('press').onclick=()=>{if(demo.phase==='press')pickVault(1,true)};
+function openPractice(guaranteed){
+  if(playing){stop();render()}
+
+  newVisit(guaranteed)
+}
+$('try').onclick=()=>openPractice(false);
+$('example').onclick=()=>openPractice(true);
+$('newVisit').onclick=()=>newVisit(demo.comeback);
+$('leaveVisit').onclick=()=>{if(demo.phase==='coins'&&demo.log.length){demo.phase='end';demo.log.push('You left the casino.');showVisit()}};
+$('closeVisit').onclick=()=>$('practice').close();
+$('betButtons').onclick=e=>{
+  const b=e.target.closest('[data-chip]');
+  if(!b||b.disabled||demo.phase!=='coins')return;
+  const d=demo,i=+b.dataset.chip,stake=i?presets(d.price)[i-1]:d.coins;
+  if(stake>d.coins||!stake)return;
+  const delta=payout(d.game,stake,d.rolls[d.log.length],rules.edge);
+  d.coins+=delta;
+  d.log.push('Bet '+stake+' · '+(delta?signed(delta)+' coins':'Tie')+' · Balance '+d.coins);
+  if(!d.coins||d.log.length===3)d.phase='end';
+  showVisit()
+};
+let side=2,angle=0,wheelTimer=null;
+const greens=['#125a47','#328369','#174f59','#3c7960','#1a5751','#35845e','#193e4d','#548765','#926415'];
+const purples=['#573676','#795295','#4c355a','#775078','#49356c','#835381','#352540','#675382','#9a4136'];
+let lab,noticeTimer;
+function announcePickup(text){
+  clearTimeout(noticeTimer);$('announcement').textContent=$('tvNotice').textContent=text;
+  if(text)noticeTimer=setTimeout(()=>$('announcement').textContent=$('tvNotice').textContent='',6000)
+}
+$('tvOnly').onclick=()=>{
+  $('publicCounts').textContent=$('tvItems').textContent;
+  $('publicOnly').showModal()
+};
+$('backToLab').onclick=()=>$('publicOnly').close();
+function defendFromBag(id,whenDone,shared=false){
+  const valid=lab.bags.filter(b=>b.includes(id)&&(shared||b===labBag()));
+  $('otherGuard').hidden=valid.length<2;
+  const label=b=>'Use · '+labName(lab.bags.indexOf(b));
+  $('consumeGuard').textContent=label(valid[0]);
+  if(valid[1])$('otherGuard').textContent=label(valid[1]);
+  const d=$('defendBag'),end=Date.now()+5000;
+  $('defendPrompt').textContent='Use '+goods[id][0]+'?';
+  d.showModal();
+  const finish=use=>{
+    if(!d.open)return;
+    clearInterval(clock);d.close();whenDone(use)
+  };
+  const tick=()=>{
+    const time=Math.ceil((end-Date.now())/1000);
+    if(time<=0)return finish(false);
+    $('bagClock').textContent=time+'s · Save on timeout'
+  };
+  const clock=setInterval(tick,100);tick();
+  $('consumeGuard').onclick=()=>finish(valid[0]);
+  $('otherGuard').onclick=()=>finish(valid[1]);
+  $('keepGuard').onclick=()=>finish(false);
+  d.oncancel=e=>{e.preventDefault();finish(false)}
+}
+function labDraw(){
+  lab.choices=drawItems(lab.round,rules.rounds,Math.random,lab.behind,rules.rareBoost)
+}
+const labCap=()=>lab.pair?3:5;
+const labBag=()=>lab.bags[lab.actor];
+const stockKey=id=>[Math.floor((lab.round-1)/4),lab.tab,id].join('-');
+const availableStock=id=>shelfCount(id)-(lab.sold[stockKey(id)]||0);
+function sendItem(owner,slot,resume=false){
+  const l=lab,dest=l.bags[1-owner],from=l.bags[owner],id=from[slot];
+  if(dest.length>=3){
+    l.request={owner,slot,resume};
+    l.notice=labName(1-owner)+' has a full bag. Choose what to discard to accept '+goods[id][0]+', or decline.';
+    paintLab();return
+  }
+  dest.push(from.splice(slot,1)[0]);
+  l.notice=goods[id][0]+' sent to '+labName(1-owner)+'.';
+  if(resume)return acquire(l.replace-1);
+  paintLab()
+}
+function openLab(tab=0){
+  if(playing){stop();render()}
+  const rounds=rules.rounds;
+  $('shopRound').innerHTML=Array.from({length:rounds},(_,i)=>'<option>'+(i+1)+'</option>').join('');
+  $('partySize').value='2';
+  resetLab(tab);if(tab===4){lab.filter='all';paintLab()}
+  if(!$('storeLab').open)$('storeLab').showModal()
+}
+function resetLab(tab){
+  const pair=$('partySize').value==='2';
+  announcePickup('');
+  $('bags').hidden=false;$('tvOnly').textContent='TV only';
+  lab={behind:0,tab,pair,round:1,actor:0,bags:pair?[[2],[0,13]]:[[2,0,13]],cash:22,price:15,used:false,walking:false,die:0,bonus:0,extra:false,fixed:0,relay:[0,0],sold:{},filter:'new',request:null,visit:-1,picked:false,lever:false,replace:null,rival:14,notice:'Try sending Stride to Player A. Use it before rolling or after seeing the result.'};
+  if(tab===4)lab.filter='all';
+  if(!pair)lab.notice='Solo inventory · Five slots. Relay Baton applies to your own next turn.';
+  $('shopRound').value=1;
+  lab.choices=drawItems(1,rules.rounds,Math.random);
+  paintLab()
+}
+const labName=i=>lab.pair?'Player '+(i?'B':'A'):'Solo';
+function paintLab(){
+  const l=lab,bag=labBag(),turn=labName(l.actor),t=l.tab;
+  const pending=!!(l.replace||l.request);
+  $('shopRound').disabled=pending;$('partySize').disabled=pending;
+  for(const b of $('labTabs').children)b.disabled=pending;
+  const end=Math.min(rules.rounds,Math.ceil(l.round/4)*4);
+  $('shopRound').value=l.round;
+  $('restock').textContent=(end===rules.rounds?'Final stock':'Restock in round '+(end+1))+' · '+['Early','Middle','Late'][Math.floor(3*Math.floor((l.round-1)/4)/Math.ceil(rules.rounds/4))]+' game';
+  for(const b of $('labTabs').children)b.setAttribute('aria-pressed',String(+b.dataset.tab===t));
+  $('turnLabel').textContent=turn+'’s turn';
+  $('labCash').textContent=l.cash+' coins · ★ '+l.price;
+  const steps=l.die?Math.max(1,l.die+l.bonus):0;
+  $('rollInfo').textContent=(l.die?'Rolled '+l.die+' · '+steps+' steps':l.fixed?'Next die · '+l.fixed:'Before roll'+(l.bonus?' · '+signed(l.bonus)+' steps':''))+' · Active '+(l.used?'used':'available');
+  $('loadedLabel').hidden=!bag.includes(20);
+  $('labRoll').disabled=!!l.die||pending;
+  $('labMove').disabled=!l.die||pending||l.walking;
+  if(l.walking)$('rollInfo').textContent='Walking · '+steps+' steps · Active window closed';
+  $('labEnd').disabled=pending;
+  $('labEnd').textContent=l.actor===0&&l.pair?'Next · B':l.round===rules.rounds?'Restart':'Next round';
+  $('labLog').textContent=l.notice;
+  $('trigger').disabled=pending;
+  $('shopIntro').innerHTML=t===4?'<div class="row spread"><b>30 candidates</b><select id="itemFilter" aria-label="Filter catalogue">'+[['new','New and revised'],['all','All 30'],['0','West'],['1','East'],['2','South'],['active','Active'],['passive','Passive'],['reactive','Reactive']].map(([v,label])=>'<option value="'+v+'" '+(l.filter===v?'selected':'')+'>'+label+'</option>').join('')+'</select></div><small>Equip a free sample or test a power in isolation.</small>':t===3?'<b>Choose one free item</b><small>Three different offers. Test one landing per turn.</small>':
+    '<div class="row spread"><b>'+branches[t]+' · '+focus[t]+'</b><button id="enterShop" '+(l.visit>=0||pending?'disabled':'')+'>'+(l.visit===t?'Visiting':l.visit>=0?'Browsing':'Simulate visit')+'</button></div><small>Buy and send items while you’re here. Stock is shared until the next refresh.</small>';
+  const all=[26,27,28,9,29,12,11,18,19,20,21,22,23,24,25,0,1,2,3,4,5,6,7,8,10,13,14,15,16,17];
+  const view=t===4?all.filter(id=>l.filter==='all'||(l.filter==='new'&&(id>=18||[9,11,12].includes(id)))||l.filter===String(regionFor(id))||goods[id][1].toLowerCase()===l.filter):t===3?l.choices:stockFor(t,l.round,rules.rounds,seed);
+  $('stockGrid').classList.toggle('catalog',t===4);
+  $('stockGrid').innerHTML=view.map(id=>{
+    const [name,type,cost,text]=goods[id],which=regionFor(id);
+    const price=t>=3?0:Math.max(0,cost-(bag.includes(14)?4:0));
+    const stock=availableStock(id);
+    const label=t===4?'Equip':t===3?l.picked?'Claimed':'Choose':!stock?'Sold out':l.visit!==t?price+' coins':l.cash<price?'Need '+(price-l.cash)+' more':'Buy · '+price+' coins';
+    const disabled=pending||t<3&&(l.visit!==t||!stock||l.cash<price)||t===3&&l.picked;
+    const detail=t===4?cost+' coins':t===3?'Free':id<3?'Unlimited':stock+' left';
+    return '<div class="tile"><small>'+type+' · '+(id<3?'Common':branches[which])+' · '+detail+'</small><strong>'+name+'</strong><p>'+text+'</p><div class="row"><button data-add="'+id+'" '+(disabled?'disabled':'')+'>'+label+'</button>'+(t===4&&powerIds.includes(id)?'<button data-power="'+id+'">Try</button>':'')+'</div></div>'
+  }).join('');
+  $('tvItems').textContent=l.bags.map((items,i)=>labName(i)+' · '+items.length+'/'+labCap()).join('     |     ');
+  if(t===3){
+    $('shopIntro').innerHTML+='<div class="row"><label>Standings <select id="sampleBehind"><option value="0">Within one star</option><option value="2">2+ stars behind</option></select></label><button id="newDraw">Draw again</button></div>';
+    $('sampleBehind').value=l.behind;$('sampleBehind').disabled=$('newDraw').disabled=pending;
+  }
+  if(pending){$('bags').hidden=false;$('tvOnly').textContent='TV only'}
+  $('tvOnly').disabled=pending;
+  $('bags').innerHTML=l.bags.map((items,owner)=>{
+    const active=owner===l.actor;
+    return '<h3>'+labName(owner)+' · '+items.length+' / '+labCap()+(active?' · Current':'')+'</h3>'+Array.from({length:labCap()},(_,slot)=>{
+      const id=items[slot];
+      if(id==null)return '<div class="slot blank">Empty slot</div>';
+      const [name,type]=goods[id];
+      const button=(cmd,label,off=false)=>'<button data-cmd="'+cmd+'" data-owner="'+owner+'" data-index="'+slot+'" '+(off?'disabled':'')+'>'+label+'</button>';
+      let controls='';
+      if(l.request){
+        if(owner!==l.request.owner)controls=button('approve','Discard & accept')
+      }else if(l.replace){
+        if(active)controls=button('swap','Replace')+(l.pair?button('forward','Send instead'):'')
+      }else{
+        if(active&&type==='Active')controls+=button('use','Use',l.used||l.walking||id===17&&l.lever||id===25&&(l.round+3>rules.rounds||l.cash<5));
+        if(l.pair)controls+=button('send',l.bags[1-owner].length>=3?'Ask to send':'Send')
+      }
+      return '<div class="slot"><span title="'+goods[id][3]+'">'+name+'<small>'+type+'</small></span><div class="actions">'+controls+'</div></div>'
+    }).join('')
+  }).join('')+(l.request?'<button id="declineSend">Decline transfer</button>':l.replace?'<button id="cancelReplace">Pass</button>':'')
+}
+function acquire(id,slot){
+  const l=lab,b=labBag(),buy=l.tab<3;
+  if(buy&&(l.visit!==l.tab||!availableStock(id))||l.tab===3&&l.picked)return;
+  const coupon=buy?b.indexOf(14):-1,price=buy?Math.max(0,goods[id][2]-(coupon>=0?4:0)):0;
+  if(buy&&l.cash<price)return;
+  if(b.length>=labCap()&&coupon<0&&slot==null){
+    l.replace=id+1;l.notice='Full bag. Send or discard an item to make room for '+goods[id][0]+', or cancel.';paintLab();return
+  }
+  if(coupon>=0)b.splice(coupon,1);
+  if(slot!=null)b.splice(slot,1);
+  b.push(id);l.replace=null;l.cash-=price;
+  if(buy||isRare(id))announcePickup((isRare(id)?'Rare · ':'')+labName(l.actor)+(buy?' bought ':' received ')+goods[id][0]);
+  if(buy&&id>=3)l.sold[stockKey(id)]=(l.sold[stockKey(id)]||0)+1;
+  if(l.tab===3){l.picked=true;l.walking=true;if(!l.die)l.die=l.fixed||dieLab()}
+  l.notice=goods[id][0]+' added. '+(buy?(l.cash>=l.price?'Still enough for the star.':'Now '+(l.price-l.cash)+' coins short of the star.'):'Try the item or send it to your teammate.');
+  paintLab()
+}
+function dieLab(){return 1+Math.floor(Math.random()*6)}
+function useLab(slot){
+  const l=lab,b=labBag(),id=b[slot];
+  if(l.walking||l.used||goods[id][1]!=='Active'||id===17&&l.lever)return;
+  b.splice(slot,1);l.used=true;
+  let effect=goods[id][3];
+  if(id===0)l.bonus+=2;
+  if(id===1){
+    const first=l.die||dieLab();l.die=dieLab();effect='Rolled '+first+' → '+l.die+'. The second result stands.'
+  }
+  if(id===3)l.bonus--;
+  if(id===4){const d=dieLab();l.bonus+=d;effect='Extra die · +'+d+' steps.'}
+  if(id===5||id===7){const n=id===5?4:6;if(l.die)l.die=n;else l.fixed=n}
+  if(id===6)l.relay[l.pair?1-l.actor:0]+=4;
+  if(id===20){
+    const n=+$('loadedValue').value;if(l.die)l.die=n;else l.fixed=n;effect='Chosen die · '+n
+  }
+  if(id===25){l.cash-=5;l.deposits??=[];l.deposits.push(l.round+3);effect='5 coins deposited. Collect 15 in round '+(l.round+3)+'.'}
+  if([9,11,18,19,22,23,26,27,28,29].includes(id)){
+    effect='Effect shown in the separate power test.';openPower(id)
+  }
+  if(id===12){const x=Math.floor(Math.random()*3);b.push(x);effect='Took '+goods[x][0]+' from the sample rival.'}
+  if(id===17){l.lever=true;effect='Platform rotated 90° in the example. Lever locked for this round.'}
+  if([8,10].includes(id))effect='Rival effect preview · '+effect;
+  l.notice=goods[id][0]+' · '+effect;paintLab()
+}
+function advanceLab(){
+  const l=lab;
+  if(l.pair&&!l.actor)l.actor=1;
+  else{
+    if(l.round>=rules.rounds)return resetLab(l.tab);
+    l.actor=0;l.round++;l.lever=false
+  }
+  l.walking=false;l.die=l.fixed=0;l.bonus=l.relay[l.actor];l.relay[l.actor]=0;
+  l.visit=-1;l.picked=l.used=false;
+  labDraw();
+  l.notice=labName(l.actor)+' can use one active item.';
+  if(l.deposits?.includes(l.round)){const n=15*l.deposits.filter(r=>r===l.round).length;l.cash+=n;l.deposits=l.deposits.filter(r=>r!==l.round);l.notice='Time Capsule · Collected '+n+' coins.'}
+  paintLab()
+}
+$('storeLab').onclick=e=>{
+  const b=e.target.closest('button');if(!b||b.disabled)return;
+  const l=lab,d=b.dataset;
+  if(b.id==='newDraw'){labDraw();l.picked=false;return paintLab()}
+  if(b.id==='exitLab')return $('storeLab').close();
+  if(b.id==='resetLab')return resetLab(l.tab);
+  if(d.power!=null)return openPower(+d.power);
+  if(d.tab!=null){l.tab=+d.tab;l.replace=null;if(l.tab===4)l.filter='all';paintLab();$('stockGrid').scrollTop=0;return}
+  if(b.id==='labRoll'){l.die=l.fixed||dieLab();l.notice='You can still use an active item before walking if you have one available.'}
+  if(b.id==='labEnd')return advanceLab();
+  if(b.id==='labMove'||b.id==='enterShop'){
+    if(!l.die)l.die=l.fixed||dieLab();
+    l.walking=true;
+    if(b.id==='enterShop')l.visit=l.tab;
+    l.notice=b.id==='enterShop'?'Shop reached. Buy or transfer items. New active items can be used on a later turn.':'Movement started. Transfers and triggered items are still available.'
+  }
+  if(d.add!=null)return acquire(+d.add);
+  if(b.id==='cancelReplace'){l.replace=null;l.notice='Kept your existing inventory.'}
+  if(d.cmd==='swap')return acquire(l.replace-1,+d.index);
+  if(d.cmd==='use')return useLab(+d.index);
+  if(d.cmd==='send'||d.cmd==='forward')return sendItem(+d.owner,+d.index,d.cmd==='forward');
+  if(d.cmd==='approve'){
+    const {owner,slot,resume}=l.request;l.request=null;
+    l.bags[1-owner].splice(+d.index,1);
+    return sendItem(owner,slot,resume)
+  }
+  if(b.id==='declineSend'){
+    l.request=null;l.notice=l.replace?'Transfer declined. Replace an item or pass.':'Transfer declined. Both bags unchanged.'
+  }
+  if(b.id==='trigger'){
+    const {value}= $('hazard'),bag=labBag(),id={attack:2,red:13,blue:16,casino:15}[value];
+    if(value==='loss'){
+      if(!l.bags.some(b=>b.includes(24))){l.notice='No Insurance Policy. One star lost in this example.';return paintLab()}
+      return defendFromBag(24,use=>{
+        if(use)use.splice(use.indexOf(24),1);
+        l.notice=use?'Star protected. Policy used.':'One star lost in the example. Policy saved.';paintLab()
+      },true)
+    }
+    if(value==='offer'){
+      const token=value==='loss'?24:21;
+      if(bag.includes(token)){bag.splice(bag.indexOf(token),1);openPower(token);l.notice='Reactive effect in the power test. Active use unchanged.'}
+      else l.notice='Equip '+goods[token][0]+' to test this trigger.';
+      return paintLab()
+    }
+    const apply=(use,owner=bag)=>{
+      const normal={attack:-4,red:-3,casino:-8,blue:3}[value];
+      const delta=use?{attack:0,red:0,casino:-4,blue:9}[value]:normal;
+      const change=Math.max(-l.cash,delta);l.cash+=change;
+      if(use)owner.splice(owner.indexOf(id),1);
+      l.notice=(use?goods[id][0]+' triggered. ':'Test event · ')+signed(change)+' coins. Active use unchanged.';paintLab()
+    };
+    const shared=value==='attack'||value==='casino';
+    if(goods[id][1]==='Reactive'&&(shared?l.bags.some(b=>b.includes(id)):bag.includes(id)))
+      return defendFromBag(id,owner=>apply(!!owner,owner),shared);
+    return apply(bag.includes(id))
+  }
+  paintLab()
+};
+$('shopIntro').onchange=e=>{if(e.target.id==='sampleBehind'){lab.behind=+e.target.value;lab.picked=false;labDraw();return paintLab()}if(e.target.id==='itemFilter'){lab.filter=e.target.value;paintLab();$('stockGrid').scrollTop=0}};
+$('shopRound').onchange=()=>{lab.round=+$('shopRound').value;lab.replace=null;lab.picked=false;lab.visit=-1;labDraw();lab.notice='Stock preview updated. Your inventory is unchanged.';paintLab()};
+$('partySize').onchange=()=>resetLab(lab.tab);
+$('stockOpen').onclick=e=>{const b=e.target.closest('[data-lab]');if(b)openLab(+b.dataset.lab)};
+
+const powerIds=[26,27,9,28,12,29,11,18,19,21,22,23,24];
+let power;
+function openPower(id=26){
+  if(playing){stop();render()}
+  $('whichPower').innerHTML=powerIds.map(k=>'<option value="'+k+'">'+goods[k][0]+'</option>').join('');
+  $('whichPower').value=id;
+  resetPower();
+  if(!$('powerLab').open)$('powerLab').showModal()
+}
+function resetPower(preserve=false){
+  stopPowerTimers();
+  const id=+$('whichPower').value,selected=+$('powerTarget').value;
+  const paths=[
+    ['p44','start','p46','A','p16','p17'],
+    ['p78','p79','p80','b','p21','p22'],
+    ['p25','p26','p27','c','p28','p29','t3','C'],
+    ['p20','b','p21','p22','B','p23'],
+    ['G','p61','p62','p63','H','p64'],
+    ['D','p72','p73','f','p53','p54'],
+    ['C','p31','p32','p33','p34','d'],
+    ['p40','t4','p42','p43','e','p44'],
+    ['p56','p57','g','p58','t6','p60'],
+    ['p22','B','p67','p68','p69','p70']
+  ];
+  const solo=!!($('storeLab').open&&!lab.pair);
+  const names=['You',solo?'':'Partner',...actors.slice(2).map(n=>'Rival '+n)];
+  for(const path of paths)while(path.length<7){
+    const incoming=Object.keys(boards[0].edges).filter(x=>boards[0].edges[x].includes(path[0]));
+    path.unshift(incoming[0])
+  }
+  power={phase:'start',wallet:[30,30,30,30,30],price:25,scores:[2,3,1,2,1],id,paths,pos:paths.map(a=>a.at(-1)),names,solo,star:'t0',next:'t5',trail:[],done:false,roll:0};
+  const picks=id===26?1:2;
+  $('powerTarget').innerHTML=names.map((name,i)=>i>=picks&&name?'<option value="'+i+'">'+name+'</option>':'').join('');
+  $('powerTarget').value=preserve?selected:3;
+  $('destinationLabel').hidden=!(id===26||id===19&&!solo);
+  $('movedTarget').disabled=id!==26;
+  $('guardLabel').hidden=![9,11,12,24,26,27,29].includes(id);
+  if(!preserve){
+    $('destination').value='land';
+    $('guard').checked=[9,11,12,24,27,29].includes(id)
+  }
+  if(!$('destinationLabel').hidden){
+    if($('destination').value==='land')power.pos[id===26?+$('powerTarget').value:1]=power.star;
+    if($('destination').value==='give')power.pos[0]=power.star
+  }
+  $('targetLabel').hidden=![9,11,12,26,27,29].includes(id);
+  $('pDescription').textContent=goods[id][3];
+  paintPower()
+}
+function paintPower(message){
+  const p=power,id=p.id,m=+$('powerTarget').value;
+  const targeted=!$('targetLabel').hidden;
+  const who=targeted?m:id===19&&!p.solo?1:0;
+  const xyFor=k=>slot(k,0).join(',');
+  const segment=(keys,stroke,w)=>'<polyline points="'+keys.map(xyFor).join(' ')+'" stroke="'+stroke+'" stroke-width="'+w+'" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
+  let shape=Object.entries(boards[0].edges).flatMap(([a,bs])=>bs.map(b=>segment([a,b],'#c9d1d9',5))).join('');
+  shape+=Object.keys(xy).map(k=>'<circle cx="'+slot(k,0)[0]+'" cy="'+slot(k,0)[1]+'" r="9" fill="white" stroke="#98a7b3" stroke-width="3"/>').join('');
+  if(p.trail.length)shape+=segment(p.trail,'#aa4f35',9);
+  const marker=(k,text,fill,size=24,dx=0)=>'<g transform="translate('+slot(k,0)[0]+','+slot(k,0)[1]+')"><circle cx="'+dx+'" r="'+size+'" fill="'+fill+'" stroke="white" stroke-width="4"/><text x="'+dx+'" y="9" font-size="26" font-weight="700" text-anchor="middle" fill="white">'+text+'</text></g>';
+  shape+=marker(p.star,'★','#9c7100',31,p.pos.includes(p.star)?-35:0);
+  if(p.showNext)shape+=marker(p.next,'☆','#34755c',30);
+  if(id===23)shape+=marker('p61','!','#a03f2e',25);
+  for(const i of [2,3,4,5,6,7,8,9,1,0]){
+    if(!p.names[i])continue;
+    const key=p.pos[i],shared=key===p.pos[0]&&p.pos.filter(x=>x===key).length>1;
+    const special=i===who||i===0;
+    shape+=marker(key,i===0?'A':i===1?'B':actors[i],i===0?'#194e7d':i===who?'#a03f2e':i===1?'#537d96':'#798790',special?31:23,shared?(i===0?0:55):key===p.star?29:0)
+  }
+  $('pBoard').innerHTML=shape;
+  const distance=i=>boards[0].dist[p.pos[i]][p.star];
+  $('pKey').innerHTML='<strong>A · You · '+distance(0)+' steps to ★</strong><strong>'+(who?p.names[who]+' · '+distance(who)+' steps to ★':'★ · '+p.price+' coins')+'</strong>';
+  paintActions();
+  $('pResult').textContent=message||'Choose an action to see the result.'
+}
+let defenceClock,defenceFrame;
+const stopPowerTimers=()=>{clearInterval(defenceClock);cancelAnimationFrame(defenceFrame)};
+function actionButtons(labels){
+  $('pActions').innerHTML=labels.map((label,i)=>'<button data-effect="'+i+'">'+label+'</button>').join('');
+}
+function paintActions(){
+  const p=power,id=p.id,phase=p.phase;
+  $('powerTarget').disabled=phase!=='start';
+  $('destination').disabled=$('guard').disabled=phase!=='start';
+  $('pGame').hidden=phase!=='game';
+  $('reactionClock').hidden=phase!=='react';
+  $('pWallet').textContent='You · '+p.wallet[0]+' coins · '+p.scores[0]+' ★     |     Star price '+p.price;
+  if(phase==='end')return actionButtons([]);
+  if(phase==='waiting')return actionButtons(['Next turn · Star stayed','Next turn · Star moved']);
+  if(phase==='react')return actionButtons(p.partner?['Use · '+p.defender,'Use · '+p.partner,'Save it']:['Use '+p.defence,'Save it']);
+  if(phase==='purchase')return actionButtons(['Buy for '+p.price,'Pass']);
+  if(phase==='challenge')return actionButtons(['Test victory','Test defeat']);
+  if(phase==='ready')return actionButtons(['Start defence']);
+  if(phase==='game')return actionButtons(['Stop marker']);
+  if(phase==='trap')return actionButtons(['Trigger as rival']);
+  actionButtons(({9:['Take 8 coins','Pay 15 to steal ★'],27:['Roll 2–6'],29:['Challenge for 1 ★'],23:['Trap lever 2'],21:['Try half price'],24:['Test a star loss']})[id]||['Use '+goods[id][0]])
+}
+function powerStep(phase,msg){
+  stopPowerTimers();
+  power.phase=phase;power.done=phase==='end';paintPower(msg);
+  if(phase==='end'||phase==='react'||phase==='ready')$('pResult').scrollIntoView({block:'nearest'})
+}
+function reaction(name,holder,whenUsed,whenSaved,description,shared=false){
+  if(!$('guard').checked)return whenSaved();
+  const p=power;
+  p.defence=name;
+  p.defender=holder;
+  p.partner=shared?p.names[p.names.indexOf(holder)^1]:'';
+  p.resolve=use=>{
+    if(p!==power||p.phase!=='react')return;
+    p.resolve=null;stopPowerTimers();
+    if(use)whenUsed();else whenSaved()
+  };
+  powerStep('react',description+' · '+holder+(p.partner?' or '+p.partner:'')+' can use '+name+' now. Timeout saves it.');
+  const end=Date.now()+5000;
+  const tick=()=>{
+    const left=Math.ceil((end-Date.now())/1000);
+    if(left<=0){p.resolve?.(false);return}
+    $('reactionClock').textContent=left+'s left'
+  };
+  tick();defenceClock=setInterval(tick,100)
+}
+function starLoss(loser,winner,duel){
+  const p=power,name=p.names[loser],receiver=p.names[winner];
+  const outcome=duel?name+' lost the Duel.':'Defence failed.';
+  reaction('Insurance Policy',name,()=>{if(duel)p.scores[winner>>1]++;powerStep('end',outcome+' '+name+' keeps the star. '+(duel?'The bank awards the winner one star.':'The theft fails. The 15-coin fee stays spent.'))},
+    ()=>{
+      p.scores[loser>>1]--;p.scores[winner>>1]++;
+      powerStep('end',outcome+' '+receiver+' received one star from '+name+'. '+name+' now holds '+p.scores[loser>>1]+' ★.')
+    },outcome,true)
+}
+function testArrival(){
+  const p=power,m=+$('powerTarget').value;
+  const arrival=[0,...(p.id===26?[m]:[])].find(i=>p.pos[i]===p.star);
+  const event=p.id===26?'Positions exchanged.':'Portal jump complete.';
+  if(arrival==null)return powerStep('end',event+' No star here. No landing or passing effects.');
+  p.buyer=arrival;
+  const n=p.names[arrival],cash=p.wallet[arrival>>1];
+  if(arrival!==0)return powerStep('waiting',event+' '+n+' must wait. Check again at the start of their next turn if the same star is still here.');
+  if(cash<p.price)return powerStep('end',n+' arrived on the star with only '+cash+' coins. Ordinary effects skipped.');
+  powerStep('purchase',event+' '+n+' arrived on the star with '+cash+' coins. Buy it? Ordinary effects are skipped.')
+}
+function beginHeist(){
+  const p=power;
+  p.hits=0;
+  powerStep('game','Stop inside the green zone three times. One miss ends the defence.');
+  $('pActions').firstElementChild.focus({preventScroll:true});
+  $('pGame').scrollIntoView({block:'nearest'});
+  startPass()
+}
+function startPass(){
+  const p=power;
+  const width=[.24,.19,.14][p.hits];
+  const centre=.42+Math.random()*.38;
+  const duration=[1450,1175,1000][p.hits];
+  p.zone=[centre-width/2,centre+width/2];
+  $('safeBand').style.left=(p.zone[0]*100)+'%';
+  $('safeBand').style.width=(width*100)+'%';
+  $('pScore').textContent='Defender · '+p.names[+$('powerTarget').value]+' · Lock '+(p.hits+1)+' of 3';
+  p.start=performance.now();p.duration=duration;
+  const animate=now=>{
+    if(p!==power||p.phase!=='game')return;
+    const x=Math.max(0,(now-p.start)/duration);
+    if(x>=1)return starLoss(+$('powerTarget').value,0,false);
+    $('needle').style.left=(x*100)+'%';defenceFrame=requestAnimationFrame(animate)
+  };
+  animate(p.start)
+}
+function hitMarker(){
+  cancelAnimationFrame(defenceFrame);
+  const p=power,x=(performance.now()-p.start)/p.duration;
+  if(x<p.zone[0]||x>p.zone[1])return starLoss(+$('powerTarget').value,0,false);
+  if(++p.hits===3)return powerStep('end','All three locks held. The defender keeps the star. The attacker loses the 15-coin fee.');
+  startPass()
+}
+$('pActions').onclick=e=>{
+  const b=e.target.closest('[data-effect]');if(!b||power.done)return;
+  const p=power,id=p.id,m=+$('powerTarget').value,n=p.names[m],choice=+b.dataset.effect;
+  if(p.phase==='react')return p.resolve(choice===0||choice===1&&!!p.partner);
+  if(p.phase==='waiting'){
+    if(choice)p.star=p.next;
+    const buyer=p.names[p.buyer],cash=p.wallet[p.buyer>>1];
+    if(p.star!==p.pos[p.buyer])return powerStep('end','The star moved before '+buyer+' could buy it. Roll normally.');
+    if(cash<p.price)return powerStep('end',buyer+' has only '+cash+' coins. Roll normally.');
+    return powerStep('purchase',buyer+' starts the turn on the same star with '+cash+' coins. Buy before rolling?')
+  }
+  if(p.phase==='ready')return beginHeist();
+  if(p.phase==='game')return hitMarker();
+  if(p.phase==='purchase'){
+    if(choice)return powerStep('end','Purchase declined. Continue the turn without a landing effect.');
+    const i=p.buyer>>1;
+    p.wallet[i]-=p.price;p.scores[i]++;p.price+=rules.rise;
+    p.star=p.next;
+    return powerStep('end',p.names[p.buyer]+' bought a star. Team balance '+p.wallet[i]+' coins · '+p.scores[i]+' ★. Next price '+p.price+'. Continue the turn.')
+  }
+  if(p.phase==='challenge')return starLoss(choice?0:m,choice?m:0,true);
+  if(p.phase==='trap')return powerStep('end','A rival pulled the lever and lost 5 coins. The lever activated and locked for this round.');
+  const blocked=()=>powerStep('end','Shield protected '+n+'. The attack was cancelled.');
+  const hostile=(effect,desc)=>m===1?effect():reaction('Shield',n,blocked,effect,desc||goods[id][0]+' targets '+n+'.',id===9);
+  if(id===26)return hostile(()=>{[p.pos[0],p.pos[m]]=[p.pos[m],p.pos[0]];testArrival()});
+  if(id===27||id===22){
+    const i=id===27?m:0,steps=id===27?2+Math.floor(Math.random()*5):dieLab();
+    p.roll=steps;
+    const move=()=>{
+      p.trail=p.paths[i].slice(-steps-1).reverse();p.pos[i]=p.trail.at(-1);
+      powerStep('end','Rolled '+steps+'. '+p.names[i]+' moved back '+(p.trail.length-1)+' steps. '+(id===27?'No purchase, landing or passing effects.':'Only the final space resolves.'))
+    };
+    return id===27?hostile(move,'Gust rolled '+steps+' against '+n+'.'):move()
+  }
+  if(id===9){
+    if(!choice)return hostile(()=>{p.wallet[0]+=8;p.wallet[m>>1]-=8;powerStep('end','You took 8 coins from '+n+'.')});
+    p.wallet[0]-=15;
+    return powerStep('ready','The attacker paid 15 coins. Play as '+n+'. Stop the marker inside three shrinking zones to save the star. One miss loses.')
+  }
+  if(id===11)return hostile(()=>powerStep('end',n+' rolls '+(1+Math.floor(Math.random()*3))+' next turn. Each result from 1–3 is equally likely.'));
+  if(id===12)return hostile(()=>powerStep('end','Took '+goods[[0,2,4][Math.floor(Math.random()*3)]][0]+' from '+n+'’s example bag.'));
+  if(id===18){p.showNext=true;return powerStep('end','Private view · The outlined star is next.')}
+  if(id===19){p.pos[0]=p.solo?'p54':p.pos[1];return testArrival()}
+  if(id===21){
+    const caught=Math.random()<.25;p.wallet[0]-=caught?5:13;
+    if(!caught){p.price+=rules.rise;p.scores[0]++;p.star=p.next}
+    return powerStep('end',caught?'Caught. Paid 5 coins and missed the star.':'Paid 13 coins for the star.')
+  }
+  if(id===23)return powerStep('trap','Trap set. The lever is still available.');
+  if(id===24)return starLoss(0,3,true);
+  if(id===28){
+    const sites=signalSites(boards[0],initialSites,p.star,p.next),old=p.star;
+    p.star=sites[Math.floor(Math.random()*sites.length)];
+    return powerStep('end','Star moved '+boards[0].dist[old][p.star]+' forward steps away. The price and the queued site stay unchanged.')
+  }
+  if(id===29)return powerStep('challenge','One-star Duel against '+n+'. Both teams have a star. Test either outcome.')
+};
+$('exitPower').onclick=()=>$('powerLab').close();
+$('powerLab').onclose=stopPowerTimers;
+$('resetPower').onclick=$('whichPower').onchange=()=>resetPower();
+$('powerTarget').onchange=$('destination').onchange=()=>resetPower(true);
+$('openPower').onclick=()=>openPower();
+
+function openWheel(lucky){
+  if(playing){stop();render()}
+  clearTimeout(wheelTimer);
+  side=lucky?2:3;
+  const palette=lucky?greens:purples;
+  $('wheelTitle').textContent=lucky?'Lucky wheel':'Unlucky wheel';
+  $('otherWheel').textContent=lucky?'Try Unlucky':'Try Lucky';
+  $('result').textContent='Spin to draw one landing effect.';
+  $('spin').disabled=false;
+  $('disk').style.transition='none';$('disk').style.transform='rotate(0deg)';angle=0;
+  let start=0;
+  function point(a,r){return [Math.sin(a*Math.PI/180)*r,-Math.cos(a*Math.PI/180)*r].join(' ')}
+  $('disk').innerHTML=rewards.map(([pct],i)=>{
+    const end=start+pct*3.6,pt=point((start+end)/2,122).split(' ');
+    const shape='<path d="M0 0 L'+point(start,147)+' A147 147 0 0 1 '+point(end,147)+' Z" fill="'+palette[i]+'" stroke="white" stroke-width="1.3"/><text x="'+pt[0]+'" y="'+pt[1]+'" dy=".35em" text-anchor="middle" font-size="13" font-weight="700" fill="white">'+(i+1)+'</text>';
+    start=end;return shape
+  }).join('')+'<circle r="14" fill="white"/>';
+  $('odds').innerHTML=rewards.map((row,i)=>'<div><i style="background:'+palette[i]+'">'+(i+1)+'</i><span>'+row[side]+'</span><b>'+row[0]+'%</b></div>').join('');
+  if(!$('wheel').open)$('wheel').showModal()
+}
+$('spin').onclick=()=>{
+  const row=drawReward(Math.random()),i=rewards.indexOf(row);
+  const mid=rewards.slice(0,i).reduce((s,r)=>s+r[0],0)+row[0]/2;
+  $('spin').disabled=true;
+  $('result').textContent='Spinning…';
+  for(const el of $('odds').children)el.classList.remove('winner');
+  $('disk').getBoundingClientRect();
+  $('disk').style.transition='';
+  angle=(Math.ceil(angle/360)+4)*360-mid*3.6;
+  $('disk').style.transform='rotate('+angle+'deg)';
+  wheelTimer=setTimeout(()=>{
+    $('odds').children[i].classList.add('winner');
+    $('result').textContent=row[side]+' · '+row[0]+'%';
+    $('spin').disabled=false
+  },matchMedia('(prefers-reduced-motion: reduce)').matches?0:2150)
+};
+$('exitWheel').onclick=()=>$('wheel').close();
+$('otherWheel').onclick=()=>openWheel(side===3);
+$('good').onclick=()=>openWheel(true);
+$('bad').onclick=()=>openWheel(false);
+updateEconomy();
+function lateSample(){
+  openLab(3);lab.round=rules.rounds;lab.behind=2;labDraw();paintLab()
+}
+$('tryDraw').onclick=lateSample;
+$('heistBtn').onclick=()=>openPower(9);
+if(location.hash==='#heist'){openPower(9);$('pActions').children[1].click()}
+if(location.hash==='#portal')openPower(19);
+if(location.hash==='#signal')openPower(28);
+if(location.hash==='#late')lateSample();
+if(location.hash==='#rare')$('itemRules').open=true;
+if(location.hash==='#powers')openPower();
+if(location.hash==='#gust')openPower(27);
+if(location.hash==='#new'){openLab(4);lab.filter='new';paintLab()}
+if(location.hash==='#shops')openLab(0);
+if(location.hash==='#items')openLab(3);
+if(location.hash==='#catalogue')openLab(4);
+if(location.hash==='#leader')$('topDemo').click();
+if(location.hash==='#comeback')$('broke').click();
+if(location.hash==='#debt')$('debt').open=true;
+if(location.hash==='#casino')$('casinoEnd').open=true;
+if(location.hash==='#vaults')openPractice(true);
+if(location.hash==='#wheel')openWheel(true);
+const startDemo=location.hash.slice(1);
+if(['duel','solo','boss','trick'].includes(startDemo))example(startDemo);
+const effectLinks={tax:['boss',2],bags:['trick',1],surge:['boss',5],split:['boss',8],wires:['trick',7]};
+if(effectLinks[startDemo]){
+  const [k,i]=effectLinks[startDemo];openEvents(k);eventLab.index=i;
+  if(k==='trick'&&i===1){
+    while(eventLab.draw.context.counts[eventLab.draw.p]&&eventLab.cursor+1<Math.min(10,stats.examples.trick.length))
+      eventLab.draw=landingFor(k,++eventLab.cursor)
+  }
+  paintEvent()
+}
+</script>
+</html>

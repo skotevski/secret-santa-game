@@ -1,0 +1,967 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Coin economy • Board 3A</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f2;color:#191918;font:15px/1.4 -apple-system,BlinkMacSystemFont,Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1500px;margin:0 auto;padding:20px 2.4%}
+h1,h2,p{margin:0}h1{font-size:clamp(22px,2vw,30px);letter-spacing:-.95px}h2{font-size:17px;letter-spacing:-.35px}
+button,select{background:white;border-radius:8px;border:1px solid #cdcdc9;font:inherit;font-size:14px;padding:9px 12px;color:inherit;font-weight:550;cursor:pointer}
+button:hover,select:hover{border-color:#111}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px double black;outline-offset:2px}
+input{accent-color:#131313;cursor:pointer}button.primary{background:#191918;color:white;border-color:#191918}
+.row,header,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.spread,header,footer{justify-content:space-between}
+.sub,small,footer,details{font-size:13px;color:#5d5d58}
+header{margin-bottom:15px}
+.paper{background:white;border:1px solid #d9d9d4;border-radius:15px;overflow:hidden}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 306px}
+aside{background:#fafaf8;border-left:1px solid #ddd;display:flex;flex-direction:column;justify-content:space-around;padding:18px;gap:14px}
+#board{display:grid;grid-template-rows:auto 1fr auto;align-items:center;min-width:0}
+#map{width:100%;margin:auto;display:block;overflow:visible}
+#map text{font-family:Arial,sans-serif;text-anchor:middle;font-weight:700;pointer-events:none}
+.ledger{padding:14px 20px;font-size:14px}.legend{padding:10px 18px 16px;justify-content:center;gap:15px}
+.switch{display:block;text-align:left;width:100%;border-radius:11px;padding:12px;font-weight:400}
+.switch b{display:block;font-size:15px}
+.switch .row{flex-wrap:nowrap}
+.switch small{display:block;margin:5px 0 8px}
+.switch strong{font-size:13px}
+.switch:enabled:hover,.switch.focus{background:#efefeb;border-color:#181817}
+.track{display:inline-flex;align-items:center;width:42px;height:25px;background:#deded9;border-radius:25px;padding:3px;flex-shrink:0}
+.track:before{content:"";display:block;background:#181817;width:19px;height:19px;border-radius:50%;transition:transform .16s}
+[aria-pressed=true] .track{background:#191918}
+[aria-pressed=true] .track:before{transform:translateX(17px);background:white}
+#mode,#watch{width:100%}
+#hint{font-size:13px;min-height:38px}
+#watch{padding:6px 8px}
+#distance{border-top:1px solid #d9d9d4;padding-top:12px}
+#distance .row{margin-bottom:6px}
+#values{font-weight:600;font-size:15px;margin-top:5px}
+#focus{font-size:13px}
+#controls{border-top:1px solid #ddd;padding:14px 18px}
+#time{min-width:90px;flex:1}
+#play{min-width:82px}
+#bar{margin-top:12px}
+#status{font-size:14px}
+#clock{font-weight:650}
+#teams{display:grid;grid-template-columns:repeat(5,1fr);margin-top:14px;gap:14px}
+#teams div{border-top:2px solid #ddd;padding:6px 0 0;font-size:14px}
+#teams .on{border-color:#181818;font-weight:650}
+#teams span{float:right}
+footer{margin-top:12px}
+summary{cursor:pointer;font-weight:600}details p{margin:9px 0;max-width:90ch}
+#prompt{display:none;padding:10px 16px;background:#efefec;border-top:1px solid #ccc}
+#prompt.visible{display:flex}
+#prompt b{flex:1;min-width:215px}
+.hot{cursor:pointer;pointer-events:stroke;stroke:transparent;stroke-width:42;fill:none;stroke-linecap:round}
+#map .hot:focus{outline:0;stroke:#1112}
+#preview{font-size:14px}
+@media(max-width:1000px){
+.layout{grid-template-columns:1fr}
+aside{border:0;border-top:1px solid #ddd;padding:12px 15px;display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+#intro{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}#mode{width:auto}#hint{min-height:0;flex:1}
+#distance{border:0;padding:4px 0}#map{max-width:810px}
+}
+@media(max-width:670px){
+main{padding:12px 7px}header{margin:0 5px 10px}.row{gap:6px}button,select{font-size:13px;padding:8px}.ledger,.legend{padding:9px;font-size:12px}aside{grid-template-columns:1fr 1fr;padding:8px;gap:6px}.switch{padding:9px}.switch b{font-size:13px}.switch small{font-size:12px}.track{width:32px;height:20px}.track:before{width:14px;height:14px}[aria-pressed=true] .track:before{transform:translateX(12px)}#hint{flex-basis:100%;font-size:12px}#intro{gap:6px;justify-content:space-between}#distance{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:4px}#distance .row{display:none}#watch{width:50%}#values{font-size:13px}#controls{padding:10px}#time{order:-1;flex-basis:100%}#teams{gap:6px}#teams div{font-size:12px}#teams span{display:block;float:none}#status{font-size:13px}#play{min-width:62px}#map{min-width:0}.mapframe{overflow-x:auto}#preview{font-size:12px}
+}
+@media(min-width:1001px){
+ main{padding-top:12px;padding-bottom:10px}
+ header{margin-bottom:10px}
+ .ledger,.legend{padding:8px 16px}
+ .mapframe{max-width:100%;width:min(100%,max(690px,calc((100vh - 352px)*1.907)));margin:auto}
+ aside{gap:10px;padding:12px 16px}
+ .switch{padding:9px 12px}
+ #controls{padding:10px 18px}
+ #teams,#bar{margin-top:8px}
+ #prompt{padding:6px 16px}
+ footer{margin-top:6px}
+}
+@media(min-width:1001px) and (max-height:800px){
+ main{padding-top:6px}
+ h1{font-size:21px}
+ header{margin-bottom:5px}
+ aside{gap:6px;padding:9px 12px}
+ #distance{padding-top:5px}
+ .switch{padding:6px 10px}
+ .switch small{margin:2px 0 4px}
+ #hint{margin-top:4px}
+ #mode,button,select{padding:6px 9px}
+ .ledger,.legend{padding:4px 10px}
+}
+.switch:disabled{opacity:1;cursor:default}
+.switch:disabled:hover{border-color:#cdcdc9}
+#prompt.visible{background:#f1f1ee}
+#prompt.visible b{min-width:160px}
+#prompt[hidden], [hidden]{display:none!important}
+#prompt button{font-size:15px}
+#hint{min-height:0;margin-top:5px}
+#values{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#values div{font-size:18px;font-weight:650;white-space:nowrap}
+#values small{display:block;font-weight:500}
+#values span{font-size:13px}
+#distance{padding-top:8px}
+#heading{font-size:14px;font-weight:600}
+#distance .sub{font-size:12px}
+.route{font-size:15px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.route svg{width:55px;height:55px;flex-shrink:0}
+#mode{margin-top:5px}#intro select{font-size:14px}
+#compare[aria-pressed=true]{background:#333;color:white}
+#middle.focus,#west.focus{box-shadow:inset 0 0 0 1px #191918}
+#map .ghost{pointer-events:none}
+#bar button{white-space:nowrap}
+#asideTitle{display:flex;justify-content:space-between}
+aside{gap:9px}
+#clock{font-size:14px}
+#redo{border:0;background:none;padding:0;text-decoration:underline}
+@media (min-width:1001px) and (max-height:800px){aside{gap:5px}.route svg{width:44px;height:44px}#hint{font-size:12px}.switch b{font-size:14px}#values div{font-size:16px}#controls{padding:7px 14px}}
+@media (max-width:1000px){#distance{display:block}#distance .row{display:flex}#watch{width:100%}#values{gap:3px}#values div{font-size:15px}#intro{justify-content:space-between}#hint{margin:0}}
+@media (max-width:670px){.route{font-size:12px}.route svg{width:32px;height:32px}#prompt button{font-size:13px}#heading{font-size:13px}#prompt.visible b{flex-basis:100%;font-size:13px}#distance{display:grid;grid-template-columns:1fr 1.25fr;gap:6px;align-items:center}#values{margin:0}#distance .row{display:block}#distance .sub{display:block}#prompt{padding:8px}#mode{margin:0}#watch{grid-row:2;grid-column:1/-1}.switch{padding:6px}.switch small{margin:3px 0}.switch b{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.lock{font-size:12px;color:#555;font-weight:500;float:right}
+#candidate{font-size:16px;font-weight:650}
+#trial{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#riders{font-weight:600;font-size:13px}
+#unit{white-space:nowrap}
+.switch.used{background:#eee;border-style:dashed}
+#change{margin-bottom:3px}
+@media(max-width:670px){#trial{gap:5px}#candidate{font-size:14px}.lock{float:none;display:block}}
+#study p{margin:6px 0 10px}
+#study button{margin:3px 0}
+#quarter{font-size:13px;font-weight:650;margin:5px 0}
+#side{font-size:12px}
+@media(max-width:1000px){#study{grid-column:1/-1}}
+#breakdown{width:100%}#breakdown h2{font-size:16px}
+#spaceList,#passList{margin:6px 0 15px}
+.entry,.cols{display:grid;align-items:center;grid-template-columns:1fr 49px 62px;width:100%;gap:4px;padding:6px 8px}
+.entry{border:1px solid transparent;background:transparent;font-weight:500;text-align:left}
+.entry:hover{background:#eee;border-color:transparent}
+.entry[aria-pressed=true]{background:#20201f;color:#fff}
+.cols{font-size:12px;color:#666;padding-block:2px}
+.entry span:first-child,.chip{display:flex;align-items:center;gap:8px}
+.entry span:not(:first-child),.cols span:not(:first-child){text-align:right}
+.dot{font:700 15px/21px Arial;display:inline-block;height:21px;width:21px;border-radius:50%;color:white;text-align:center}
+#outcome{font-size:14px;margin-top:7px;min-height:23px}
+#inspect{min-height:45px;font-size:14px}
+#timing{margin:8px 0}
+#timing .row{margin:8px 0;gap:14px}
+#timing input{padding:6px;border:1px solid #cecec9;border-radius:6px;width:82px}
+#estimate{font-weight:600;color:#191918}
+body.distribution aside>*:not(#breakdown),body.distribution footer,body.distribution #prompt{display:none!important}
+body.distribution aside{display:block;padding:18px}
+body.distribution .mapframe{width:100%;max-width:none}
+body.distribution .ledger{padding:18px}
+body.distribution #legend{padding:14px}
+body.distribution #map [data-kind]{cursor:pointer}
+body.distribution #map [data-kind].muted{opacity:.11}
+body.distribution #map [data-kind].selected{filter:drop-shadow(0 0 3px #0004)}
+body.distribution #map .road{opacity:.58}
+body.distribution #map .road path{stroke-width:2.7}
+body.distribution #map [data-lever]{pointer-events:none!important}
+#destinations text{font-size:17px;letter-spacing:1px}
+@media(max-width:1000px){#breakdown{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px}#spaceList{grid-area:2/1/4/2}#passList{grid-area:2/2}#breakdown .row:nth-of-type(3){grid-area:1/2}#inspect{grid-area:3/2}}
+@media(max-width:670px){#breakdown{display:block}body.distribution aside{padding:9px}.entry{padding:4px 7px}body.distribution #map{min-width:0}.entry,.cols{grid-template-columns:1fr 60px 70px}}
+#economy{margin-bottom:14px;background:white;border:1px solid #d9d9d4;padding:15px 18px;border-radius:14px}
+#economy summary{font-size:16px;font-weight:650;color:#181818;cursor:pointer}
+#economy label{display:grid;gap:4px;color:#555;font-size:13px}
+#inputs{display:flex;flex-wrap:wrap;gap:10px 15px;align-items:end;margin:12px 0}
+#inputs select{color:#111;padding:7px 9px}
+#metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0}
+#metrics div{border-left:2px solid #c9c9c5;padding-left:10px;font-size:13px}
+#metrics b{display:block;font-size:22px;line-height:1.25}
+#economy p{max-width:none;margin:6px 0 0}
+#note{color:#50504d}
+#metrics b{color:#171716}
+#pace{display:flex;gap:10px 20px;align-items:center;flex-wrap:wrap;color:#20201e;padding:7px 0}
+#pace span{display:flex;gap:7px;align-items:center}
+#pace meter{height:13px;width:64px}
+#pace meter::-webkit-meter-optimum-value{background:#3976b5}
+#inputs{gap:8px 12px}
+#inputs select{padding:7px}
+#defaults{padding:7px 11px}
+@media(min-width:1001px){body.distribution .ledger,body.distribution #legend{padding:9px 15px}body.distribution aside{padding:12px}.entry{padding-block:4px}#spaceList,#passList{margin-bottom:8px}}
+@media(max-width:850px){#metrics{grid-template-columns:repeat(2,1fr)}#inputs{gap:8px}#inputs label{flex:1}#economy{padding:10px}}
+</style>
+<main>
+<header>
+<div id="trial"><div><h1>Board 3A</h1><div class="sub" id="size"></div></div>
+<select id="candidate" aria-label="Board view"><option value="spaces">Space distribution</option><option value="match">20-round match</option><option value="study">Inspect rotation</option></select></div>
+<div id="spaceActions" class="row"><button id="all">Show all</button><button id="run" class="primary">Watch match →</button></div>
+<div id="settings" class="row"><label for="radius">Reveal preview</label><select id="radius"><option value="3">Within 3 steps</option><option value="6" selected>Within 6 steps</option><option value="9">Within 9 steps</option><option value="99">Always</option></select>
+<button id="reset">Restart</button><button id="fresh">New match</button></div>
+</header>
+<details id="economy" open>
+<summary>Coin economy &nbsp; <span class="sub">· 500 simulated matches</span></summary>
+<div id="inputs">
+<label>Rounds<select id="rounds"><option>5</option><option>10</option><option>12</option><option>15</option><option selected>20</option><option>25</option><option>30</option><option>40</option></select></label>
+<label>Team starts with<select id="fund"><option>0</option><option>6</option><option>10</option><option selected>15</option><option>20</option></select></label>
+<label>Blue pays<select id="gain"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+<label>Red takes<select id="loss"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option></select></label>
+<label>First star<select id="cost"><option>0</option><option>8</option><option>10</option><option selected>15</option><option>20</option><option>25</option><option>30</option></select></label>
+<label>Each purchase<select id="rise"><option value="1">+1 coin</option><option selected value="2">+2 coins</option><option value="3">+3 coins</option><option value="4">+4 coins</option><option value="5">+5 coins</option></select></label>
+<label>Lucky / Unlucky<select id="luck"><option value="0" selected>Log only</option><option value="1">±4, 6 or 8</option></select></label>
+<label>On exact star landing<select id="order"><option value="0">Star first</option><option value="1">Space first</option></select></label>
+<label>Casinos<select id="sites"><option value="1">North only</option><option value="2">North + south</option></select></label>
+<label>Take detour<select id="rate"><option value="0">Never</option><option value="0.5" selected>Half the time</option><option value="1">Always</option></select></label>
+<button id="defaults">Reset</button>
+</div>
+<div id="metrics" aria-live="polite"></div>
+<div id="pace"></div>
+<p id="note"></p>
+</details>
+<div class="paper">
+<div class="layout">
+<div id="board">
+<div class="row spread ledger"><strong id="preview"></strong><span id="closest" class="sub"></span></div>
+<div class="mapframe"><svg id="map" viewBox="0 0 1240 650" aria-label="Movement map. Two moving connections, the centre junction and west bridge."></svg></div>
+<div id="legend" class="row legend sub"><span>★ Active</span><span>☆ Preview</span><span>◆ Lever</span><span>● Fork</span><span>◯ Centre</span></div>
+</div>
+<aside>
+<div id="breakdown"><div class="row spread"><h2>On landing</h2><span class="sub">84 spaces</span></div>
+<div id="spaceList"></div>
+<div class="row spread"><h2>On passing</h2><span class="sub">Destinations</span></div>
+<div id="passList"></div>
+<p class="sub" id="inspect"></p>
+</div>
+
+<div id="study" hidden>
+<h2>Inspect rotation</h2>
+<p class="sub">Try four clockwise pulls from the current position. Your match stays paused.</p>
+<button class="primary" id="rotate">Rotate 90° ↻</button>
+<button id="return">Back to match</button>
+</div><div id="intro">
+<h2>Levers</h2>
+<select id="mode" aria-label="Lever rules"><option value="pass">Pause at levers</option><option value="free">Test between turns</option></select>
+<p id="hint"></p></div>
+<button id="middle" class="switch"><b><span class="lock" id="lock1"></span>1 &nbsp; <span id="type"></span></b><span class="route"><span id="ports"></span><svg id="mini" viewBox="-50 -50 100 100" aria-hidden="true"></svg></span><small id="change"></small><div id="quarter"></div><span id="riders"></span></button>
+<button id="west" class="switch"><b><span class="lock" id="lock2"></span>2 &nbsp; West bridge</b><small id="direction"></small></button>
+<div id="distance"><div class="row spread"><b id="heading"></b><span class="sub" id="unit"></span></div>
+<select id="watch" aria-label="Team to follow"><option value="-1">Follow active team</option></select>
+<div id="values"></div></div>
+</aside></div>
+<div id="prompt" class="row"><b id="question"></b><button id="compare" aria-pressed="false">Preview pull</button><button id="leave">Leave it</button><button id="pull" class="primary">Pull lever</button></div>
+<div id="controls">
+<div class="row spread"><span id="clock"></span><button id="redo" hidden>Try other choice</button><span id="status" aria-live="polite"></span></div>
+<div class="row" id="bar"><button id="back" aria-label="Previous turn">‹</button><button class="primary" id="play">Play</button><button id="forward" aria-label="Next turn">›</button>
+<input id="time" type="range" min="0" max="200" value="0" aria-label="Turn">
+<select id="speed" aria-label="Playback speed"><option value=".5">½×</option><option selected value="1">1×</option><option value="2">2×</option><option value="5">5×</option></select>
+<button id="jump">Next lever</button><button id="discover">Next reveal</button><button id="star">Next ★</button></div>
+<div class="row" id="outcome"></div><div id="teams"></div>
+</div></div>
+<footer><span id="record"></span><span>← → Step through turns &nbsp; · &nbsp; Space to play</span></footer>
+
+<details id="timing"><summary>Estimate match length · <span id="turnCount"></span></summary>
+<div class="row">
+<label>Seconds per player turn <input id="seconds" type="number" min="0" step="any"></label>
+<label>Seconds per minigame including transitions <input id="breakTime" type="number" min="0" step="any"></label>
+<output id="estimate" for="seconds breakTime"></output>
+</div>
+<p>Use average times from playtesting, including player decisions. This assumes one minigame per round. Setup and the finale are extra.</p></details>
+<details><summary>How to read the distribution and play the match</summary>
+<p>Teams automatically buy affordable stars. The price increases for all five teams with each purchase. Shops, wagers, minigames and other unpriced encounters have no coin effects. The four periods show the percentage of star visits a team could afford during each part of the match.</p>
+<p>Select a category to see where it appears. Per game counts landing effects or visits across 500 ten-player matches at the current settings. Each pair of teammates shares one balance. The model uses six-sided dice, a 50% chance to pull an available lever, and the chosen preview distance. Changing an economy setting restarts the replay. The replay uses your lever choices. The averages use the same 500 seeds for each setting.</p>
+<p>When enabled, Lucky gives the team 4, 6 or 8 coins with equal probability. Unlucky takes the same random amounts, capped at the current team balance. These are trial effects. A team short of coins passes the star without buying. A player may buy at most once per turn.</p>
+<p>Three shops sit between spaces. The casino detour starts at J on the shared northern route. Enable the second casino to add fork K on the southern return. Both detours take one extra step. The detour setting models players' willingness to visit. All 84 landing spaces remain in play.</p>
+<p>Press Next lever in match 1. Player 1a is on the platform, opposite the active star. Preview the pull to see both move. Pull or leave the lever and finish 1b’s remaining two steps. Choose Try other choice to replay that decision.</p>
+<p>Choose Inspect rotation above to look ahead through four clockwise turns without changing the match. The small triangle on the rim marks the original orientation. The tracks reconnect after two turns, while the pawns and star locations return after four.</p>
+<p>All six spaces in the dashed circle move with their riders. Two can host the active or upcoming star. Both locations move even when the preview is hidden. A ride costs no steps. To claim a star you must walk onto it while active. If a preview becomes active under a stationary pawn, the pawn must leave and return.</p>
+<p>Lever 1 operates the centre from the southwest. Lever 2 reverses the nearby west bridge. A successful pull locks that lever for everyone until the next round. The other lever stays available. Skipping costs nothing. Locked diamonds show a bar instead of a number. Changes to the paths persist across rounds.</p>
+<p>When a pawn reaches an available lever, preview both teammates’ distances to the current star. Confirm to finish the same roll. Next lever stops playback after the roll. Play keeps going. Test between turns allows manual changes with the same round limits. Restart clears choices. Changing the reveal distance restarts the match. New match changes dice and stars. Scrubbing assumes no future pulls until you choose them.</p>
+<p>Each disc shows a team and player. A + count means other players share that space. The dotted rings trace the latest roll. Before the preview appears one teammate pursues the star and the other explores less visited paths. The star preview appears once someone is close enough and stays until the star is claimed. The team pays the current price from its shared balance. Buying raises the price for everyone immediately. A missed star stays put at the same price. Landing effects apply after a pass. On an exact landing you can test either order.</p></details>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const xy={"A": [334, 525], "b": [91, 366], "B": [91, 144], "c": [494, 126], "C": [804, 90], "d": [1152, 250], "D": [1030, 510], "e": [595, 535], "a": [420, 373], "E": [600, 418], "f": [830, 423], "F": [1008, 276], "g": [817, 219], "G": [600, 226], "h": [313, 366], "H": [313, 144], "p16": [269.07, 559.94], "p17": [198.71, 578.87], "t2": [129.55, 554.54], "p19": [73.16, 507.94], "p20": [69.72, 436.59], "p21": [91.0, 292.0], "p22": [91.0, 218.0], "p23": [156.95, 98.86], "t0": [227.01, 60.74], "p25": [304.62, 64.17], "p26": [379, 111], "p27": [431, 147], "p28": [561, 82], "p29": [641, 52], "t3": [726, 49], "p31": [889, 124], "p32": [980, 94], "p33": [1061, 107], "p34": [1121, 166], "p35": [1167.63, 313.89], "t1": [1172.15, 379.14], "p37": [1136.49, 432.84], "p38": [1084.24, 472.77], "p39": [971.29, 562.63], "p40": [902, 596], "t4": [824, 565], "p42": [749, 523], "p43": [672, 516], "p44": [529.75, 532.5], "start": [464.5, 530.0], "p46": [399.25, 527.5], "p47": [373, 452], "p49": [504, 322], "p50": [657, 427], "t5": [720.24, 427.03], "p52": [775.2, 431.66], "p53": [895.11, 413.48], "p54": [957.75, 394.41], "p55": [991.79, 339.77], "p56": [944.33, 257.0], "p57": [880.67, 238.0], "p58": [766, 205], "t6": [728, 256], "p60": [696, 322], "p61": [514, 247], "p62": [438, 216], "p63": [367, 185], "p64": [313.0, 218.0], "t7": [313.0, 292.0], "p66": [366, 388], "p67": [135.4, 188.4], "p68": [172.03, 225.03], "p69": [231.97, 284.97], "p70": [268.6, 321.6], "p71": [810, 154], "p72": [944, 487], "p73": [880, 473], "p74": [600, 475], "p75": [1080.0, 263.0], "p76": [538, 177], "p77": [268.6, 188.4], "p78": [231.97, 225.03], "p79": [172.03, 284.97], "p80": [135.4, 321.6]};
+const routes=[["A", "p16", "p17", "t2", "p19", "p20", "b"], ["b", "p21", "p22", "B"], ["B", "p23", "t0", "p25", "p26", "p27", "c"], ["c", "p28", "p29", "t3", "C"], ["C", "p31", "p32", "p33", "p34", "d"], ["d", "p35", "t1", "p37", "p38", "D"], ["D", "p39", "p40", "t4", "p42", "p43", "e"], ["e", "p44", "start", "p46", "A"], ["A", "p47", "a"], ["a", "p49"], ["E", "p50", "t5", "p52", "f"], ["f", "p53", "p54", "p55", "F"], ["F", "p56", "p57", "g"], ["g", "p58", "t6", "p60"], ["G", "p61", "p62", "p63", "H"], ["H", "p64", "t7", "h"], ["h", "p66", "a"], ["B", "p67", "p68", "p69", "p70", "h"], ["C", "p71", "g"], ["D", "p72", "p73", "f"], ["E", "p74", "e"], ["F", "p75", "d"], ["G", "p76", "c"], ["H", "p77", "p78", "p79", "p80", "b"]];
+
+// J now precedes the split at C. The optional K bypass is added by build().
+routes.splice(3,1,['c','p28'],['p28','p29','t3'],['p28','t3'],['t3','C']);
+Object.assign(xy,{p28:[568,112],p29:[641,39],t3:[724,112],p31:[873,147],p32:[965,76],p33:[1054,111],p34:[1113,176]});
+let rules;
+const levers=['p17','p61'];
+const types={
+ blue:['Blue','+','#3976b5','Receive 3 team coins.'],
+ red:['Red','−','#c24743','Lose up to 3 team coins.'],
+ lucky:['Lucky','✦','#21805e','A beneficial surprise.'],
+ unlucky:['Unlucky','×','#684a78','A setback.'],
+ item:['Item','■','#a7660c','Pick up an item.'],
+ event:['Event','!','#087d88','Trigger a local event.'],
+ duel:['Duel','D','#5936a8','Challenge a rival.'],
+ chance:['Chance','?','#ba4076','An interaction between teams.'],
+ casino:['Casino','◆','#212121','The high road at J passes the casino. It costs one more step than the bypass.'],
+ shop:['Shop','S','#454542','Stop at a shop while passing between spaces. No extra step.']
+};
+const allocation={
+ red:['p26','p31','p34','p39','p75','p57','p67','p79','p74','p22'],
+ lucky:['p20','p23','p29','p32','p66'],
+ unlucky:['p27','p40','p71'],
+ item:['p35','p38','p53','p56','p43'],
+ event:['p62','p76','p50','north','p58'],
+ duel:['p69','p55'],
+ chance:['p25','p33']
+};
+const baseKinds={};
+for(const [kind,keys] of Object.entries(allocation))for(const key of keys){
+  if(key in baseKinds)throw Error('Duplicate space '+key);
+  baseKinds[key]=kind
+}
+const stops=[
+ {kind:'shop',a:'p44',b:'start',x:497,y:548,tx:470,ty:605},
+ {kind:'casino',a:'p28',b:'p29',x:599,y:80,tx:517,ty:45},
+ {kind:'shop',a:'p54',b:'p55',x:977,y:369,tx:1048,ty:358},
+ {kind:'shop',a:'p21',b:'p22',x:91,y:255,tx:43,ty:255}
+];
+const southern={kind:'casino',a:'p42',b:'p43',x:715,y:556,tx:801,ty:620};
+const landingKeys=Object.keys(types).slice(0,8);
+const kinds=[];
+function assignSpaces(){
+  for(let q=0;q<4;q++){
+    const m={};
+    for(const key in xy){
+      let k=key;
+      for(let i=0;i<q;i++)k=rotateSpace(k,i);
+      m[k]=baseKinds[key]||'blue'
+    }
+    kinds[q]=m
+  }
+}
+let stats;
+
+const ring=['p49','north','p60','south'];
+function positionBoard(){
+  Object.assign(xy,{
+    G:[600,186],E:[600,458],north:[600,244],south:[600,400],
+    p49:[522,322],p60:[678,322],bendW:[570,352],bendE:[630,292],
+    p74:[600,518],e:[600,577],p44:[532,563],p43:[676,557],
+    p50:[661,456],t5:[721,445],p76:[546,151],p61:[501,221],
+    p62:[430,207],p63:[365,181],p58:[761,199],t6:[716,247]
+  })
+}
+// IDs describe current board positions. After an odd turn the two bends swap
+// sides on the next pull. Every physical platform space returns after four.
+function rotateSpace(k,mask){
+  const i=ring.indexOf(k);
+  if(i>=0)return ring[(i+1)%4];
+  if(mask&1){
+    if(k==='bendW')return 'bendE';
+    if(k==='bendE')return 'bendW';
+  }
+  return k
+}
+function rotateState(s){
+  const move=k=>rotateSpace(k,s.mask);
+  return {...s,mask:s.mask^1,quarter:(s.quarter+1)%4,pos:s.pos.map(move),
+    now:move(s.now),preview:move(s.preview)}
+}
+function slot(k,mask){
+  if(k==='bendW')return [570,mask&1?292:352];
+  if(k==='bendE')return [630,mask&1?352:292];
+  return xy[k]
+}
+function aboard(k){return (ring.includes(k)||k==='bendW'||k==='bendE')}
+
+const fixedSites=Array.from({length:8},(_,i)=>'t'+i);
+const initialSites=[...fixedSites,'p60','bendW'];
+const actors=Array.from({length:10},(_,p)=>(1+(p>>1))+(p%2?'b':'a'));
+function build(mask){
+  const lines=routes.slice();
+  if(rules.two)lines.splice(lines.length-1,0,['p42','e']);
+  if(mask&2)lines[lines.length-1]=lines.at(-1).slice().reverse();
+  const junction=[['p49','bendW',mask&1?'north':'south'],
+    ['p60','bendE',mask&1?'south':'north'],['north','G'],['south','E']];
+  const edges={},dist={};
+  for(const line of [...lines,...junction]) for(let i=1;i<line.length;i++) (edges[line[i-1]]??=[]).push(line[i]);
+  for(const u in xy){
+    const d={[u]:0},q=[u];
+    for(const x of q)for(const y of edges[x])if(!(y in d)){q.push(y);d[y]=d[x]+1}
+    if(q.length!==Object.keys(xy).length)throw Error('Unreachable space');
+    dist[u]=d;
+  }
+  return {mask,lines,edges,dist}
+}
+let boards;
+const nearest=(b,pos,now)=>Math.min(...pos.map(x=>b.dist[x][now]));
+function randomSource(seed){
+  return ()=>{seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
+}
+
+function simulate(seed,radius,decisions,edits,detour=.5,collectOnly=false){
+  const diversion=randomSource(451+seed*55507),luckDraw=randomSource(90217+seed*1973),coins=Array(5).fill(rules.start);
+  const dice=randomSource(1839632+(seed+34)*997),deck=randomSource(329+seed*653);
+  const pos=Array(10).fill('start'),scores=Array(5).fill(0),frames=[];
+  const visited=scores.map(()=>({}));
+  let price=rules.price,sites=initialSites.slice(),quarter=0,goal=null;
+  let now=seed===1?'p60':sites[Math.floor(deck()*sites.length)];
+  function landingChange(landed,balance){
+    const prize=rules.luck&&['lucky','unlucky'].includes(landed)?4+2*Math.floor(luckDraw()*3):0;
+    const amount={blue:rules.gain,red:-rules.loss,lucky:prize,unlucky:-prize}[landed]||0;
+    return {prize,delta:Math.max(-balance,amount)}
+  }
+  function draw(exclude){
+    const arr=sites.filter(k=>!exclude.includes(k));
+    return arr[Math.floor(deck()*arr.length)]
+  }
+  let next=seed===1?'bendW':draw([now]),shown=false,b=boards[0],secondGoal=null,pulls=0,used=0;
+  const reveal=()=>{if(!shown&&nearest(b,pos,now)<=radius)shown=true};
+  const state=()=>({pos:pos.slice(),scores:scores.slice(),coins:coins.slice(),price,now,preview:shown?next:null,mask:b.mask,quarter,pulls,used});
+  const flip=bit=>{
+    if(used&bit)return;
+    if(bit===1){
+      const move=k=>rotateSpace(k,b.mask);
+      pos.splice(0,pos.length,...pos.map(move));
+      sites=sites.map(move);
+      now=move(now);next=move(next);goal=move(goal);secondGoal=move(secondGoal);
+      quarter=(quarter+1)%4;
+      for(let t=0;t<visited.length;t++){
+        visited[t]=Object.fromEntries(Object.entries(visited[t]).map(([k,v])=>[move(k),v]))
+      }
+    }
+    b=boards[b.mask^bit];used|=bit;pulls++;reveal()
+  };
+  function finish(t,move={}){
+    for(const bit of [1,2])if(edits[t]&bit)flip(bit);
+    frames.push(collectOnly&&t<rules.rounds*10?move:{...move,...state()})
+  }
+  reveal();finish(0);
+  for(let t=1;t<=rules.rounds*10;t++){
+    const p=(t-1)%10,k=p>>1,roll=1+Math.floor(dice()*6),path=[pos[p]],steps=[],offers=[],visits=[];
+    if(t>1&&p===0)used=0;
+    let claim=false,paid=0,short=0,prepaid=null;
+    if(p%2===0)secondGoal=null;
+    goal=now;
+    if(shown){
+      if(p%2===0){
+        if(b.dist[pos[p]][now]+b.dist[pos[p+1]][next]>b.dist[pos[p]][next]+b.dist[pos[p+1]][now])goal=next;
+        secondGoal=goal===now?next:now
+      }else goal=secondGoal===now||secondGoal===next?secondGoal:next
+    }else if(p%2)goal=null;
+    const plan=goal===null?'Exploring':goal===now?'Racing':'Preview';
+    for(let j=1;j<=roll;j++){
+      const x=pos[p],choices=b.edges[x];
+      function cost(y){
+        if(goal)return b.dist[y][goal];
+        return (visited[k][y]||0)*100-b.dist[y][now]
+      }
+      const y=x==='p28'?(diversion()<detour?'p29':'t3'):rules.two&&x==='p42'?(diversion()<detour?'p43':'e'):choices.reduce((a,c)=>cost(a)<=cost(c)?a:c);
+      for(const stop of stops)if(stop.a===x&&stop.b===y)visits.push({type:stop.kind,step:j});
+      pos[p]=y;path.push(y);visited[k][y]=(visited[k][y]||0)+1;
+      if(y===now&&!claim&&rules.spaceFirst&&j===roll){
+        prepaid=landingChange(kinds[quarter][y],coins[k]);
+        coins[k]+=prepaid.delta;
+      }
+      if(y===now&&!claim&&coins[k]<price)short=price-coins[k];
+      if(y===now&&!claim&&!short){
+        paid=price;coins[k]-=paid;price+=rules.rise;
+        scores[k]++;claim=true;
+        const old=now;now=next;next=draw([old,now]);shown=false;goal=now;
+        secondGoal=now
+      }else if(shown&&y===next)goal=now;
+      reveal();
+      const bit=levers.indexOf(y)+1;
+      if(bit&&!(used&bit)){
+        // Store arrival before applying the decision. The following hop reads the new graph.
+        const id=t*10+j;
+        if(!collectOnly)offers.push({id,bit,step:j,before:state()});
+        if(decisions[id])flip(bit)
+      }
+      if(!goal&&shown)goal=next;
+      if(!collectOnly)steps.push(state())
+    }
+    const landed=kinds[quarter][pos[p]];
+    const {prize,delta}=prepaid||landingChange(landed,coins[k]);
+    if(!prepaid)coins[k]+=delta;
+    finish(t,{steps,p,roll,claim,path,offers,plan,visits,landed,short,prize,paid,delta})
+  }
+  return frames
+}
+const star=Array.from({length:10},(_,i)=>[Math.sin(i*Math.PI/5)*(i%2?11:24),-Math.cos(i*Math.PI/5)*(i%2?11:24)].join(',')).join(' ');
+const symbol=(k,body,dx=0,dy=0)=>'<g transform="translate('+(xy[k][0]+dx)+' '+(xy[k][1]+dy)+')">'+body+'</g>';
+function link(a,b,weight,colour){
+  return '<path d="M'+xy[a]+'L'+xy[b]+'" stroke="'+colour+'" stroke-width="'+weight+'"/>'
+}
+function arrow(a,b,heavy){
+  const [x,y]=xy[a],[u,v]=xy[b],theta=Math.atan2(v-y,u-x)*180/Math.PI;
+  if(heavy)return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" stroke="white" stroke-width="2.2" stroke-linejoin="round" d="M-9 -12 L10 0 -9 12Z"/>';
+  return '<path transform="translate('+((x+u)/2)+' '+((y+v)/2)+') rotate('+theta+')" d="M-6 -7 L8 0 -6 7Z"/>'
+}
+
+function platformSVG(quarter,delta=0){
+  const angle=quarter*90,on=quarter%2;
+  const spin=!delta?'':'<animateTransform attributeName="transform" type="rotate" from="'+(angle-delta*90)+'" to="'+angle+'" dur=".55s" fill="freeze"/>';
+  const fade=!delta?'':'<animate attributeName="opacity" values="0;0;1" keyTimes="0;0.78;1" dur="0.55s" fill="freeze"/>';
+  return '<circle r="99" fill="#f5f5f1" stroke="#85857e" stroke-width="2.6" stroke-dasharray="7 6"/>'+
+    '<path stroke="#181818" stroke-width="5" d="M0 -136V-78 M0 78V136"/>'+
+    '<path d="M-8 -103L0 -116L8 -103Z M-8 101L0 114L8 101Z"/>'+
+    '<g transform="rotate('+angle+')">'+spin+
+    '<path d="M-78 0 Q0 15 0 78 M78 0 Q0 -15 0 -78" fill="none" stroke="#161616" stroke-width="7"/>'+
+    '<path d="M57 -77 L77 -57 L56 -56 Z" fill="#111"/>'+
+    [[-78,0],[0,-78],[78,0],[0,78],[-30,30],[30,-30]].map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="14" fill="white" stroke="#191919" stroke-width="4"/>').join('')+
+    '</g><g>'+fade+
+    '<path transform="translate(-51 '+(on?-12:12)+') rotate('+(on?-30:30)+')" d="M-6 -10 L9 0 -6 10Z"/>'+
+    '<path transform="translate(51 '+(on?12:-12)+') rotate('+(on?150:-150)+')" d="M-6 -10 L9 0 -6 10Z"/></g>'
+}
+let isolate='';
+function distribution(){return $('candidate').value==='spaces'}
+function disc(kind){
+  const [,glyph,colour]=types[kind];
+  if(kind==='blue')return '<circle r="13" stroke="'+colour+'" stroke-width="4" fill="#e0efff"/><path d="M-6 0H6 M0 -6V6" stroke="'+colour+'" stroke-width="3.5"/>';
+  return '<circle r="16" fill="'+colour+'" stroke="white" stroke-width="1.4"/><text y="7" font-size="21" fill="white">'+glyph+'</text>'
+}
+function destinations(){
+  return '<g id="destinations">'+stops.map(({kind,x,y,tx,ty})=>{
+    const w=kind==='casino'?88:66;
+    return '<g data-kind="'+kind+'"><path d="M'+x+' '+y+'L'+tx+' '+ty+'" stroke="#222" fill="none" stroke-width="2" stroke-dasharray="3 4"/><circle cx="'+x+'" cy="'+y+'" r="6" fill="#111" stroke="white" stroke-width="2"/><rect x="'+(tx-w/2)+'" y="'+(ty-15)+'" width="'+w+'" height="30" rx="6" fill="#171717"/><text x="'+tx+'" y="'+(ty+6)+'" fill="white">'+types[kind][0].toUpperCase()+'</text></g>'
+  }).join('')+'</g>'
+}
+function token(k){
+  return '<i class="dot" style="background:'+types[k][2]+'">'+types[k][1]+'</i>'
+}
+function filterMap(){
+  $('map').querySelectorAll('[data-kind]').forEach(g=>{
+    g.classList.toggle('muted',!!isolate&&g.dataset.kind!==isolate);
+    g.classList.toggle('selected',g.dataset.kind===isolate)
+  });
+  $('map').querySelector('.road').style.opacity=isolate?'.19':'.58';
+  $('map').querySelector('#mechanism').style.opacity=isolate?'.12':'.65'
+}
+function populate(){
+  const avg=stats.hits;
+  function list(keys){
+    return '<div class="cols"><span>Type</span><span>Count</span><span>Per game</span></div>'+keys.map(k=>{
+      const count=landingKeys.includes(k)?Object.values(kinds[0]).filter(t=>k===t).length:stops.filter(t=>t.kind===k).length;
+      return '<button class="entry" data-category="'+k+'" aria-pressed="'+(isolate===k)+'"><span>'+token(k)+types[k][0]+'</span><span>'+count+'</span><span>'+avg[k].toFixed(1)+'</span></button>'
+    }).join('')
+  }
+  $('spaceList').innerHTML=list(landingKeys);
+  $('passList').innerHTML=list(['shop','casino']);
+  $('all').disabled=!isolate;
+  if(isolate){
+    const pct=100*Object.values(kinds[0]).filter(t=>t===isolate).length/84;
+    $('inspect').textContent=types[isolate][3]+(pct?' '+pct.toFixed(1)+'% of spaces · '+(avg[isolate]*10/rules.rounds).toFixed(1)+'% of landings.':'')
+  }else $('inspect').textContent='Per game shows average landings or visits across 500 simulated matches with 10 players.';
+}
+function focusType(k){
+  isolate=isolate===k?'':k;filterMap();populate()
+}
+$('breakdown').onclick=e=>{
+ const button=e.target.closest('[data-category]');
+ if(button){
+   focusType(button.dataset.category);
+   $('breakdown').querySelector('[data-category="'+button.dataset.category+'"]').focus({preventScroll:true})
+ }
+};
+$('map').addEventListener('click',e=>{
+ if(!distribution())return;
+ const g=e.target.closest('[data-kind]');if(g)focusType(g.dataset.kind)
+});
+function summary(f,remaining,offer){
+ const chips=f.visits?.filter(v=>v.step<=step).map(v=>'<span class="chip">'+token(v.type)+types[v.type][0]+' passed</span>')||[];
+ if(turn&&!remaining&&!offer)chips.push('<span class="chip">'+token(f.landed)+'Landed on '+types[f.landed][0]+((['blue','red'].includes(f.landed)||f.prize)?' · '+(f.delta>0?'+':'')+f.delta+' coins':' · encounter')+'</span>');
+  if(turn&&!remaining&&!offer){
+    if(f.claim)chips.unshift('<span>★ Bought for '+f.paid+'</span>');
+    if(f.short)chips.unshift('<span>★ Missed by '+f.short+(f.short===1?' coin':' coins')+'</span>');
+  }
+  $('outcome').innerHTML=chips.join('')||'<span class="sub">Landing effects apply on the final step. Shops and the casino register as you pass.</span>'
+}
+
+function boardSVG(board,quarter,delta){
+  let s='<g fill="#161616"><g class="road">',hit='';
+  for(const [i,r] of board.lines.entries()){
+    const bridge=i===board.lines.length-1;
+    const points=r.map(k=>xy[k]);
+    if(!bridge){
+      let path='M'+points[0];
+      points.slice(1).forEach(([x,y],j)=>{
+        const a=points[j-1]||points[j],b=points[j],c=points[j+2]||[x,y];
+        path+='C'+[b[0]+(x-a[0])/6,b[1]+(y-a[1])/6,x-(c[0]-b[0])/6,y-(c[1]-b[1])/6,x,y]
+      });
+      s+='<path d="'+path+'" fill="none" stroke="#151515" stroke-width="3.4"/>'
+    }else{
+      const path='M'+points.join('L');
+      s+=link(r[2],r[3],34,'white');
+      s+='<g data-line="west"><path d="'+path+'" stroke-width="8" stroke-linejoin="round" fill="none" stroke="#171717"/>';
+      s+='<path transform="translate(202 255) rotate(-45)" d="M-20 -12H20 M-20 12H20" stroke="#111" stroke-width="3"/>';
+      s+='</g>';
+      hit+='<path class="hot" data-lever="2" d="'+path+'"><title>Reverse west bridge</title></path>'
+    }
+    for(let j=1;j<r.length;j++){
+      if(bridge&&[1,3,5].includes(j))continue;
+      if(bridge||j===1||j===r.length-1&&r.length>3||r.length>6&&j===4)s+=arrow(r[j-1],r[j],bridge)
+    }
+  }
+
+  s+='</g><g id="mechanism" transform="translate(600 322)">'+platformSVG(quarter,delta)+'</g>';
+  hit+='<circle cx="600" cy="322" r="90" fill="transparent" data-lever="1"><title>Rotate clockwise</title></circle>';
+  for(const k in xy){
+    if(aboard(k))continue;
+    let shape='<circle r="12" stroke="#161616" stroke-width="3.4" fill="white"/>';
+    if(board.edges[k].length>1)shape='<circle r="21"/><text font-size="23" fill="white" y="8">'+(k==='b'?'H':k==='p28'?'J':k==='p42'?'K':k)+'</text>';
+    if(k==='start')shape='<rect x="-20" y="-20" width="40" height="40" stroke="#111" stroke-width="4" fill="white"/><text y="8" font-size="23">S</text>';
+    if(levers.includes(k))shape='<path d="M0 -25L25 0 0 25 -25 0Z"/><text y="7" fill="white" font-size="21">'+(1+levers.indexOf(k))+'</text>';
+    const kind=kinds[quarter][k];
+    const regular=!levers.includes(k)&&board.edges[k].length===1&&k!=='start';
+    shape=regular?disc(kind):shape.replace('r="21"','r="21" stroke="'+types[kind][2]+'" stroke-width="4"');
+    s+='<g data-kind="'+kind+'"><title>'+types[kind][0]+'</title>';
+    s+=symbol(k,levers.includes(k)?'<g id="pad'+(levers.indexOf(k)+1)+'">'+shape+'</g>':shape)
+  s+='</g>';
+  }
+  return s+destinations()+'</g><g id="pieces"></g>'+hit
+}
+
+let lastBoard=-1,lastQuarter=-1;
+function showMap(f,state,partial){
+  const diff=(state.quarter-lastQuarter+4)%4;
+  const delta=lastQuarter<0||matchMedia('(prefers-reduced-motion: reduce)').matches?0:diff===1?1:diff===3?-1:0;
+  if(lastBoard!==state.mask||lastQuarter!==state.quarter){
+    $('map').innerHTML=boardSVG(boards[state.mask],state.quarter,delta);
+    lastBoard=state.mask;lastQuarter=state.quarter
+  }
+  function ride(k,content){
+    if(!aboard(k))return content;
+    const [x,y]=slot(k,state.mask),angle=-90*delta;
+    const motion=(a,cx,cy)=>delta?'<animateTransform attributeName="transform" type="rotate" from="'+a+' '+cx+' '+cy+'" to="0 '+cx+' '+cy+'" dur=".55s" fill="freeze"/>':'';
+    return '<g>'+motion(angle,600,322)+'<g>'+motion(-angle,x,y)+'<g transform="translate('+(x-xy[k][0])+' '+(y-xy[k][1])+')">'+content+'</g></g></g>'
+  }
+  levers.forEach((k,i)=>{
+    const pad=$('pad'+(i+1)),locked=!!(state.used&(i+1));
+    pad.querySelector('text').textContent=locked?'–':i+1;
+    pad.style.opacity=locked&&!distribution()?'.42':'1';
+    if(distribution())pad.querySelector('text').textContent=i+1
+  });
+  let html='';
+  for(const k in xy)if(aboard(k)){
+    const kind=kinds[state.quarter][k];
+    html+=ride(k,symbol(k,'<g data-kind="'+kind+'"><title>'+types[kind][0]+'</title>'+disc(kind)+'</g>'))
+  }
+  if(distribution()){
+    $('pieces').innerHTML=html;
+    filterMap();return
+  }
+  if(f.path)for(const k of f.path.slice(0,partial??-1))if(!aboard(k))html+=symbol(k,'<circle r="18" stroke="#777" fill="none" stroke-width="3" stroke-dasharray="4 3"/>');
+  for(const k of [state.now,state.preview])if(k)html+=ride(k,symbol(k,'<circle r="25" fill="white"/><polygon points="'+star+'" fill="'+(k===state.now?'#131313':'white')+'" stroke="#111" stroke-width="3.5" stroke-linejoin="round"/>'));
+  const groups={};
+  state.pos.forEach((k,i)=>(groups[k]??=[]).push(i));
+  // Place riders clear of a star, letter or lever and avoid covering adjacent pawns.
+  const placed=[];
+  for(const [k,list] of Object.entries(groups)){
+    const active=list.includes(f.p),id=active?f.p:list[0],amt=list.length-1;
+    const special=boards[state.mask].edges[k].length>1||levers.includes(k)||k===state.now||k===state.preview||k==='start';
+    let dx=0,dy=0;
+    if(special&&aboard(k)){
+      // A star and a pawn can share a space when a preview activates.
+      const [sx,sy]=slot(k,state.mask);
+      dx=Math.round((600-sx)*.56);dy=Math.round((322-sy)*.56);
+      if(k.startsWith('bend')){dx*=1.8;dy*=1.8}
+    }else if(special){
+      let best=-Infinity;
+      for(let i=0;i<12;i++){
+        const u=44*Math.cos(i*Math.PI/6),v=44*Math.sin(i*Math.PI/6),x=xy[k][0]+u,y=xy[k][1]+v;
+        const gap=Math.min(x-7,1233-x,y-7,643-y,...Object.keys(xy).filter(n=>n!==k).map(n=>Math.hypot(xy[n][0]-x,xy[n][1]-y)),...placed.map(([a,b])=>Math.hypot(x-a,y-b)));
+        if(gap>best){dx=u;dy=v;best=gap}
+      }
+      html+=symbol(k,'<path stroke="#111" stroke-width="2" d="M'+[.45*dx,.45*dy]+'L'+[dx,dy]+'"/>')
+    }
+    placed.push([xy[k][0]+dx,xy[k][1]+dy]);
+    const count=amt?'<circle cx="19" cy="-14" r="12" fill="#111" stroke="white" stroke-width="2"/><text x="19" y="-10" fill="white" font-size="13">+'+amt+'</text>':'';
+    const marker=symbol(k,'<title>'+list.map(p=>actors[p]).join(', ')+'</title><circle r="20" fill="white" stroke="white" stroke-width="3"/><circle r="17" fill="'+(active?'#111':'white')+'" stroke="#111" stroke-width="3"/><text y="6" font-size="17" fill="'+(active?'white':'black')+'">'+actors[id]+'</text>'+count,dx,dy)
+    html+=ride(k,marker)
+  }
+  $('pieces').innerHTML=html
+}
+let seed=1,turn=0,step=0,frames,decisions={},edits={};
+let study=null;
+let timer,playing=false,continuous=false,pending=null,compare=false,message='';
+const passMode=()=>$('mode').value==='pass';
+const switches=[$('middle'),$('west')];
+for(let i=1;i<=5;i++)$('watch').add(new Option('Team '+i,i-1));
+function recalc(){frames=simulate(seed,+$('radius').value,decisions,edits,+$('rate').value)}
+function stateAtCursor(){
+  const f=frames[turn];
+  return pending?pending.before:step&&step<f.roll?f.steps[step-1]:f
+}
+function nextEvent(test){return frames.findIndex((f,i)=>i>turn&&test(f,i))}
+function reveals(f,i){return f.preview&&(!frames[i-1].preview||f.claim)}
+function render(){
+  const distMode=distribution();
+  document.body.classList.toggle('distribution',distMode);
+  $('spaceActions').hidden=!distMode;
+  $('breakdown').hidden=!distMode;
+  $('economy').hidden=!!study;
+  for(const id of ['intro','settings','controls'])$(id).hidden=!!study||distMode;
+
+  const f=frames[turn],s=study||stateAtCursor(),team=(f.p??0)>>1;
+  const offer=study||distMode?null:pending;
+  const alternative=offer?.bit===1?rotateState(s):offer?{...s,mask:s.mask^2}:s;
+  const shown=compare&&!study?alternative:s;
+  const {mask,pos:riders,now}=shown;
+  const b=boards[mask],pass=passMode(),remaining=(f.roll||0)-step;
+  const port=mask&1,west=mask&2;
+  showMap(f,shown,step||null);
+  $('preview').textContent='★ '+s.price+' coins  ·  '+(study?'Inspection · match paused':compare?'Previewing the new connections':s.preview?'☆ Next star revealed':'☆ Next star hidden');
+  $('closest').textContent='Closest player · '+nearest(b,riders,now)+' steps to ★';
+  if(distMode){
+    $('preview').textContent='84 landing spaces';
+    $('closest').textContent='Select a type to isolate it';
+    $('legend').innerHTML='<span>Letters · forks</span><span>Diamonds · levers</span><span>S · start</span><span>All three pay +'+rules.gain+' on landing</span>';
+    populate();
+  }else $('legend').innerHTML='<span>★ Active</span><span>☆ Preview</span><span>◆ Lever</span><span>● Fork</span><span>◯ Centre</span>';
+  $('study').hidden=!study;
+  $('hint').textContent=pending?'One pull per lever each round. Leave it to keep the lever available.':pass?'Stop on each diamond and decide before walking the rest of the roll.':'Click an available lever between turns. Each can be pulled once per round.';
+  $('type').textContent='Platform';
+  $('size').textContent=Object.keys(xy).length+' spaces · 10 players';
+  const aboardPlayers=s.pos.flatMap((k,i)=>aboard(k)?[actors[i]]:[]);
+  if(aboard(now))aboardPlayers.push('★');
+  if(aboard(shown.preview))aboardPlayers.push('☆');
+  $('riders').textContent=aboardPlayers.length?'Riding · '+aboardPlayers.join(', '):'No visible riders';
+  $('quarter').textContent='Orientation '+(shown.quarter*90)+'° · clockwise';
+  $('ports').innerHTML=port?'West → G<br>East → E':'West → E<br>East → G';
+  $('mini').innerHTML='<g transform="scale(.35)">'+platformSVG(shown.quarter)+'</g>';
+  $('change').textContent=compare&&pending.bit===1?'Connections after this pull':port?'Next pull sends west to E':'Next pull sends west to G';
+  $('direction').textContent=west?'Lower left → upper right':'Upper right → lower left';
+  const busy=playing||remaining>0;
+  const locked=!!pending||remaining>0;
+  switches.forEach((el,i)=>{
+    const active=pending?.bit===i+1;
+    const spent=!!(s.used&(i+1));
+    el.disabled=!!study||spent||(pass?!active:busy);
+    el.classList.toggle('used',spent);
+    $('lock'+(i+1)).textContent=spent?'Used this round':'Available';
+    el.setAttribute('aria-pressed',!!(mask&(i+1)));
+    el.classList.toggle('focus',!study&&active);
+    el.title=spent?'Available next round':active?'Preview the change':pass?'Stop at this lever to use it':'Change connection'
+  });
+  $('map').querySelectorAll('[data-lever]').forEach(el=>{
+    const clickable=!switches[Number(el.dataset.lever)-1].disabled;
+    el.style.pointerEvents=clickable?(el.tagName==='circle'?'all':'stroke'):'none';
+    el.style.cursor=clickable?'pointer':'default'
+  });
+  $('watch').hidden=pass||!!study;
+  const selected=pass||+$('watch').value<0?team:+$('watch').value;
+  $('heading').textContent='Team '+(selected+1)+' · steps to ★';
+  $('unit').textContent=offer?'Leave → Pull':'Shortest path';
+  $('values').innerHTML=[2*selected,2*selected+1].map(p=>{
+    const dist=frame=>boards[frame.mask].dist[frame.pos[p]][frame.now];
+    const after=offer?' → '+dist(alternative):'';
+    return '<div><small>Player '+actors[p]+'</small>'+dist(s)+after+'</div>'
+  }).join('');
+  $('clock').textContent='Round '+Math.max(1,Math.ceil(turn/10))+' / '+rules.rounds+'   ·   Turn '+turn+' / '+rules.rounds*10;
+  const detail=remaining||pending?'Step '+step+' of '+f.roll:[f.plan,f.claim?'★ Claimed':'',f.offers?.length?'Lever '+f.offers[0].bit:''].filter(Boolean).join(' · ');
+  $('status').textContent=message||(turn?actors[f.p]+' rolled '+f.roll+' · '+detail:'Press Play or Next lever to try the first decision.');
+  $('prompt').classList.toggle('visible',!!offer);
+  $('compare').textContent=compare?'Show current':'Preview pull';
+  $('compare').setAttribute('aria-pressed',compare);
+  if(pending){
+    const count=remaining?remaining+' step'+(remaining===1?'':'s')+' left':'final step';
+    $('question').textContent=actors[f.p]+' · '+count+' · '+(pending.bit===1?'Rotate the platform?':'Reverse the west bridge?');
+    $('pull').textContent=pending.bit===1?'Pull and rotate':'Pull and reverse'
+  }
+  $('play').textContent=playing?'Pause':turn===rules.rounds*10&&!remaining?'Replay':remaining?'Resume':'Play';
+  $('time').value=turn;
+  $('back').disabled=turn===0;
+  $('forward').disabled=turn===rules.rounds*10||locked;
+  $('play').disabled=!!pending;
+  $('mode').disabled=!!pending||busy;
+  $('redo').hidden=busy||!pass||!f.offers?.length||!!pending;
+  $('jump').disabled=locked||nextEvent(x=>x.offers.length)<0;
+  $('discover').disabled=locked||nextEvent(reveals)<0;
+  $('star').disabled=locked||nextEvent(x=>x.claim)<0;
+  $('teams').innerHTML=s.scores.map((n,i)=>'<div class="'+(turn&&team===i?'on':'')+'">Team '+(i+1)+' <span>'+n+' ★ · '+s.coins[i]+' coins</span></div>').join('');
+  summary(f,remaining,offer);
+  $('record').textContent='Match '+seed+'  ·  '+s.pulls+' pulls  ·  '+new Set(s.pos).size+' spaces occupied'
+}
+function stop(){
+  clearTimeout(timer);playing=false;continuous=false;compare=false;message=''
+}
+function ask(offer){
+  clearTimeout(timer);playing=false;pending=offer;step=offer.step;compare=false;message='';render()
+}
+function schedule(callback,ms){timer=setTimeout(callback,ms/Number($('speed').value))}
+function finish(){
+  const f=frames[turn];
+  if(!continuous||turn===rules.rounds*10){playing=false;continuous=false;render();return}
+  render();schedule(advance,f.claim?1450:1000)
+}
+function hop(){
+  const f=frames[turn];step++;message='';
+  const offer=f.offers.find(o=>o.step===step);
+  if(passMode()&&offer&&!(offer.id in decisions)){ask(offer);return}
+  if(step===f.roll){finish();return}
+  render();schedule(hop,340)
+}
+function advance(){
+  if(turn===rules.rounds*10){stop();render();return}
+  turn++;step=0;hop()
+}
+function toggle(){
+  if(pending)return;
+  if(playing){stop();render();return}
+  if(turn===rules.rounds*10&&step===frames[turn].roll)seek(0);
+  playing=true;continuous=true;message='';
+  if(step<frames[turn].roll)hop();else advance()
+}
+function choose(pull){
+  if(!pending)return;
+  const {id,bit}=pending;
+  if((decisions[id]??false)!==pull){
+    for(const k in decisions)if(+k>id)delete decisions[k];
+    for(const k in edits)if(+k>=turn)delete edits[k]
+  }
+  decisions[id]=pull;
+  pending=null;compare=false;
+  recalc();
+  message=pull?(bit===1?'Platform rotated clockwise':'West bridge reversed'):'Path unchanged';
+  if(step===frames[turn].roll){finish();return}
+  playing=true;render();
+  // Hold the arrival pose while the new tracks rotate, then spend just the remaining steps.
+  timer=setTimeout(hop,pull?690:300)
+}
+function seek(t,review=false){
+  stop();pending=null;
+  turn=Math.max(0,Math.min(rules.rounds*10,t));
+  const f=frames[turn];step=f.roll||0;
+  const offer=f.offers?.find(o=>review||!(o.id in decisions));
+  if(passMode()&&offer){ask(offer);return}
+  render()
+}
+function jump(test,review=false){
+  if(pending)return;
+  const target=nextEvent((f,i)=>test(f,i)||passMode()&&f.offers.some(o=>!(o.id in decisions)));
+  if(target>=0)seek(target,review)
+}
+function layout(){
+  positionBoard();
+  if(rules.two){
+    xy.p42=[756,507];xy.p43=[674,605];
+    if(!stops.includes(southern))stops.push(southern)
+  }else{
+    xy.p42=[749,523];xy.p43=[676,557];
+    if(stops.includes(southern))stops.splice(stops.indexOf(southern),1)
+  }
+  assignSpaces();boards=[0,1,2,3].map(build)
+}
+function restart(){decisions={};edits={};recalc();seek(0)}
+$('candidate').onchange=()=>{
+  clearTimeout(timer);playing=false;continuous=false;compare=false;
+  study=$('candidate').value==='study'?stateAtCursor():null;
+  $('economy').open=distribution();
+  lastQuarter=-1;render()
+};
+$('return').onclick=()=>{$('candidate').value='match';$('candidate').onchange()};
+$('rotate').onclick=()=>{study=rotateState(study);render()};
+function previewPull(){
+  if(!pending)return;
+  compare=!compare;render()
+}
+function sandbox(bit){
+  if(study||distribution())return;
+  if(pending){if(pending.bit===bit)previewPull();return}
+  if(passMode()||playing||step<frames[turn].roll||(frames[turn].used&bit))return;
+  for(const k in decisions)if(+k>=10*(turn+1))delete decisions[k];
+  for(const k in edits)if(+k>turn)delete edits[k];
+  edits[turn]=(edits[turn]||0)^bit;
+  recalc();message=bit===1?'Platform rotated clockwise':'West bridge reversed';render()
+}
+switches.forEach((el,i)=>el.onclick=()=>sandbox(i+1));
+$('map').onclick=e=>{if(e.target.dataset.lever)sandbox(+e.target.dataset.lever)};
+$('watch').onchange=render;
+$('mode').onchange=()=>seek(turn);
+$('fresh').onclick=()=>{seed++;restart()};
+$('radius').onchange=updateEconomy;
+$('reset').onclick=restart;
+$('time').oninput=()=>seek(+$('time').value);
+$('play').onclick=toggle;
+$('forward').onclick=()=>seek(turn+1);
+$('back').onclick=()=>seek(turn-1);
+$('jump').onclick=()=>jump(f=>f.offers.length,true);
+$('discover').onclick=()=>jump(reveals);
+$('star').onclick=()=>jump(f=>f.claim);
+$('compare').onclick=previewPull;
+$('pull').onclick=()=>choose(true);
+$('leave').onclick=()=>choose(false);
+$('redo').onclick=()=>seek(turn,true);
+document.addEventListener('keydown',e=>{
+  if(study||distribution()||e.target.matches('select,input,summary')||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowRight'&&!$('forward').disabled)seek(turn+1);
+  else if(e.key==='ArrowLeft')seek(turn-1);
+  else if(e.key===' '&&!e.target.matches('button'))toggle();
+  else return;
+  e.preventDefault()
+});
+$('run').onclick=()=>$('return').click();
+$('all').onclick=()=>focusType('');
+function sample(n,radius,rate){
+  const hits=Object.fromEntries(Object.keys(types).map(k=>[k,0]));
+  const stages=Array.from({length:4},()=>({yes:0,no:0}));
+  let access=0,stars=0,miss=0,empty=0,bank=0,first=[];
+  for(let seed=1;seed<=n;seed++){
+    const decisions={},r=randomSource(seed+3461);
+    for(let t=1;t<=rules.rounds*10;t++)for(let j=1;j<=6;j++)decisions[10*t+j]=r()<.5;
+    const game=simulate(seed,radius,decisions,{},rate,true);
+
+    const eligible=new Set();
+    for(let i=1;i<game.length;i++){
+      const f=game[i],stage=stages[Math.floor(Math.floor((i-1)/10)*4/rules.rounds)];
+      hits[f.landed]++;
+      for(const v of f.visits)hits[v.type]++;
+      if(f.claim){stars++;stage.yes++}
+      if(f.short){miss++;stage.no++}
+      for(let j=0;j<f.path.length-1;j++){
+        if(f.path[j]==='p28'||rules.two&&f.path[j]==='p42')eligible.add(f.p>>1);
+      }
+    }
+    access+=eligible.size;
+    const end=game.at(-1);
+    first.push(Math.ceil(game.findIndex(f=>f.claim)/10)||rules.rounds+1);
+    bank+=end.coins.reduce((a,b)=>a+b);
+    empty+=end.scores.filter(x=>x===0).length
+  }
+  for(let k in hits)hits[k]/=n;
+  return {access:access/n,stages,hits,stars:stars/n,miss:miss/n,bank:bank/(5*n),empty:100*empty/(5*n),first:first.sort((a,b)=>a-b)[Math.floor(n/2)]}
+}
+function estimateTime(){
+  const r=rules.rounds,turn=$('seconds').valueAsNumber,breakTime=$('breakTime').valueAsNumber;
+  $('turnCount').textContent=(10*r)+' turns and '+r+' minigames';
+  const duration=r*(10*turn+breakTime);
+  $('estimate').textContent=turn>=0&&breakTime>=0&&Number.isFinite(duration)
+    ?'Estimated play time · '+Math.round(duration/60)+' min'
+    :'Enter both averages to see the estimate.';
+}
+$('timing').oninput=estimateTime;
+const cache=new Map();
+function updateEconomy(){
+  const number=id=>+$(id).value;
+  rules={rounds:number('rounds'),rise:number('rise'),spaceFirst:!!number('order'),start:number('fund'),gain:number('gain'),loss:number('loss'),price:number('cost'),luck:!!number('luck'),two:number('sites')===2};
+  $('candidate').querySelector('[value=match]').textContent=rules.rounds+'-round match';
+  $('time').max=rules.rounds*10;
+  estimateTime();
+  types.blue[3]='Gain '+rules.gain+' coins.';
+  types.red[3]='Lose up to '+rules.loss+' coins.';
+  types.lucky[3]=rules.luck?'Gain 4, 6 or 8 coins at random.':'Lucky encounter only.';
+  types.unlucky[3]=rules.luck?'Lose 4, 6 or 8 coins at random, down to zero.':'Unlucky encounter only.';
+  types.casino[3]=rules.two?'J and K offer one-step detours.':'At J, take one extra step to visit the northern casino.';
+  layout();lastBoard=-1;
+  const key=JSON.stringify([rules,number('radius'),number('rate')]);
+  if(!cache.has(key))cache.set(key,sample(500,number('radius'),number('rate')));
+  stats=cache.get(key);
+  const metrics=[[stats.stars,'Stars bought / match'],[stats.miss,'Unaffordable visits / match'],[stats.empty,'Teams without a star','%'],[stats.bank,'Final coins / team'],[stats.hits.casino,'Casino visits / match']];
+  $('metrics').innerHTML=metrics.map(([x,label,unit])=>'<div><b>'+x.toFixed(1)+(unit||'')+'</b>'+label+'</div>').join('');
+  const first=stats.first>rules.rounds?'No purchase in at least half the matches':'Median first purchase in round '+stats.first;
+  $('pace').innerHTML='<strong>Affordable star visits</strong>'+stats.stages.map(({yes,no},i)=>{
+    const start=Math.ceil(i*rules.rounds/4)+1,end=Math.ceil((i+1)*rules.rounds/4);
+    const pct=yes+no?Math.round(100*yes/(yes+no)):null;
+    return '<span>R'+start+(end===start?'':'–'+end)+' <meter min="0" max="100" value="'+(pct||0)+'"></meter><b>'+(pct===null?'—':pct+'%')+'</b></span>'
+  }).join('');
+  $('note').textContent=first+'. '+stats.access.toFixed(1)+' of 5 teams reach a casino fork on average. Auto-buy on contact. No shop spending, wagers or minigame income.';
+  restart()
+}
+$('inputs').onchange=updateEconomy;
+$('defaults').onclick=()=>{
+  for(const [key,value] of Object.entries({rounds:20,order:0,fund:15,gain:3,loss:3,cost:15,rise:2,luck:0,rate:0.5,sites:1,radius:6}))$(key).value=value;
+  updateEconomy()
+}
+updateEconomy();
+</script>
+</html>

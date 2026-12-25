@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="332" viewBox="0 0 1080 332">
+<rect width="1080" height="332" fill="white"/>
+<g transform="translate(0 0)">
+<text x="180" y="38" font-family="Arial, sans-serif" font-weight="bold" font-size="21" text-anchor="middle">A   Loop with detours</text>
+<path d="M110 127H250 A58 58 0 0 1 250 243H110 A58 58 0 0 1 110 127Z M110 127 Q180 12 250 127 M250 243 Q180 358 110 243" fill="none" stroke="black" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="110" cy="127" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="250" cy="127" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="110" cy="243" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="250" cy="243" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<path transform="translate(180 69.5) rotate(0)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(180 127) rotate(0)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(308 185) rotate(90)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(180 243) rotate(180)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(180 300.5) rotate(180)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(52 185) rotate(270)" d="M-8 -8 L9 0 -8 8Z"/>
+</g>
+<g transform="translate(360 0)">
+<text x="180" y="38" font-family="Arial, sans-serif" font-weight="bold" font-size="21" text-anchor="middle">B   Two loops, shared path</text>
+<path d="M180 124 V246 M180 246 C180 334 42 309 42 185 C42 61 180 36 180 124 M180 246 C180 334 318 309 318 185 C318 61 180 36 180 124" fill="none" stroke="black" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="180" cy="124" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="180" cy="246" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<path transform="translate(42 185) rotate(270)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(318 185) rotate(270)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(180 185) rotate(90)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(111 75) rotate(347)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(249 75) rotate(193)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(111 295) rotate(193)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(249 295) rotate(347)" d="M-8 -8 L9 0 -8 8Z"/>
+</g>
+<g transform="translate(720 0)">
+<text x="180" y="38" font-family="Arial, sans-serif" font-weight="bold" font-size="21" text-anchor="middle">C   Loop with two cut-throughs</text>
+<path d="M135 82 H225 C356 82 356 288 225 288 H135 C4 288 4 82 135 82Z M135 82 V288 M225 82 V288" fill="none" stroke="black" stroke-width="3.5" stroke-linejoin="round"/>
+<circle cx="135" cy="82" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="225" cy="82" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="135" cy="288" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<circle cx="225" cy="288" r="8.5" fill="white" stroke="black" stroke-width="3.5"/>
+<path transform="translate(180 82) rotate(0)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(180 288) rotate(180)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(135 185) rotate(90)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(225 185) rotate(270)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(323.25 185) rotate(90)" d="M-8 -8 L9 0 -8 8Z"/>
+<path transform="translate(36.75 185) rotate(270)" d="M-8 -8 L9 0 -8 8Z"/>
+</g>
+</svg>
