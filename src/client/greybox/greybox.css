@@ -25,6 +25,7 @@
 .gb-tv > main { flex: 1; min-height: 0; display: grid; gap: 0.7em; }
 .gb-top { display: flex; align-items: center; gap: 0.8em; color: #fff; text-shadow: 0 2px 0 var(--ink); font-size: 1.1em; }
 .gb-top .btn, .gb-top .pill { text-shadow: none; }
+.gb-top > b, .gb-top > span, .gb-top .btn { white-space: nowrap; }
 .gb-round { font-size: 1.25em; font-weight: 900; }
 .gb-gap { flex: 1; }
 .gb-error { cursor: pointer; margin: 0; }
@@ -158,7 +159,7 @@
 .gb-pawns, .gb-mini-order, .gb-how { list-style: none; padding: 0; margin: 0 0 0.6em; }
 .gb-pawns { display: flex; flex-wrap: wrap; gap: 0.4em 1.4em; font-weight: 700; }
 .gb-yours { margin-left: 0.4em; font-size: 0.8em; background: var(--accent); border-radius: 999px; padding: 0.1em 0.6em; }
-.gb-mini-order li { display: flex; align-items: center; gap: 0.4em; padding: 0.25em 0.3em; }
+.gb-mini-order li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4em; padding: 0.25em 0.3em; }
 .gb-mini-order li > span:not(.dot) { margin-left: auto; white-space: nowrap; }
 .gb-mini-order li.active { background: var(--card-2); border-radius: 0.4em; font-weight: 800; }
 .gb-how li { margin: 0.5em 0; }
@@ -190,7 +191,7 @@
 .gb-faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6em; }
 .gb-faces .btn { font-size: 1.6em; }
 .gb-phone .btn.huge small { display: block; font-size: 0.55em; }
-.gb-mini-order li small { white-space: nowrap; color: var(--muted); }
+.gb-mini-order li small { flex: 1 0 100%; padding-left: 1.9em; color: var(--muted); font-weight: 600; }
 .gb-carry .gb-mark { width: 1.3em; height: 1.3em; }
 .gb-carry > span { display: inline-flex; align-items: center; gap: 0.3em; }
 .gb-slots { display: inline-flex; gap: 0.15em; }

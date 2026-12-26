@@ -173,7 +173,8 @@ export class Greybox {
     const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk'];
     const any = kinds.reduce((found, kind) => found.or(page.getByTestId(`${kind}-choice`)), roll.or(end));
     for (;;) {
-      await expect(any).toBeVisible();
+      // Six steps, an item and a new star can take longer to show than the usual five seconds.
+      await expect(any).toBeVisible({ timeout: 15_000 });
       if (await end.isVisible()) {
         await end.click();
         await expect(end).toBeHidden();

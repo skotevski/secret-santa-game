@@ -51,8 +51,8 @@ function crashCopy(dataDir: string): string {
   return copy;
 }
 
-async function serve(dataDir: string, greybox = true): Promise<Srv> {
-  const srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'GREY', seed: 1, dataDir, greybox, rules: NO_ANIM });
+async function serve(dataDir: string, greybox = true, scenario?: string): Promise<Srv> {
+  const srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'GREY', seed: 1, dataDir, greybox, scenario, rules: NO_ANIM });
   servers.push(srv);
   return srv;
 }
@@ -404,6 +404,23 @@ describe('damaged and mismatched saves', () => {
     const host = await Client.open(await serve(copy, false), hostAuth);
     expect(host.pub).toMatchObject({ phase: 'lobby', players: [] });
     expect(readdirSync(journalsDir(copy))).toContain(saved);
+  });
+
+  it.each([
+    [undefined, 'shops'],
+    ['shops', undefined],
+    ['shops', 'bags'],
+  ])('never carries a match opened as "%s" on as "%s", and keeps its file', async (saved, now) => {
+    const dataDir = tmp();
+    const phone = await Client.open(await serve(dataDir, true, saved), seat());
+    await phone.socket.timeout(2000).emitWithAck(EV.join, { name: 'P1' });
+    const again = await Client.open(await serve(crashCopy(dataDir), true, saved), hostAuth);
+    expect(again.pub).toMatchObject({ scenario: saved ?? null, players: [{ name: 'P1' }] });
+    const copy = crashCopy(dataDir);
+    const file = path.basename(journalOf(copy));
+    const host = await Client.open(await serve(copy, true, now), hostAuth);
+    expect(host.pub).toMatchObject({ scenario: now ?? null, players: [] });
+    expect(readdirSync(journalsDir(copy))).toContain(file);
   });
 });
 

@@ -470,7 +470,7 @@ function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; p
             <li key={t} className={s.turn?.team === t ? 'active' : ''}>
               <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {stars} · {coins} coins</span>
               <small>
-                {s.teams[t].pawns.map((p) => `${pawnLetter(p.id)}: ${shownItems(s, play, p.id)}`).join(' · ')} items
+                {s.teams[t].pawns.map((p) => `Pawn ${pawnLetter(p.id)}: ${shownItems(s, play, p.id)} ${shownItems(s, play, p.id) === 1 ? 'item' : 'items'}`).join(' · ')}
               </small>
               {s.teams[t].controllers.some((id) => !isOnline(s, id)) && <span className="dot off" title="A phone is disconnected" />}
             </li>

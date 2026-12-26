@@ -92,7 +92,7 @@ export function GreyboxTv() {
         )}
         {s.scenario && (
           <span className="gb-simulated" data-testid="scenario">
-            Test scenario: {s.scenario}
+            Test: {s.scenario}
           </span>
         )}
         <span className="gb-gap" />
