@@ -55,11 +55,9 @@ export function MotionCheck({ getSocket }: { getSocket: () => Socket | null }) {
     if (typeof DeviceMotionEvent === 'undefined') return finish(withheld);
     const { requestPermission } = DeviceMotionEvent as IosMotion;
     if (requestPermission) {
-      try {
-        if ((await requestPermission.call(DeviceMotionEvent)) !== 'granted') return finish('denied');
-      } catch {
-        return finish(window.isSecureContext ? 'denied' : 'blocked');
-      }
+      const answer = await requestPermission.call(DeviceMotionEvent).catch(() => 'denied');
+      // On an http page Safari answers "denied" at once, without asking the person.
+      if (answer !== 'granted') return finish(window.isSecureContext ? 'denied' : 'blocked');
     }
     let heard = false;
     let lastShake = 0;
