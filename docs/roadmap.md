@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q366 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stage 1 is [built and awaiting review](handoff.md#stage-1--match-foundation--built-awaiting-review).
+**Approved through Q369 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stage 1 is complete. Stage 2 is [built and awaiting review](handoff.md#stage-2--lobby-and-teams--built-awaiting-review).
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -316,6 +316,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 ### Phone interruptions and departures
 
 - **Q325 B · Keep play moving.** Let someone reconnect quietly while waiting or spectating. Warn them before their turn, including after switching apps where supported. If they are missing when their turn or minigame needs them, alert the host and allow recovery. Preserve the agreed deadlines for optional bets and reactions.
+- **Q367 B, Q368 and Q369 A · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star choice the host can let a teammate answer, or wait.
 - **Q326 D · Host recovery menu.** Offer wait, temporary teammate control, seat transfer or a skip where appropriate. Prevent the current automatic away skip from pre-empting the host’s choice.
 - **Q327 B · Replacement phone.** A rare fallback. Require host approval, retain the existing seat and revoke the original phone’s control. Remembered profiles alone cannot take over an occupied seat.
 - **Q328 D · Permanent departure.** The host may substitute another friend or let the remaining teammate cover both pawns. Keep positions, inventories, balances and team turn allocation. This is a recovery exception to locked teams. Keep the original draw.
@@ -363,12 +364,12 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 ## Approved greybox stages
 
-**Steve approved the seven-stage plan and authorised Stage 1 only.** Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
+**Steve approved the seven-stage plan and has authorised Stages 1 and 2.** Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
-| 1 · Match foundation · **Built, awaiting review** | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
-| 2 · Join and form teams | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
+| 1 · Match foundation · **Complete** | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
+| 2 · Join and form teams · **Built, awaiting review and real-phone checks** | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
 | 3 · Play the star race | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
 | 4 · Shops and powers | Buy, transfer, decline, use and defend items. Verify ownership, private information, delayed effects, shared funds and last-turn restrictions on devices. |
 | 5 · Encounters and betting | Resolve casino, credit, Duel, Solo, Boss, auction, Trickster and Chance with real stakes and choices. Use temporary outcomes where needed. Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
@@ -379,6 +380,6 @@ The first friends’ session remains **Milestone 2A**. Use the rehearsal to prep
 
 ## First assignment for the next agent
 
-Stage 1 is built. Read the [outcome, gaps and Stage 2 recommendation](handoff.md#stage-1--match-foundation--built-awaiting-review). Wait for Steve to review it and authorise Stage 2. Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess. The [Stage 1 assignment](astra-prompt.md) is kept for reference. No product question arose, so the next one is still Q367.
+Stage 2 is built. Read the [outcome, limits and Stage 3 recommendation](handoff.md#stage-2--lobby-and-teams--built-awaiting-review), then wait for Steve to review it and authorise Stage 3. Steve still needs to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-20-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q367** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q370** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

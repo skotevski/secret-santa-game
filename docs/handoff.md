@@ -1,12 +1,41 @@
-# Party board handoff · Q1–366
+# Party board handoff · Q1–369
 
-**Milestone 1 complete. Milestone 2 Stage 1 is built and awaiting Steve's review.** Stage 2 has not been authorised. Steve approved Q365 B and Q366 B. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. The [Stage 1 assignment](astra-prompt.md) is kept for reference.
+**Milestone 2 Stages 1 and 2 are built. Stage 2 is awaiting Steve's review.** Stage 3 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 1 · Match foundation · Built, awaiting review
+## Stage 2 · Lobby and teams · Built, awaiting review
 
-A new match engine runs one full team turn on the server and recovers a pending choice after a crash. It sits beside the original game, which `npm start` still runs unchanged. No screens use the new engine yet.
+`npm run greybox` runs a match from QR joining to final standings on the temporary 12-space board. `npm start` still runs the original game, with separate saves.
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Match rules | [`src/engine/match.ts`](../src/engine/match.ts), [`src/shared/match.ts`](../src/shared/match.ts) | Lobby, wheel, introduction, opening rolls, order, turns. Settings lock at the introduction (Q324). |
+| Connection health | [`src/server/health.ts`](../src/server/health.ts) | Checks each phone every three seconds, plus a four-second check on request. Never saved, and never affects play. |
+| Screens | [`src/client/greybox/`](../src/client/greybox) | TV at `/tv`, phones at `/play/ROOM`. |
+| Tests | [`tests/setup.test.ts`](../tests/setup.test.ts), [`e2e/greybox.spec.ts`](../e2e/greybox.spec.ts) | All rosters from 3 to 10, both layouts at 7 and 9, crashes and screen sizes. |
+
+- **Wheel (Q270, Q275).** The only way to form teams. Each spin is saved before it is shown. Undoing the draw starts a fresh one.
+- **Opening.** The Round 39 rules settle every die when the introduction starts. Each phone reveals its own dice, so timing and reconnects can't change the order.
+- **Q367 B · Missing for a turn.** The host can roll for them. The pawn moves and lands as usual.
+- **Q368 · Missing at a star choice.** The host can let a teammate answer, or wait. If the player returns first, the choice is theirs again. A solo player has no teammate, so the match waits.
+- **Q369 A · Missing for the opening.** The host can reveal the die the player would have rolled.
+
+**Limits found.**
+
+- **Motion needs https.** On the normal http link, iPhone Safari refuses motion without asking the player. This was seen in the iOS 18.1 simulator, and Chromium blocks it too. `--https` exists for testing only. It works in Chromium. In the simulator, Safari showed an internal error instead of its certificate warning, so use on a real iPhone is unproven. Motion games need a decision about this before Milestone 3 relies on them. Every motion game already needs a touch version (Q318).
+- **Phones can fall asleep.** Keeping the screen awake also needs https. A sleeping phone shows as disconnected and returns to its seat when it wakes.
+- **Connection limits are guesses.** Good, fair and poor need tuning on real Wi-Fi.
+
+**Not tested.** Real phones, real Wi-Fi, a TV seen from the couch and play without internet. The [guide](greybox-guide.md) lists the checks.
+
+**Not built yet.** The rest of the Q326 recovery menu, replacement phones, the host's phone panel (Q262), the 84-space board and everything in later stages. Saves from Stage 1 won't load, because the rules version changed.
+
+**For Stage 3.** Do the four-phone test first. Then replace the 12-space board with the 84-space schematic, keeping the same turn, choice and recovery flow. Add path choices as pending decisions so they recover the way star purchases do.
+
+## Stage 1 · Match foundation · Complete
+
+A new match engine runs one full team turn on the server and recovers a pending choice after a crash. It sits beside the original game, which `npm start` still runs unchanged. Merged in PR 10.
 
 ```sh
 npm run demo:foundation
@@ -25,13 +54,11 @@ The demo plays a turn over real connections, force-kills the server while a star
 - **Repeats.** A resent command is recognised by its id, a late one by its turn or choice, and the ledger settles each payment id once. A repeated new-room request is recognised after any number of restarts, in the original game too: each save's header lists the last 16 request ids. Older saves still load without that list.
 - **Fixed along the way, in the original game too.** Turn timers could lose the outage time after a restart. A half-written last line made the save unreadable at the following restart. An unreadable save stopped the server from starting.
 
-**Temporary, for later stages.** The 12-space loop stands in for the 84-space board. Seats follow joining order until the team wheel. Each round closes without a prize. Early arrival, the four-step star preview and doubled closing coins belong with the real board in Stage 3.
+**Temporary, for later stages.** The 12-space loop stands in for the 84-space board. Each round closes without a prize. Early arrival, the four-step star preview and doubled closing coins belong with the real board in Stage 3.
 
-**Known gaps.** A missing player holds up the match until they reconnect, because the host recovery menu (Q326) isn't built. A crash during the five-second handoff can give back up to about one second, because the clock is saved once a second while it runs (Q332). If a save can't be restored, its list of new-room requests goes with it, and a repeated request opens another empty room. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
+**Known gaps.** A crash during the five-second handoff can give back up to about one second, because the clock is saved once a second while it runs (Q332). If a save can't be restored, its list of new-room requests goes with it, and a repeated request opens another empty room. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
 
 **Known test issue, not from Stage 1.** The Tap Frenzy browser test sometimes fails because blue receives 0 coins instead of 4. The independent reviewer reproduced it on `main`. It needs its own fix.
-
-**For Stage 2.** Connect the TV and phone screens to the new engine first, then add the wheel, roster and length choices and the opening roll. Include a basic wait or skip choice for a missing player. Once a whole match can be started from the screens, expose the greybox through `npm start`.
 
 ## Background for the greybox
 
@@ -40,7 +67,7 @@ The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requir
 - [Round 39](round-39/README.md) completed the audit and all seven stages. The [reuse map and replay instructions](round-39/MILESTONE-1.md) separate tested rules from bot policies. All 83 tests passed at completion. The Round 38 baseline and eight Stage 6 studies reproduced.
 - [Stage 7 findings](round-39/STAGE-7.md) support keeping 15 starting coins, first star 15, +2 rise, 4/6 scheduled prizes, three awards and 40 rounds as trial controls. Retain Stage 6 unchanged for historical comparisons. Use Q365 B and Q366 B for the playable trial.
 - The later rehearsal targets four people in two pairs for ten rounds. Record when the first star sells, waits, award reversals and player understanding of fixed odds. Both eleven-player layouts were simulated. Release scope remains 3–10.
-- If evidence exposes a genuine product conflict, ask **Q367** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
+- If evidence exposes a genuine product conflict, ask **Q370** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
 
 ## Milestone 1 constraints · historical record
 

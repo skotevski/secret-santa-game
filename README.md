@@ -2,6 +2,13 @@
 
 A party board game hosted on a laptop. The laptop's browser is the shared screen (board, scores, host controls); any number of phones on the same Wi-Fi are controllers. Teams of up to two share coins and stars. Three rounds of board turns, each followed by a minigame.
 
+## Two games in this project
+
+- **Original game**: `npm start`. Everything below describes this one.
+- **Party board greybox**: `npm run greybox`. The new game in progress. See the [guide to playing and testing it](docs/greybox-guide.md).
+
+Each keeps its own saves.
+
 ## Run it on the laptop
 
 Requires Node.js 22.12 or newer (Vitest 5 and Vite 8 do not support Node 20).
