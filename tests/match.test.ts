@@ -1,0 +1,307 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
+import { moveAt } from '../src/engine/foundation/schedule';
+import { MATCH_RULES, TEMP_TRACK } from '../src/shared/match';
+
+let ids = 0;
+afterEach(() => vi.restoreAllMocks());
+
+interface Saved {
+  input: MatchInput;
+  after: MatchState;
+}
+
+function started({ players = 4, trio = false, rounds = 10, seed = 1 } = {}) {
+  const m = new MatchEngine({ roomCode: 'TEST', seed });
+  const saved: Saved[] = [];
+  m.onSave = (input, after) => void saved.push(structuredClone({ input, after }));
+  m.setHostConnected(true, 1);
+  for (let i = 1; i <= players; i++) expect(m.addPlayer(`P${i}`, 1, `t${i}`)).toEqual({ ok: true, playerId: `p${i}` });
+  expect(host(m, { type: 'startMatch', rounds, trio })).toEqual({ ok: true });
+  return { m, saved };
+}
+const host = (m: MatchEngine, command: object, commandId = `h${++ids}`) => m.hostCommand({ commandId, command }, m.clock);
+const play = (m: MatchEngine, id: string, command: object, commandId = `c${++ids}`) =>
+  m.playerCommand(id, { commandId, command }, m.clock);
+const active = (m: MatchEngine) => m.publicState().turn!.activePlayerId;
+const wallet = (m: MatchEngine, team: number) => m.publicState().teams[team].coins;
+
+/** Takes the obvious next step. Buys or passes on stars according to `buy`. */
+function step(m: MatchEngine, buy: (choiceId: string) => boolean = () => true) {
+  const s = m.publicState();
+  if (s.phase === 'scheduledGame') return host(m, { type: 'finishRound', round: s.round });
+  const me = m.privateState(s.choice?.playerId ?? active(m))!;
+  if (me.choice) return play(m, me.playerId, { type: 'answer', choiceId: me.choice.id, option: buy(me.choice.id) ? 'buy' : 'pass' });
+  return play(m, me.playerId, { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn!.turnId });
+}
+
+function untilChoice(options: Parameters<typeof started>[0] = {}) {
+  const game = started({ rounds: 40, ...options });
+  for (let i = 0; i < 400 && game.m.publicState().phase !== 'choice'; i++) step(game.m);
+  expect(game.m.publicState().phase).toBe('choice');
+  return game;
+}
+
+const others = (m: MatchEngine, id: string) => m.publicState().players.map((p) => p.id).filter((p) => p !== id);
+
+describe('a team turn', () => {
+  it('rolls, moves one pawn, settles the landing once and hands over', () => {
+    const { m } = started();
+    const { team, pawn, turnId } = m.publicState().turn!;
+    const mover = active(m);
+    expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: true });
+    const s = m.publicState();
+    const { roll, path } = s.turn!;
+    expect(path).toEqual(Array.from({ length: roll! + 1 }, (_, i) => i));
+    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? roll : 0 })));
+    const change = TEMP_TRACK.blue.includes(roll!) ? 3 : TEMP_TRACK.red.includes(roll!) ? -3 : 0;
+    expect(s.teams[team].coins).toBe(15 + change);
+    expect(s.phase).toBe('handoff');
+    expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: true });
+    expect(m.publicState().turn!.turnId).toBe(turnId + 1);
+    expect(m.publicState().turn!.team).not.toBe(team);
+  });
+
+  it.each([
+    { name: 'solo', players: 3, trio: false },
+    { name: 'pair', players: 4, trio: false },
+    { name: 'trio', players: 7, trio: true },
+  ])('$name: only the scheduled controller can act, over six rounds', ({ name, players, trio }) => {
+    const { m } = started({ players, trio, rounds: 6 });
+    const team = m.publicState().teams.length - 1;
+    const seen: [string, number][] = [];
+    while (m.publicState().phase !== 'finished') {
+      const s = m.publicState();
+      if (s.turn) {
+        const mover = active(m);
+        const before = m.checkpoint();
+        for (const id of others(m, mover)) {
+          expect(m.privateState(id)!.actions).toEqual([]);
+          expect(m.privateState(id)!.choice).toBeNull();
+          const cmd = s.phase === 'choice'
+            ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: 'buy' }
+            : { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn.turnId };
+          expect(play(m, id, cmd)).toMatchObject({ ok: false, error: s.phase === 'choice' ? 'not_your_choice' : 'not_your_turn' });
+        }
+        expect(m.checkpoint()).toEqual(before);
+        if (s.phase === 'awaitRoll' && s.turn.team === team) seen.push([mover, s.turn.pawn]);
+      }
+      expect(step(m)).toEqual({ ok: true });
+    }
+    const { controllers } = m.publicState().teams[team];
+    expect(controllers).toHaveLength({ solo: 1, pair: 2, trio: 3 }[name]!);
+    expect(seen.map(([who]) => who)).toEqual(Array.from({ length: 6 }, (_, i) => controllers[i % controllers.length]));
+    expect(seen.map(([, pawn]) => pawn)).toEqual(Array.from({ length: 6 }, (_, i) => seen[i % 2][1]));
+    expect(new Set(seen.map(([, pawn]) => pawn))).toEqual(new Set([2 * team, 2 * team + 1]));
+  });
+
+  it('teammates earn into and buy stars from one wallet', () => {
+    let bothBought = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const { m } = started({ rounds: 40, seed });
+      while (m.publicState().phase !== 'finished') step(m);
+      const { ledger, opening, stars } = m.checkpoint().play!;
+      opening.teams.forEach((_, team) => {
+        const mine = ledger.entries.filter((e) => e.from === team || e.to === team);
+        expect(wallet(m, team)).toBe(mine.reduce((sum, e) => sum + (e.to === team ? e.amount : -e.amount), 15));
+        const sales = mine.filter((e) => e.reason === 'star');
+        expect(sales).toHaveLength(stars[team]);
+        if (new Set(sales.map((e) => moveAt(opening, e.turn).seat)).size === 2) bothBought++;
+      });
+    }
+    expect(bothBought).toBeGreaterThan(0);
+  });
+
+  it('raises the price by 2 per sale and moves the star to its hidden successor', () => {
+    const { m } = untilChoice();
+    const { next, price } = m.checkpoint().play!.star;
+    expect(price).toBe(15);
+    step(m);
+    expect(m.publicState().star).toEqual({ space: next, price: 17 });
+  });
+
+  it('ends the turn by itself after five seconds, but never answers a choice', () => {
+    const { m } = untilChoice();
+    const at = m.clock;
+    expect(m.tick(at + 600_000)).toBe(false);
+    expect(m.publicState().phase).toBe('choice');
+    while (m.publicState().phase === 'choice') step(m, () => false);
+    const { endsAt, turnId } = m.publicState().turn!;
+    expect(endsAt).toBe(m.clock + MATCH_RULES.handoffMs);
+    expect(m.tick(endsAt! - 1)).toBe(false);
+    expect(m.tick(endsAt!)).toBe(true);
+    expect(m.publicState().turn?.turnId).not.toBe(turnId);
+  });
+});
+
+describe('repeated and invalid actions', () => {
+  it('a resent purchase charges once, awards once and advances once', () => {
+    const { m } = untilChoice();
+    const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
+    const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
+    expect(play(m, playerId, answer, 'buy-1')).toEqual({ ok: true });
+    const after = m.checkpoint();
+    expect(play(m, playerId, answer, 'buy-1')).toEqual({ ok: true, duplicate: true });
+    expect(play(m, playerId, answer, 'buy-2')).toEqual({ ok: false, error: 'stale' });
+    expect(play(m, playerId, { ...answer, option: 'pass' }, 'buy-1')).toEqual({ ok: false, error: 'command_id_reused' });
+    expect(m.checkpoint()).toEqual(after);
+  });
+
+  it('refuses a second roll, a stale turn, a wrong phase and malformed input without changing anything', () => {
+    const { m, saved } = started();
+    const mover = active(m);
+    const { turnId } = m.publicState().turn!;
+    expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true });
+    const after = m.checkpoint();
+    const writes = saved.length;
+    expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true, duplicate: true });
+    expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(play(m, mover, { type: 'endTurn', turnId: turnId - 1 })).toEqual({ ok: false, error: 'stale' });
+    expect(play(m, 'p99', { type: 'roll', turnId })).toEqual({ ok: false, error: 'unknown_player' });
+    expect(play(m, mover, { type: 'pause' })).toEqual({ ok: false, error: 'unknown_command' });
+    expect(play(m, mover, { type: 'roll', turnId, junk: 'x'.repeat(1000) })).toEqual({ ok: false, error: 'malformed' });
+    for (const env of [undefined, null, 5, {}, { commandId: 'x' }, { commandId: '', command: {} }, { commandId: 'x', command: 'roll' }])
+      expect(m.playerCommand(mover, env, m.clock)).toEqual({ ok: false, error: 'malformed' });
+    expect(m.checkpoint()).toEqual(after);
+    expect(saved).toHaveLength(writes);
+  });
+
+  it('a repeated finishRound cannot close two rounds', () => {
+    const { m } = started();
+    while (m.publicState().phase !== 'scheduledGame') step(m);
+    expect(host(m, { type: 'finishRound', round: 1 }, 'f')).toEqual({ ok: true });
+    expect(host(m, { type: 'finishRound', round: 1 }, 'f')).toEqual({ ok: true, duplicate: true });
+    expect(host(m, { type: 'finishRound', round: 1 })).toMatchObject({ ok: false });
+    expect(m.publicState().round).toBe(2);
+  });
+
+  it('validates the roster and settings before starting', () => {
+    const lobby = (players: number) => {
+      const m = new MatchEngine({ roomCode: 'T', seed: 1 });
+      m.setHostConnected(true, 1);
+      for (let i = 0; i < players; i++) m.addPlayer(`P${i}`, 1, `t${i}`);
+      return m;
+    };
+    expect(host(lobby(2), { type: 'startMatch' })).toEqual({ ok: false, error: 'not_enough_players' });
+    expect(host(lobby(8), { type: 'startMatch', trio: true })).toEqual({ ok: false, error: 'trio_not_available' });
+    expect(host(lobby(4), { type: 'startMatch', rounds: 0 })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(lobby(10).addPlayer('Late', 1, 't')).toEqual({ ok: false, error: 'room_full' });
+  });
+});
+
+describe('saving', () => {
+  it('a failed save changes nothing, and the same action works once saving recovers', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { m } = untilChoice();
+    const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
+    const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
+    const before = m.checkpoint();
+    m.onSave = () => {
+      throw new Error('disk full');
+    };
+    expect(play(m, playerId, answer, 'buy')).toEqual({ ok: false, error: 'save_failed' });
+    expect(m.checkpoint()).toEqual(before);
+    m.onSave = null;
+    expect(play(m, playerId, answer, 'buy')).toEqual({ ok: true });
+  });
+
+  it.each([{ players: 3 }, { players: 4 }, { players: 7, trio: true }, { players: 10 }])(
+    'every checkpoint plus the later inputs equals uninterrupted play: %o',
+    (roster) => {
+      const { m, saved } = started({ ...roster, rounds: 12, seed: 5 });
+      let n = 0;
+      while (m.publicState().phase !== 'finished') expect(step(m, () => ++n % 3 !== 0)).toEqual({ ok: true });
+      const final = m.checkpoint();
+      expect(saved.some((x) => x.after.phase === 'choice')).toBe(true);
+      expect(final.play!.stars.some((stars) => stars > 0)).toBe(true);
+      const replay = (state: MatchState | undefined, inputs: Saved[]) => {
+        const again = new MatchEngine({ roomCode: 'TEST', seed: 5, state });
+        for (const { input } of inputs) expect(again.apply(input)).toEqual({ ok: true });
+        return again.checkpoint();
+      };
+      expect(replay(undefined, saved)).toEqual(final);
+      // Every pending choice, plus a spread of other moments, each through a JSON round trip.
+      saved.forEach(({ after }, i) => {
+        if (after.phase !== 'choice' && i % 10) return;
+        expect(replay(JSON.parse(JSON.stringify(after)), saved.slice(i + 1))).toEqual(final);
+      });
+    },
+  );
+
+  it('resumes a pending choice only when the host confirms, with identical later play', () => {
+    const { m } = untilChoice();
+    const restored = new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(m.checkpoint())) });
+    const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
+    const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
+    restored.apply({ kind: 'recovered', now: restored.clock });
+    restored.setHostConnected(true, restored.clock + 60_000);
+    for (const p of restored.publicState().players) restored.setPlayerConnected(p.id, true, restored.clock);
+    expect(restored.publicState()).toMatchObject({ paused: true, pauseReason: 'recovered', phase: 'choice' });
+    expect(restored.privateState(playerId)).toMatchObject({ choice, actions: [] });
+    expect(play(restored, playerId, answer)).toEqual({ ok: false, error: 'paused' });
+    expect(host(restored, { type: 'resume' })).toEqual({ ok: true });
+    for (const e of [m, restored]) expect(play(e, playerId, answer, 'buy')).toEqual({ ok: true });
+    for (let i = 0; i < 60; i++) for (const e of [m, restored]) step(e);
+    expect(restored.checkpoint().play!.ledger).toEqual(m.checkpoint().play!.ledger);
+    expect(restored.checkpoint().play!.pawns).toEqual(m.checkpoint().play!.pawns);
+    expect(restored.checkpoint().play!.star).toEqual(m.checkpoint().play!.star);
+    expect(restored.checkpoint().streams).toEqual(m.checkpoint().streams);
+  });
+
+  it('keeps the time left on the handoff across a pause or an outage', () => {
+    const { m } = started();
+    step(m);
+    const { endsAt } = m.publicState().turn!;
+    m.tick(endsAt! - 2000);
+    m.apply({ kind: 'recovered', now: m.clock });
+    m.tick(m.clock + 90_000);
+    expect(m.publicState().phase).toBe('handoff');
+    m.setHostConnected(true, m.clock);
+    m.tick(m.clock + 5_000);
+    host(m, { type: 'resume' });
+    expect(m.publicState().turn!.endsAt! - m.clock).toBe(2000);
+  });
+
+  it('a crash during the handoff gives back at most a second', () => {
+    const { m } = started();
+    step(m);
+    const from = m.checkpoint();
+    const saved: MatchInput[] = [];
+    m.onSave = (input) => saved.push(structuredClone(input));
+    const { endsAt, turnId } = m.publicState().turn!;
+    const crashAt = endsAt! - 1300;
+    // The room's clock runs ten times a second. None of these ticks changes what anyone sees.
+    for (let now = m.clock; now <= crashAt; now += 100) expect(m.tick(now)).toBe(false);
+    expect(saved.length).toBeLessThanOrEqual(5);
+
+    const restored = new MatchEngine({ roomCode: 'TEST', seed: 1, state: from });
+    for (const input of saved) expect(restored.apply(input)).toEqual({ ok: true });
+    restored.apply({ kind: 'recovered', now: restored.clock });
+    restored.setHostConnected(true, crashAt + 60_000);
+    host(restored, { type: 'resume' });
+    const turn = restored.publicState().turn!;
+    expect(turn.turnId).toBe(turnId);
+    const left = turn.endsAt! - restored.clock;
+    expect(left).toBeGreaterThanOrEqual(1300);
+    expect(left).toBeLessThanOrEqual(2300);
+    expect(restored.tick(turn.endsAt!)).toBe(true);
+  });
+});
+
+it('no view reveals the hidden star, seed, random sequences, saved commands or reservations', () => {
+  const { m } = untilChoice();
+  const chooser = m.publicState().choice!.playerId;
+  const pub = m.publicState();
+  expect(Object.keys(pub.star!).sort()).toEqual(['price', 'space']);
+  expect(Object.keys(pub.choice!).sort()).toEqual(['kind', 'playerId', 'price']);
+  const views = [pub, ...pub.players.map((p) => m.privateState(p.id))];
+  const keys = new Set<string>();
+  JSON.stringify(views, (k, v) => (keys.add(k), v));
+  for (const hidden of ['next', 'seed', 'streams', 'accepted', 'holds', 'ledger', 'activation', 'token']) expect(keys).not.toContain(hidden);
+  for (const id of others(m, chooser)) expect(m.privateState(id)).toMatchObject({ choice: null, actions: [] });
+  // Later stages add reservations to the same wallet. The public balance must not move when one is made.
+  const state = m.checkpoint();
+  state.play!.ledger.holds.bet = { team: 0, seat: state.play!.opening.teams[0].controllers[0], amount: 1 };
+  expect(new MatchEngine({ roomCode: 'TEST', seed: 1, state }).publicState().teams).toEqual(pub.teams);
+});

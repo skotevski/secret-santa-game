@@ -8,6 +8,7 @@
     "start": "node dist/server.js",
     "start:debug": "node dist/server.js --debug",
     "dev:debug": "tsx watch --ignore ./src/client src/server/index.ts --dev --debug",
+    "demo:foundation": "tsx scripts/foundation-demo.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "test:e2e": "playwright test"

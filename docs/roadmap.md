@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q366 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. The Stage 1 implementation is separate from this planning checkpoint.
+**Approved through Q366 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stage 1 is [built and awaiting review](handoff.md#stage-1--match-foundation--built-awaiting-review).
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -367,7 +367,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
-| 1 · Match foundation | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
+| 1 · Match foundation · **Built, awaiting review** | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
 | 2 · Join and form teams | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
 | 3 · Play the star race | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
 | 4 · Shops and powers | Buy, transfer, decline, use and defend items. Verify ownership, private information, delayed effects, shared funds and last-turn restrictions on devices. |
@@ -379,6 +379,6 @@ The first friends’ session remains **Milestone 2A**. Use the rehearsal to prep
 
 ## First assignment for the next agent
 
-Read [the handoff](handoff.md), [Milestone 2](#2-playable-greybox) and the [Round 39 reuse map](round-39/MILESTONE-1.md). Review the separate Stage 1 implementation against updated `main`, demonstrate the restart and duplicate-action checks and stop for review before Stage 2. Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess. The [original Stage 1 brief](astra-prompt.md) records the acceptance checks.
+Stage 1 is built. Read the [outcome, gaps and Stage 2 recommendation](handoff.md#stage-1--match-foundation--built-awaiting-review). Wait for Steve to review it and authorise Stage 2. Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess. The [Stage 1 assignment](astra-prompt.md) is kept for reference. No product question arose, so the next one is still Q367.
 
 If evidence exposes a genuine product conflict, ask **Q367** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

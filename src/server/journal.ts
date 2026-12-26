@@ -1,6 +1,18 @@
 import type { Rules } from '../shared/config';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
+import type { MatchInput, MatchState } from '../engine/match';
 import type { HostCommand, PlayerCommand, PlayerId } from '../shared/types';
 
 /**
@@ -21,8 +33,18 @@ export interface JournalHeader {
   debug: boolean;
   /** Rule overrides the room was created with (tests), applied on top of RULES when replaying. */
   rules?: Partial<Rules>;
+  /** Greybox match rooms only: the `MATCH_RULES.version` that wrote the entries. Absent for the original game. */
+  matchVersion?: string;
+  /** Command ids of recent new-room requests, ending with the one that opened this room. Absent in older saves. */
+  openedBy?: string[];
   createdAt: number;
 }
+
+/**
+ * Greybox match rooms store accepted inputs only, written before each one takes effect, with a full
+ * checkpoint every so often. Restoring uses the last checkpoint plus the inputs after it.
+ */
+export type MatchJournalEntry = MatchInput | { kind: 'checkpoint'; state: MatchState };
 
 export type JournalEntry =
   | { kind: 'join'; now: number; name: string; token: string }
@@ -32,7 +54,7 @@ export type JournalEntry =
   | { kind: 'playerCommand'; now: number; playerId: PlayerId; commandId: string; command: PlayerCommand }
   | { kind: 'tick'; now: number };
 
-export type JournalLine = JournalHeader | JournalEntry;
+export type JournalLine = JournalHeader | JournalEntry | MatchJournalEntry;
 
 const KEEP_JOURNALS = 5;
 
@@ -71,7 +93,15 @@ export class Journal {
   constructor(readonly filePath: string) {}
 
   append(line: JournalLine): void {
-    appendFileSync(this.filePath, `${JSON.stringify(line)}\n`);
+    const text = `${JSON.stringify(line)}\n`;
+    const size = existsSync(this.filePath) ? statSync(this.filePath).size : 0;
+    try {
+      appendFileSync(this.filePath, text);
+    } catch (err) {
+      // A full disk can leave half a line behind, which would corrupt whatever is written next.
+      if (existsSync(this.filePath)) truncateSync(this.filePath, size);
+      throw err;
+    }
   }
 }
 
@@ -82,7 +112,10 @@ export function startNewJournal(dataDir: string, header: Omit<JournalHeader, 'ki
   const full = path.join(journalsDir(dataDir), file);
   const journal = new Journal(full);
   journal.append({ kind: 'header', format: JOURNAL_FORMAT, ...header });
-  writeFileSync(currentPointerPath(dataDir), JSON.stringify({ file }));
+  // Swap the pointer in one step so a crash here can't leave it unreadable.
+  const pointer = currentPointerPath(dataDir);
+  writeFileSync(`${pointer}.tmp`, JSON.stringify({ file }));
+  renameSync(`${pointer}.tmp`, pointer);
   pruneJournals(dataDir);
   return journal;
 }
@@ -136,7 +169,23 @@ export function readJournal(filePath: string): LoadedJournal {
   return { header, entries: entries as JournalEntry[] };
 }
 
-/** Reads the "current" pointer and loads that room's journal, or returns null if there is none. */
+/**
+ * Drops an unfinished last line (a crash mid-write) before anything is appended. Otherwise the next entry
+ * would join onto it and the journal would be unreadable at the following restart.
+ */
+export function repairTail(filePath: string): void {
+  const raw = readFileSync(filePath);
+  if (raw.length === 0 || raw.at(-1) === 0x0a) return;
+  const start = raw.lastIndexOf(0x0a) + 1;
+  try {
+    JSON.parse(raw.subarray(start).toString('utf8'));
+    appendFileSync(filePath, '\n');
+  } catch {
+    truncateSync(filePath, start);
+  }
+}
+
+/** Reads the "current" pointer and loads that room's journal, or returns null if there is none it can use. */
 export function loadCurrentJournal(dataDir: string): { file: string; loaded: LoadedJournal } | null {
   const pointer = currentPointerPath(dataDir);
   if (!existsSync(pointer)) return null;
@@ -148,7 +197,14 @@ export function loadCurrentJournal(dataDir: string): { file: string; loaded: Loa
   }
   const full = path.join(journalsDir(dataDir), file);
   if (!existsSync(full)) return null;
-  return { file: full, loaded: readJournal(full) };
+  try {
+    repairTail(full);
+    return { file: full, loaded: readJournal(full) };
+  } catch (err) {
+    console.error(`Saved room ${full} can't be read. Moving it aside:`, err);
+    quarantine(full);
+    return null;
+  }
 }
 
 /** Moves a corrupt/incompatible journal aside so the server never crash-loops on it. */

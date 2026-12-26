@@ -31,3 +31,16 @@ export function nextSpinTeam(players: readonly LobbyPlayer[], rules: Rules): Tea
   }
   return best?.id ?? null;
 }
+
+/** Tidies a joining player's name, or says why it can't be used. */
+export function checkName(
+  name: unknown,
+  players: readonly { name: string }[],
+  maxLength: number,
+): { ok: true; name: string } | { ok: false; error: string } {
+  const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (!clean) return { ok: false, error: 'name_required' };
+  if (clean.length > maxLength) return { ok: false, error: 'name_too_long' };
+  if (players.some((p) => p.name.toLowerCase() === clean.toLowerCase())) return { ok: false, error: 'name_taken' };
+  return { ok: true, name: clean };
+}
