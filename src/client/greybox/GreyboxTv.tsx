@@ -217,44 +217,58 @@ function customProblem(text: string): string | null {
   return /^\d+$/.test(text) ? null : `Use a whole number from 1 to ${max}.`;
 }
 
+/** A match length the host has chosen that the server hasn't confirmed. A new object each time, even for the same choice. */
+type LengthDraft = { length: Exclude<MatchLength, 'custom'> } | { length: 'custom'; text: string };
+
 /**
- * The custom length box. It shows the server's value until the host types, then a draft that stays until the
- * server has saved it. The draw can't start while there is a draft, so the match always gets what is shown.
+ * The match length. It shows the server's value until the host picks or types one, then that draft until the
+ * server has it. The draw can't start while there is a draft, so the match always gets what is shown.
+ *
+ * Typing is faster than saving, so a draft often equals an out-of-date value on the way: retyping 36 saves the 3
+ * first, while the TV still shows the old 36. So a draft is only done when an update that arrived after it was
+ * sent agrees with it. Saves go one at a time and in order, so that update can't be about an earlier one.
  */
-function useCustomRounds({ s, run, disabled }: View) {
+function useLength({ s, run, disabled }: View) {
   const { length, customRounds } = s.settings;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
-  /** Last draft sent, so each is sent once however often the screen updates. */
-  const sent = useRef<string | null>(null);
-  const change = (text: string | null) => {
-    sent.current = null;
-    setRefused(false);
-    setDraft(text);
-  };
-  const problem = draft === null ? null : customProblem(draft);
+  const [draft, setDraft] = useState<LengthDraft | null>(null);
+  const [refused, setRefused] = useState<LengthDraft | null>(null);
+  /** The last draft sent, and the update on screen when it was. */
+  const sent = useRef<{ draft: LengthDraft; seen: MatchPublicState } | null>(null);
+  const problem = draft?.length === 'custom' ? customProblem(draft.text) : null;
   useEffect(() => {
-    if (draft === null || problem) return;
-    if (length === 'custom' && customRounds === Number(draft)) return change(null);
-    // One at a time: anything typed meanwhile goes out when this is answered.
-    if (disabled || sent.current === draft) return;
-    sent.current = draft;
-    void run({ type: 'setMatch', settings: { length: 'custom', customRounds: Number(draft) } }).then((ok) => {
-      if (!ok && sent.current === draft) setRefused(true);
+    if (!draft || problem) return;
+    // Only this draft: another key may already be in, before this has been told about it.
+    const drop = () => setDraft((now) => (now === draft ? null : now));
+    const wanted = draft.length === 'custom' ? { length: draft.length, customRounds: Number(draft.text) } : { length: draft.length };
+    if (sent.current?.draft === draft) {
+      const agrees = length === wanted.length && (wanted.customRounds ?? customRounds) === customRounds;
+      if (agrees && s !== sent.current.seen) drop();
+      return;
+    }
+    // Anything chosen meanwhile goes out when the save before it is answered.
+    if (disabled) return;
+    sent.current = { draft, seen: s };
+    void run({ type: 'setMatch', settings: wanted }).then((ok) => {
+      if (ok) return;
+      // A number stays in the box to be corrected. A preset goes back to what the server has.
+      if (draft.length === 'custom') setRefused(draft);
+      else drop();
     });
-  }, [draft, problem, length, customRounds, disabled]);
+  }, [draft, problem, s, disabled]);
   return {
-    text: draft ?? String(customRounds),
-    editing: draft !== null,
-    problem: problem ?? (refused ? 'That length was not saved. Change it, or choose another.' : null),
-    change,
+    chosen: draft?.length ?? length,
+    text: draft?.length === 'custom' ? draft.text : String(customRounds),
+    pending: draft !== null,
+    problem: problem ?? (draft && refused === draft ? 'That length was not saved. Change it, or choose another.' : null),
+    type: (text: string) => setDraft({ length: 'custom', text }),
+    choose: (length: MatchLength) => setDraft(length === 'custom' ? { length, text: String(customRounds) } : { length }),
   };
 }
-type CustomRounds = ReturnType<typeof useCustomRounds>;
+type LengthChoice = ReturnType<typeof useLength>;
 
 function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health: HealthReport; check: () => void }) {
   const { s, run, disabled } = view;
-  const custom = useCustomRounds(view);
+  const length = useLength(view);
   const problem = drawProblem(s.players);
   return (
     <main className="gb-lobby">
@@ -294,7 +308,7 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
       </section>
       <section className="gb-card gb-settings">
         <h2>Match</h2>
-        <Settings {...view} custom={custom} />
+        <Settings {...view} length={length} />
       </section>
       <footer className="gb-bar-bottom">
         <p data-testid="match-summary">
@@ -308,10 +322,10 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
           ) : (
             matchError('not_enough_players')
           )}
-          {custom.editing && <span className="gb-warn"> {custom.problem ? 'Fix the custom length to start.' : 'Saving the custom length…'}</span>}
+          {length.pending && <span className="gb-warn"> {length.problem ? 'Fix the custom length to start.' : 'Saving the length…'}</span>}
           {problem === 'players_disconnected' && <span className="gb-warn"> {matchError(problem)}</span>}
         </p>
-        <button className="btn primary" disabled={disabled || !!problem || custom.editing} onClick={() => run({ type: 'startDraw', drawId: s.drawId })} data-testid="start-draw">
+        <button className="btn primary" disabled={disabled || !!problem || length.pending} onClick={() => run({ type: 'startDraw', drawId: s.drawId })} data-testid="start-draw">
           Start the team draw
         </button>
       </footer>
@@ -319,7 +333,7 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
   );
 }
 
-function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds }) {
+function Settings({ s, run, disabled, length: choice }: View & { length: LengthChoice }) {
   const { settings, players } = s;
   const teams = settings.sizes.length;
   const rounds = (length: MatchLength) => roundsFor({ ...settings, length }, teams);
@@ -330,12 +344,6 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
     ['reference', '40 rounds', 'The length used in our simulations.'],
     ['custom', 'Choose', ''],
   ];
-  // While the host is typing a custom length, that is their choice even though it isn't saved yet.
-  const chosen = custom.editing ? 'custom' : settings.length;
-  const choose = (length: MatchLength) => {
-    custom.change(null);
-    void run({ type: 'setMatch', settings: { length } });
-  };
   return (
     <>
       {MATCH_RULES.trioPlayers.includes(players.length) && (
@@ -349,12 +357,12 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
           ))}
         </fieldset>
       )}
-      {/* Only the choices wait for a save. Disabling the box as well would drop keys typed quickly. */}
+      {/* Never disabled while saving, which would drop quick keys and clicks. The last one is saved next. */}
       <fieldset>
         <legend>Length</legend>
         {lengths.map(([length, label, note]) => (
           <label key={length} className="gb-option">
-            <input type="radio" name="length" disabled={disabled} checked={chosen === length} onChange={() => choose(length)} data-testid={`length-${length}`} />
+            <input type="radio" name="length" checked={choice.chosen === length} onChange={() => choice.choose(length)} data-testid={`length-${length}`} />
             <b>{label}</b>
             {length === 'custom' ? (
               <>
@@ -362,10 +370,10 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
                   type="number"
                   min={1}
                   max={MATCH_RULES.maxRounds}
-                  value={custom.text}
-                  onChange={(e) => custom.change(e.target.value)}
+                  value={choice.text}
+                  onChange={(e) => choice.type(e.target.value)}
                   aria-label="Number of rounds"
-                  aria-invalid={!!custom.problem}
+                  aria-invalid={!!choice.problem}
                   aria-describedby="custom-range custom-problem"
                   data-testid="custom-rounds"
                 />
@@ -378,9 +386,9 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
             )}
           </label>
         ))}
-        {custom.problem && (
+        {choice.problem && (
           <p className="gb-warn" role="alert" id="custom-problem" data-testid="custom-problem">
-            {custom.problem}
+            {choice.problem}
           </p>
         )}
       </fieldset>
