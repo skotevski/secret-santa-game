@@ -273,6 +273,8 @@ describe('saving', () => {
         expect(replay(JSON.parse(JSON.stringify(after)), saved.slice(i + 1))).toEqual(final);
       });
     },
+    // Ten players make about 140 replays, which takes over four seconds even on an idle laptop.
+    20_000,
   );
 
   it('resumes a pending choice only when the host confirms, with identical later play', () => {

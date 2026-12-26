@@ -29,7 +29,7 @@ Three players sharing two pawns. The three players rotate in order while the two
 One player's opportunity to move the team's active **pawn** and make decisions along the way.
 
 **Pending decision**
-A choice the match waits for, such as whether to buy a star, which road to take or whether to pull a **lever**. It belongs to one player and is never answered automatically.
+A choice the match waits for, such as whether to buy a star, which road to take, what to buy in a **shop** or whether to make room for a **transfer**. It belongs to one player and is never answered automatically. Only defending against an attack has a time limit.
 
 **Teammate permission**
 The host's approval for a connected teammate to answer one **pending decision** while its player is disconnected. It covers stars, roads and **levers**, and ends when the decision is made or the player returns.
@@ -147,6 +147,15 @@ An item a player can use in response to an event without spending their active u
 
 **Defensive item**
 A **reactive item** that can block a particular kind of attack or loss. Outside its turn, the targeted pawn’s next controller decides whether to defend it. Teammates can use eligible protection for a shared coin or star loss. The first use settles the decision. After five seconds with no response, the player keeps the item.
+
+**Item attack**
+An item used against a rival’s **pawn**, bag, coins or star. The target has five seconds to answer with a **defensive item**.
+
+**Personal attack** and **shared loss**
+A personal attack aims at one **pawn**, and only that pawn’s next controller can defend, from its own bag. A shared loss takes a **team**’s coins or star, so any teammate can defend from either bag.
+
+**Trail**
+The spaces a **pawn** has walked. Reverse Gear and Gust move it back along them.
 
 **Passive item**
 An item whose effect applies automatically while held. It does not spend an active use.

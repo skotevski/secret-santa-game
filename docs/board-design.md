@@ -1469,6 +1469,18 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 
 - **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices aren't covered.
 
+## Greybox Stage 4 · Shops and powers
+
+No prices, stock, chances or limits changed. The [item table](greybox-stage-4/items.md) lists every rule as built, and where older notes disagreed.
+
+**Open, waiting for Steve.** The game uses the first option of each until then.
+
+- **Q372 · Missing player at a shop, item or bag decision.** A always wait. B the host can let a connected teammate answer that one decision, never over another connected bag owner (recommended). C the host decides. B doesn't conflict with Q250, Q368 or Q371. In a pair, the sender could be the one allowed to accept into the missing teammate's full bag.
+- **Q373 · Is a trapped lever secret?** A secret until it goes off (recommended). B announced when it is set.
+- **Q374 · Does an attack always pause for five seconds?** A always, so the pause never shows who can defend (recommended). B only when the target can defend.
+
+**Placeholders, not decisions.** The Heist defence uses 17.5% and the Star Challenge 50%, as in Round 39, until their contests exist. Safety Net isn't sold before the casino.
+
 ## Earlier sketches
 
 ![Three directional layouts](board-layouts.png)

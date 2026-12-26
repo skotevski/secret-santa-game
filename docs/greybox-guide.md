@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order and race for stars on the 84-space board.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, and buy and use items.
 
 ## Start it
 
@@ -37,23 +37,69 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Star.** The gold star shows its price. You can buy it when you land on it or pass it. A dashed **NEXT** star shows where it goes after that. It appears once a pawn is within four steps.
 - **Levers.** The two orange levers turn the centre platform or reverse the wooden bridge. The phone compares leaving and pulling it, with the steps to the star for both of your team's pawns as the board is now. Once pulled, a lever is locked for everyone until the next round.
 - **Look around.** Open **Look at the board** on any phone to drag, zoom and tap spaces privately. On your turn, **Move the TV view too** moves the TV with you. It goes back to the game a moment after you stop.
+- **Shops.** Walking past a shop stops the pawn, and the phone shows what's for sale. Buy as much as you like, then walk on with the same roll.
+- **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
+- **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
+- **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept.
+- **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
-- **Missing player.** At a star, road or lever, the game waits. The host can let a connected teammate answer that one question.
+- **Missing player.** At a star, road or lever, the game waits. The host can let a connected teammate answer that one question. Shops, items and full bags always wait for their own player for now.
 
 | Works now | Placeholder for now |
 | --- | --- |
-| Blue and Red spaces, doubled in the last six rounds | Every other symbol. Landing there does nothing. |
-| Stars, levers, forks and overpasses | Shop and casino signs |
+| Blue, Red and Item spaces | Every other symbol. Landing there does nothing. |
+| Stars, levers, forks and overpasses | The casino sign, and Safety Net, which needs it |
+| Three shops and 29 items | Who wins a Star Challenge or a Heist for a star. The TV says it was simulated. |
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
 | Standings by stars, then coins | Awards and sudden death |
 
 This version can't open older greybox saves. Finish or drop that match first, and reload every open page.
 
-## Your four-phone test · about 40 minutes
+## Reach a situation on purpose
 
-Automated browsers have covered these steps. Steps 1 to 6 and 17 to 20 come from Stage 2, so skip any you have already verified. Steps 7 to 16 are new or changed, and nobody has done them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
+Test scenarios open a normal match with everything already in place, so you don't have to wait for the right roll:
+
+```sh
+npm run greybox -- --scenario shops --fresh
+```
+
+| Scenario | What it sets up |
+| --- | --- |
+| `shops` | Every team is next to a shop with 40 coins. The first team has a Loyalty Card. |
+| `bags` | Every bag is full, next to the West shop |
+| `free-items` | Every team is 3 steps from an Item space and holds Loaded Dice |
+| `movement` | Pawns are spread out, with movement items |
+| `attacks` | Everyone can attack. Pawn A of each team has a Shield, and pawn B has none. |
+| `star-attacks` | Every team has 2 stars, a Heist Contract and a Star Challenge |
+| `delayed` | Time Capsules pay out in round 2, and the platform lever is trapped |
+
+The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
+
+## Your four-phone test
+
+Automated browsers have covered these steps, but nobody has confirmed them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
+
+### Stage 4 checks
+
+About 40 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**.
+
+- [ ] **A. Shop** (`shops`). Roll and stop at the shop. From the couch, can everyone see what's for sale? Buy two items, leave, and check that the pawn walks the steps it had left.
+- [ ] **B. Restart in a shop** (`shops`). Buy one item, stop the server and start it again with the same command but without `--fresh`. After **Continue**, the coins, stock and steps should be the same.
+- [ ] **C. Full bag** (`bags`). Buy something, look at what you would throw out, then keep your bag. Nothing should have changed. Buy again and replace an item.
+- [ ] **D. Teammate says yes or no** (`bags`). Pass an item to the other pawn. Only your teammate's phone should ask. Say no, then try again and say yes. Can both of you explain who decides?
+- [ ] **E. Free item** (`free-items`). Roll, use Loaded Dice, choose 3 and pick an item. Rivals should see one more full slot, but not which item.
+- [ ] **F. Moving** (`movement`). Use one item before rolling and, on another turn, one after. Try Reverse Gear, Portal and Remote Lever. Is it clear on the TV what happened?
+- [ ] **G. Attack and defend** (`attacks`). Attack a pawn A and block it with the Shield. Attack a pawn B and let the time run out. Were five seconds enough? Did the pause feel too long?
+- [ ] **H. Stars at stake** (`star-attacks`). Use a Star Challenge and a Heist. Does everyone understand that the result was made up, and what Insurance did?
+- [ ] **I. Later effects** (`delayed`). Bury a Time Capsule, finish the round and watch the older ones pay out. Pull the platform lever.
+- [ ] **J. Lose a phone** (`bags`). Turn on airplane mode while someone is in a shop. The TV should name them and wait. Turn it off. The same shop should be there.
+- [ ] **K. Play normally.** Start without a scenario and play three rounds, buying what you like. Then play one round without using any items. Time both.
+
+### Stage 3 checks
+
+About 40 minutes. Skip any you have already verified. Steps 1 to 6 and 17 to 20 come from Stage 2.
 
 - [ ] **1. Join.** Scan the QR code on all four phones. Try a name that's already taken. Write down each phone's model, system and browser.
 - [ ] **2. Check connections.** Sit where you'll play and press **Check connections** on the TV. Write down the numbers.
@@ -74,7 +120,7 @@ Automated browsers have covered these steps. Steps 1 to 6 and 17 to 20 come from
 - [ ] **17. Lose a phone before a roll.** Lock the phone of the player whose turn it is and wait for the red warning. Unlock it and check it returns to the same player. Repeat, and press **Roll for** on the TV.
 - [ ] **18. Lose a star choice.** At a star, turn on airplane mode, press **Let … answer** and decide on the teammate's phone. At another star, reconnect the first phone before the teammate answers. The choice should return to it.
 - [ ] **19. No internet.** Unplug the router's internet cable but keep its Wi-Fi on. Join and play one turn. Watch for phones that switch to mobile data.
-- [ ] **20. Motion, optional.** Follow the next section on each phone. A failure here doesn't hold up Stage 4.
+- [ ] **20. Motion, optional.** Follow the next section on each phone. A failure here doesn't hold up Stage 5.
 
 Also note how long a round takes, and any moment when people were bored or lost.
 

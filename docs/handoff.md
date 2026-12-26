@@ -1,10 +1,72 @@
-# Party board handoff · Q1–371
+# Party board handoff · Q1–371, Q372–374 open
 
-**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits physical testing and final approval.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 4 are built. Stage 4 awaits review, three answers from Steve and physical testing.** Stage 3 is merged, but its [physical test](greybox-guide.md#stage-3-checks) hasn't been confirmed. Stage 5 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 3 · Board and star race · Built, awaiting approval
+## Stage 4 · Shops and powers · Built, awaiting approval
+
+A match now has three shops, two bags per team, free items, transfers, 29 working items and defence against attacks. 27 work in full, two have a made-up contest result and Safety Net is held back. The [item table](greybox-stage-4/items.md) covers each one.
+
+![A pawn at the West shop](greybox-stage-4/tv-shop.png)
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Catalogue | [`src/shared/items.ts`](../src/shared/items.ts) | Names, prices, shelves and item numbers from the study. Tests compare them. |
+| Bags, stock, waiting effects | [`inventory.ts`](../src/engine/foundation/inventory.ts) | Each copy has its own id for the whole match. |
+| Shops, free items, transfers | [`shop.ts`](../src/engine/shop.ts) | |
+| Item effects, attacks, defence | [`powers.ts`](../src/engine/powers.ts) | |
+| Decisions | [`play.ts`](../src/engine/play.ts), [`questions.ts`](../src/engine/questions.ts) | What is saved, what everyone may know, and what the deciding phone is asked. |
+| Made-up contests | [`simulatedContests.ts`](../src/engine/simulatedContests.ts) | The only file with those chances. Later contests replace it. |
+| Test scenarios | [`scenarios.ts`](../src/engine/scenarios.ts) | Development only, behind `--scenario`. |
+| Phone and TV | [`PhoneItems.tsx`](../src/client/greybox/PhoneItems.tsx), [`TvMoments.tsx`](../src/client/greybox/TvMoments.tsx), [`words.ts`](../src/client/greybox/words.ts) | |
+
+**How it works**
+
+- **Shops.** Walking past stops the pawn between two steps, then the same roll continues. You can buy as often as coins, stock and space allow. A shop is passed without stopping if the team can't buy anything.
+- **Items.** One active item a turn, before rolling or before the first step. The phone pauses after the roll only if an item could be used.
+- **Bags (Q250).** Each pawn's controller manages its bag. An item sent to a full bag waits for that bag's controller. Nothing moves until they agree, and the turn can't end meanwhile.
+- **Defence.** The target gets five seconds after the TV has shown the attack. With no answer the item is kept and the attack lands.
+- **Privacy.** Rivals and the TV get slot counts only. Automated tests read the real messages sent to every screen.
+- **Recovery.** Every decision is saved with its exact answers. Buying or passing an item makes older answers invalid, so a late tap can't buy at an old price.
+
+### Waiting for Steve
+
+The game uses the behaviour in the last column until these are answered.
+
+| Question | Options | Now |
+| --- | --- | --- |
+| **Q372 · Who answers a shop, item or bag decision for a missing player?** | **A** Always wait. **B** The host can let a teammate answer that one decision, never over another connected bag owner (recommended). **C** The host decides. | A. Stars, roads and levers keep Q368 and Q371. |
+| **Q373 · Is a trapped lever secret?** | **A** Secret until it goes off (recommended). **B** The TV says a lever was trapped. | A |
+| **Q374 · Does every attack pause for five seconds?** | **A** Always, so a pause never reveals who has a Shield (recommended). **B** Only when the target can defend, which is faster. | A |
+
+### Temporary
+
+- A Heist for a star and a Star Challenge have made-up winners: 17.5% for the Heist's defender and 50/50 for the challenge. They come from the study and aren't rules.
+- Safety Net returns with the casino. Empty `NOT_YET` in `items.ts` then.
+- Lucky, Unlucky, Event, Chance, Duel, Solo, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
+
+**Saves and open pages.** The rules version is now `greybox-6`, because saved matches hold bags, stock and new decisions. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
+
+### Evidence
+
+| Kind | What it shows |
+| --- | --- |
+| **Automated** | 544 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 50 browser tests pass in one run of `npm run test:e2e` with nothing else running: 40 for the greybox and 10 for the original game, including Tap Frenzy. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, restarts and replays. |
+| **Screens** | Checked in Chromium at 720p and 1080p, with 4 and 10 players, and on a 320 × 568 phone. |
+| **Physical** | Nothing from Stage 4 has been tried on real phones or a TV. The [guide](greybox-guide.md#stage-4-checks) has the list. |
+
+**Known test issue, not from this stage.** The Tap Frenzy browser test of the original game fails some of the time. Neither the game nor its test was changed.
+
+**Risks to watch**
+
+- **Pace.** Shops, free items and the five-second defence all add stops. Time whole rounds with people.
+- **Length of the phone page.** On a small phone the team's bags are below the buttons, so check that players find them.
+- **Some secrets can be guessed.** A pause after a roll shows that the team could use something. Being asked about a star the team can't afford hints at a Counterfeit Coin. A lever that is already trapped isn't offered to a second trapper.
+
+**For Stage 5.** Settle Q372 to Q374 first. The casino needs Safety Net, and a Duel can replace the Star Challenge's made-up result. Boss and Trickster spaces can use the bag, swap and defence functions that exist now.
+
+## Stage 3 · Board and star race · Merged
 
 `npm run greybox` plays a match on the approved 84-space board, from QR joining to final standings. `npm start` still runs the original game, with separate saves.
 
@@ -30,11 +92,11 @@
 **Temporary**
 
 - Scheduled games have made-up results, and the TV says so. The next round starts after 12 seconds or when the host presses the button.
-- Lucky, Unlucky, Item, Event, Chance, Duel, Solo, Boss and Trickster spaces do nothing when landed on. Shops and the casino are signs only.
+- Every special space did nothing, and shops were signs only. Stage 4 added shops and Item spaces.
 - Standings are stars, then coins. There are no awards and no sudden death.
 - When one player per team plays, half of those games should let teams nominate. Nobody can yet, so the game picks at random.
 
-**Saves and open pages.** The rules version is now `greybox-5`, because a saved match also records when its move has been shown. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match in progress before updating, then reload every TV and phone page.
+**Saves and open pages.** The rules version became `greybox-5` here, because a saved match also records when its move has been shown. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match in progress before updating, then reload every TV and phone page.
 
 ### First review of Stage 3 · Four findings, all fixed
 
@@ -73,13 +135,11 @@ The second independent review confirmed all four fixes above. It also found an o
 | --- | --- |
 | **Automated** | 401 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 42 browser tests pass in one run of `npm run test:e2e` with nothing else running: 32 for the greybox and 10 for the original game, including Tap Frenzy. Restarts are tested at every moment of a match for every roster, during and after each move. |
 | **Screens** | Checked in Chromium at 720p with ten players and 1080p with seven, on 320 × 568 and 430 × 932 phones. |
-| **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#your-four-phone-test--about-40-minutes) has the list. |
+| **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#stage-3-checks) has the list. |
 
 **Known test issue, not from this stage.** The Tap Frenzy browser test fails some of the time: blue receives 0 coins instead of 4. It passed in the latest full runs, and failed in earlier ones. Neither the game nor its test was changed, so expect it to fail again.
 
 **Risks to watch.** How long a turn feels with several choices, whether people read the board from the couch, and whether they understand the levers. Everyone now waits for the TV, so a slow stretch is slow for the whole room. The timings are in [`turnEvents.ts`](../src/shared/turnEvents.ts).
-
-**For Stage 4.** Run the physical list first. Items and shops add choices that Q371 doesn't cover, so decide who answers those for a missing player. Build one shop end to end before the rest, using the same saved choices as roads and stars. The Remote Lever can call the lever rules that exist now, including the lock.
 
 ## Stage 2 · Lobby and teams · Complete
 
@@ -126,7 +186,7 @@ One phone doesn't show that other devices, several phones at once, long sessions
 - **Phones can fall asleep.** Keeping the screen awake also needs https. A sleeping phone shows as disconnected and returns to its seat when it wakes.
 - **Connection limits are guesses.** Good, fair and poor need tuning on real Wi-Fi.
 
-**Physical checks since then.** Steve reports that he has verified most of the physical testing. Which checks, and on which phones, wasn't recorded, so the [guide](greybox-guide.md#your-four-phone-test--about-40-minutes) still lists them all.
+**Physical checks since then.** Steve reports that he has verified most of the physical testing. Which checks, and on which phones, wasn't recorded, so the [guide](greybox-guide.md#your-four-phone-test) still lists them all.
 
 **Not built yet.** The rest of the Q326 recovery menu, replacement phones and the host's phone panel (Q262).
 
