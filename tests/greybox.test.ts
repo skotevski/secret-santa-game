@@ -5,8 +5,10 @@ import { io as ioc, type Socket } from 'socket.io-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startGameServer } from '../src/server/app';
 import { currentPointerPath, journalsDir, readJournal } from '../src/server/journal';
-import type { MatchSnapshot } from '../src/shared/match';
+import { HealthMonitor, summarise } from '../src/server/health';
+import { GREYBOX_EV, type HealthReport, type MatchSnapshot } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
+import { setUpMatch } from '../scripts/setup-match';
 import { NO_ANIM } from './instantRules';
 
 // A slow QR code gives the clock time to tick in the middle of a restore, which once lost the timers.
@@ -51,7 +53,7 @@ class Client {
   events: string[] = [];
   private constructor(readonly socket: Socket) {
     socket.on(EV.snapshot, (s: MatchSnapshot) => (this.snap = s));
-    for (const e of [EV.authError, EV.sessionEnded, EV.replaced]) socket.on(e, () => this.events.push(e));
+    for (const e of [EV.authError, EV.sessionEnded, EV.replaced, EV.removed]) socket.on(e, () => this.events.push(e));
   }
   static async open(srv: Srv, auth: object): Promise<Client> {
     const socket = ioc(`http://127.0.0.1:${srv.port}`, { auth, transports: ['websocket'], reconnection: false, forceNew: true });
@@ -68,6 +70,9 @@ class Client {
   }
   send(command: object, commandId = Math.random().toString(36)): Promise<CommandResult> {
     return this.socket.timeout(2000).emitWithAck(EV.command, { commandId, command });
+  }
+  async view() {
+    return (await this.sync()).snap as PlayerView;
   }
   /** Asks for a current view, which also proves every earlier message has been handled. */
   async sync(): Promise<this> {
@@ -102,7 +107,7 @@ async function table(dataDir: string, { players = 4, opensWith }: { players?: nu
     phones.set(r.playerId, c);
     tokens.set(r.playerId, r.token);
   }
-  expect(await host.send({ type: 'startMatch', rounds: 40 })).toEqual({ ok: true });
+  await setUpMatch(host, phones, { length: 'reference' });
   await host.sync();
   return { srv, host, phones, tokens };
 }
@@ -374,8 +379,9 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
     phones.push(c);
   }
   if (!greybox) await host.send({ type: 'autoAssign' });
-  expect(await host.send({ type: 'startMatch' })).toEqual({ ok: true });
-  if (!greybox) {
+  if (greybox) await setUpMatch(host, new Map(await Promise.all(phones.map(async (c) => [(await c.view()).me.playerId, c] as const))), {});
+  else {
+    expect(await host.send({ type: 'startMatch' })).toEqual({ ok: true });
     for (const c of phones) await c.send({ type: 'rollOrder' });
     expect(await host.send({ type: 'startRound' })).toEqual({ ok: true });
   }
@@ -393,3 +399,114 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
   if (greybox) expect(await back.send({ type: 'resume' })).toEqual({ ok: true });
   expect(left(await back.sync())).toBeGreaterThan(beforeCrash - 700);
 }, 15_000);
+
+it('names the pending decision to the host only', async () => {
+  const t = await table(tmp());
+  await untilChoice(t);
+  const { host, phones } = t;
+  const { playerId } = (await host.sync()).pub.choice!;
+  const { decisionId } = (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host;
+  expect(decisionId).toBe('GREY/decision/1');
+  for (const phone of phones.values()) expect(JSON.stringify(await phone.view())).not.toContain(decisionId);
+  // It identifies the decision without letting anyone answer it.
+  expect(await phones.get(playerId)!.send({ type: 'answer', choiceId: decisionId, option: 'buy' })).toEqual({ ok: false, error: 'stale' });
+  phones.get(playerId)!.socket.close();
+  await vi.waitFor(async () => expect((await host.sync()).pub.players.find((p) => p.id === playerId)!.connected).toBe(false));
+  expect(await host.send({ type: 'letTeammateAnswer', decisionId })).toEqual({ ok: true });
+});
+
+describe('joining and connection health', () => {
+  /** A lobby with no phones yet. `joinAs` returns the seat's token. */
+  const lobby = async (dataDir: string) => {
+    const srv = await serve(dataDir);
+    return { srv, host: await Client.open(srv, hostAuth) };
+  };
+  const joinAs = async (srv: Srv, name: string) => {
+    const c = await Client.open(srv, seat());
+    const r: JoinResult = await c.socket.timeout(2000).emitWithAck(EV.join, { name });
+    if (!r.ok) throw new Error(r.error);
+    return { c, id: r.playerId, token: r.token };
+  };
+
+  it('a removed seat stays gone after a restart, and every other phone keeps its own', async () => {
+    const dataDir = tmp();
+    const { srv, host } = await lobby(dataDir);
+    const [a, b, c] = [await joinAs(srv, 'A'), await joinAs(srv, 'B'), await joinAs(srv, 'C')];
+    expect(await host.send({ type: 'removePlayer', playerId: b.id })).toEqual({ ok: true });
+    await vi.waitFor(() => expect(b.c.events).toEqual([EV.removed]));
+    const d = await joinAs(srv, 'B');
+    expect(d.id).toBe('p4');
+
+    const again = await serve(crashCopy(dataDir));
+    expect((await Client.open(again, seat(b.token))).events).toEqual([EV.authError]);
+    for (const [{ token, id }, name] of [[a, 'A'], [c, 'C'], [d, 'B']] as const)
+      expect((await Client.open(again, seat(token))).me).toMatchObject({ playerId: id, name });
+  });
+
+  it('a phone that reconnects during the draw keeps its seat, and a stranger can only watch', async () => {
+    const { srv, host } = await lobby(tmp());
+    const seats = [await joinAs(srv, 'A'), await joinAs(srv, 'B'), await joinAs(srv, 'C')];
+    const { drawId } = (await host.sync()).pub;
+    expect(await host.send({ type: 'startDraw', drawId })).toEqual({ ok: true });
+    expect(await host.send({ type: 'spin', drawId, spin: 1 })).toEqual({ ok: true });
+    seats[0].c.socket.close();
+    const back = await Client.open(srv, seat(seats[0].token));
+    expect(back.me.playerId).toBe('p1');
+    expect(back.pub.draw!.spins).toBe(1);
+    const stranger = await Client.open(srv, seat());
+    expect(stranger.snap!.kind).toBe('guest');
+    expect(await stranger.socket.timeout(2000).emitWithAck(EV.join, { name: 'D' })).toEqual({ ok: false, error: 'draw_started' });
+  });
+
+  it('checks every phone on request, and reports to the TV only', async () => {
+    const { srv, host } = await lobby(tmp());
+    const [a, b] = [await joinAs(srv, 'A'), await joinAs(srv, 'B')];
+    const reports: HealthReport[] = [];
+    const leaked = vi.fn();
+    host.socket.on(GREYBOX_EV.health, (r: HealthReport) => reports.push(r));
+    a.c.socket.on(GREYBOX_EV.health, leaked);
+    a.c.socket.on(GREYBOX_EV.probe, (_m, ack) => ack());
+    // B is awake for the connection, but its page never answers.
+    a.c.socket.emit(GREYBOX_EV.startCheck);
+    a.c.socket.emit(GREYBOX_EV.motion, 'made up');
+    a.c.socket.emit(GREYBOX_EV.motion, 'blocked');
+    await vi.waitFor(() => expect(reports.at(-1)?.devices[a.id]?.motion).toBe('blocked'));
+    expect(reports.some((r) => r.checking)).toBe(false);
+
+    host.socket.emit(GREYBOX_EV.startCheck);
+    await vi.waitFor(() => expect(reports.at(-1)).toMatchObject({ checking: false, devices: { [b.id]: { check: { quality: 'poor' } } } }), { timeout: 12_000 });
+    expect(reports.at(-1)!.devices[a.id].check).toMatchObject({ quality: 'good', missed: 0, checks: 20 });
+    expect(reports.at(-1)!.devices[b.id].check).toMatchObject({ missed: 20 });
+    b.c.socket.close();
+    await vi.waitFor(() => expect(reports.at(-1)!.devices[b.id].drops).toBe(1));
+    expect(leaked).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('rates connections by typical time, worst time and missed answers', () => {
+    const quality = (samples: (number | null)[]) => summarise(samples)?.quality;
+    const steady = Array<number | null>(9).fill(20);
+    expect(quality([])).toBeUndefined();
+    expect(quality([...steady, 30])).toBe('good');
+    expect(quality([...steady, 700])).toBe('fair');
+    expect(quality([...steady, null])).toBe('fair');
+    expect(quality([...steady, null, null])).toBe('poor');
+    expect(quality(Array(10).fill(200))).toBe('fair');
+    expect(quality(Array(10).fill(500))).toBe('poor');
+    expect(quality([null])).toBe('poor');
+    const m = new HealthMonitor();
+    for (let i = 0; i < 10; i++) m.probed('p1', null);
+    for (let i = 0; i < 10; i++) m.probed('p1', 10);
+    expect(m.recent('p1')).toMatchObject({ quality: 'good', checks: 10 });
+  });
+
+  it.each([
+    [true, '/host?key=a', '/tv?key=a'],
+    [true, '/join/GREY', '/play/GREY'],
+    [false, '/tv?key=a', '/host?key=a'],
+    [false, '/play/GREY', '/join/GREY'],
+  ])('greybox %s: %s goes to %s', async (greybox, from, to) => {
+    const srv = await serve(tmp(), greybox);
+    const res = await fetch(`http://127.0.0.1:${srv.port}${from}`, { redirect: 'manual' });
+    expect([res.status, res.headers.get('location')]).toEqual([302, to]);
+  });
+});

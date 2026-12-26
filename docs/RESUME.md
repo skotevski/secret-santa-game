@@ -1,4 +1,4 @@
-# Board design checkpoint · Q366
+# Board design checkpoint · Q370
 
 Start with the [current handoff](handoff.md), [roadmap](roadmap.md) and [Milestone 1 completion report](round-39/MILESTONE-1.md). The planning checkpoint includes the studies through Round 39. Review the greybox foundation separately against the [Stage 1 brief](astra-prompt.md).
 
@@ -10,4 +10,4 @@ git pull --ff-only origin main
 git switch -c feature/your-change
 ```
 
-Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 2 awaits review and approval.
+Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 2 awaits its final review and the [four-phone test](greybox-guide.md#your-four-phone-test--about-25-minutes). The next product question is Q371. Stage 3 needs approval before it starts.

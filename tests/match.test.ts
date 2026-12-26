@@ -17,8 +17,29 @@ function started({ players = 4, trio = false, rounds = 10, seed = 1 } = {}) {
   m.onSave = (input, after) => void saved.push(structuredClone({ input, after }));
   m.setHostConnected(true, 1);
   for (let i = 1; i <= players; i++) expect(m.addPlayer(`P${i}`, 1, `t${i}`)).toEqual({ ok: true, playerId: `p${i}` });
-  expect(host(m, { type: 'startMatch', rounds, trio })).toEqual({ ok: true });
+  formTeams(m, { rounds, trio });
+  rollForOrder(m);
   return { m, saved };
+}
+
+/** From a full lobby to the introduction: settings, then every spin of the wheel. */
+function formTeams(m: MatchEngine, { rounds = 10, trio = false } = {}) {
+  const ok = (command: object) => expect(host(m, command)).toEqual({ ok: true });
+  ok({ type: 'setMatch', settings: { trio, length: 'custom', customRounds: rounds } });
+  const { drawId } = m.publicState();
+  ok({ type: 'startDraw', drawId });
+  while (m.publicState().draw!.nextTeam !== null) ok({ type: 'spin', drawId, spin: m.publicState().draw!.spins + 1 });
+  ok({ type: 'startIntro', drawId });
+}
+
+/** From the introduction to the first turn, with everyone playing their part. */
+function rollForOrder(m: MatchEngine) {
+  for (const p of m.publicState().players) expect(play(m, p.id, { type: 'ready' })).toEqual({ ok: true });
+  while (m.publicState().phase === 'opening') {
+    const id = m.publicState().waitingFor[0];
+    expect(play(m, id, { type: 'openingRoll', die: m.privateState(id)!.openingDie })).toEqual({ ok: true });
+  }
+  expect(host(m, { type: 'startRounds' })).toEqual({ ok: true });
 }
 const host = (m: MatchEngine, command: object, commandId = `h${++ids}`) => m.hostCommand({ commandId, command }, m.clock);
 const play = (m: MatchEngine, id: string, command: object, commandId = `c${++ids}`) =>
@@ -183,9 +204,9 @@ describe('repeated and invalid actions', () => {
       for (let i = 0; i < players; i++) m.addPlayer(`P${i}`, 1, `t${i}`);
       return m;
     };
-    expect(host(lobby(2), { type: 'startMatch' })).toEqual({ ok: false, error: 'not_enough_players' });
-    expect(host(lobby(8), { type: 'startMatch', trio: true })).toEqual({ ok: false, error: 'trio_not_available' });
-    expect(host(lobby(4), { type: 'startMatch', rounds: 0 })).toEqual({ ok: false, error: 'invalid_settings' });
+    expect(host(lobby(2), { type: 'startDraw', drawId: 'T/draw/1' })).toEqual({ ok: false, error: 'not_enough_players' });
+    expect(host(lobby(8), { type: 'setMatch', settings: { trio: true } })).toEqual({ ok: false, error: 'trio_not_available' });
+    for (const customRounds of [0, 101, 2.5, '10']) expect(host(lobby(4), { type: 'setMatch', settings: { customRounds } })).toEqual({ ok: false, error: 'invalid_settings' });
     expect(lobby(10).addPlayer('Late', 1, 't')).toEqual({ ok: false, error: 'room_full' });
   });
 });
@@ -294,7 +315,7 @@ it('no view reveals the hidden star, seed, random sequences, saved commands or r
   const chooser = m.publicState().choice!.playerId;
   const pub = m.publicState();
   expect(Object.keys(pub.star!).sort()).toEqual(['price', 'space']);
-  expect(Object.keys(pub.choice!).sort()).toEqual(['kind', 'playerId', 'price']);
+  expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'playerId', 'price']);
   const views = [pub, ...pub.players.map((p) => m.privateState(p.id))];
   const keys = new Set<string>();
   JSON.stringify(views, (k, v) => (keys.add(k), v));

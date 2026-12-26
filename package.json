@@ -8,6 +8,8 @@
     "start": "node dist/server.js",
     "start:debug": "node dist/server.js --debug",
     "dev:debug": "tsx watch --ignore ./src/client src/server/index.ts --dev --debug",
+    "greybox": "npm run build && node dist/server.js --greybox",
+    "dev:greybox": "tsx watch --ignore ./src/client src/server/index.ts --dev --greybox",
     "demo:foundation": "tsx scripts/foundation-demo.ts",
     "typecheck": "tsc",
     "test": "vitest run",

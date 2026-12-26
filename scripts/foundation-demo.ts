@@ -15,6 +15,7 @@ import { io, type Socket } from 'socket.io-client';
 import { startGameServer } from '../src/server/app';
 import type { MatchPrivateState, MatchPublicState } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
+import { setUpMatch } from './setup-match';
 
 const HOST_KEY = 'demo-host';
 const ROOM = 'DEMO';
@@ -84,7 +85,7 @@ async function demo(dataDir: string) {
     phones.set(joined.playerId, phone);
     tokens.set(joined.playerId, joined.token);
   }
-  assert((await tv.send({ type: 'startMatch', rounds: 10 })).ok);
+  await setUpMatch(tv, phones, { length: 'test' });
 
   // Skip ahead to the first turn that reaches the star.
   for (;;) {

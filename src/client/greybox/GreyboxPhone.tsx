@@ -1,0 +1,444 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Socket } from 'socket.io-client';
+import { MATCH_RULES, pawnLetter, type MatchPlayerCommand, type MatchPrivateState, type MatchPublicState, type Quality } from '../../shared/match';
+import type { CommandResult } from '../../shared/types';
+import { engine, PhoneMuteToggle, sfx } from '../audio';
+import { EndedScreen, StatusPill } from '../common';
+import type { ConnStatus } from '../connection';
+import { useCountdown } from '../countdown';
+import { ordinal, safeGet, safeSet, tokenKey } from '../PhoneApp';
+import { useSpinReveal } from '../wheel/useSpinReveal';
+import './greybox.css';
+import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
+import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
+
+export function GreyboxPhone({ room }: { room: string }) {
+  const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
+  const { snapshot, status, authError, send, emitJoin, reconnect, getSocket } = useMatchConnection(() => ({
+    role: 'player',
+    room,
+    token: tokenRef.current ?? undefined,
+  }));
+  const quality = useProbe(getSocket);
+
+  // The host removed this seat while the phone was away: forget it, so the person can join again.
+  useEffect(() => {
+    if (authError === 'unknown_seat') {
+      tokenRef.current = null;
+      safeSet(tokenKey(room), null);
+      reconnect();
+    }
+  }, [authError, room, reconnect]);
+
+  if (status === 'ended') return <EndedScreen title="This room has closed">Scan the new code on the TV to join again.</EndedScreen>;
+  if (status === 'replaced')
+    return (
+      <EndedScreen title="Open in another tab">
+        Your seat is now controlled from a newer tab.{' '}
+        <button className="btn" onClick={() => window.location.reload()}>
+          Use this one
+        </button>
+      </EndedScreen>
+    );
+  if (status === 'removed')
+    return (
+      <EndedScreen title="You were removed">
+        The host removed you from the lobby.{' '}
+        <button className="btn" onClick={() => window.location.reload()}>
+          Join again
+        </button>
+      </EndedScreen>
+    );
+  if (!snapshot) return <div className="loading">Connecting…</div>;
+
+  const s = snapshot.public;
+  if (snapshot.kind !== 'player') {
+    if (s.phase === 'draw') return <EndedScreen title="Teams are being drawn">Ask the host to undo the draw if you want to play. This page will update.</EndedScreen>;
+    if (s.phase !== 'lobby') return <EndedScreen title="Match in progress">Already playing? Open the page in the same browser you joined with.</EndedScreen>;
+    return (
+      <NameForm
+        title="Join the game"
+        button="Join"
+        max={MATCH_RULES.maxNameLength}
+        disabled={status !== 'connected'}
+        onSave={async (name) => {
+          const res = await emitJoin(name);
+          if (!res.ok || !res.token) return matchError(res.error ?? 'unknown');
+          tokenRef.current = res.token;
+          safeSet(tokenKey(room), res.token);
+          return null;
+        }}
+      />
+    );
+  }
+  return <Player s={s} me={snapshot.me} status={status} quality={quality} send={send} getSocket={getSocket} />;
+}
+
+/** The join page, and the same form for changing a name later. */
+function NameForm({
+  title,
+  button,
+  max,
+  disabled,
+  initial = '',
+  onSave,
+}: {
+  title: string;
+  button: string;
+  max: number;
+  disabled: boolean;
+  initial?: string;
+  onSave: (name: string) => Promise<string | null>;
+}) {
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="phone join"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        engine.unlock();
+        sfx.buttonTap();
+        setBusy(true);
+        setError(await onSave(name));
+        setBusy(false);
+      }}
+    >
+      <h1>{title}</h1>
+      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Name" maxLength={max} autoComplete="off" data-testid="name-input" />
+      <button className="btn primary wide" disabled={busy || disabled || !name.trim()} data-testid="name-save">
+        {button}
+      </button>
+      {error && (
+        <p className="error" data-testid="name-error">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function Rename({ label, current, onSave, disabled, testId }: { label: string; current: string; onSave: (name: string) => Promise<string | null>; disabled: boolean; testId: string }) {
+  const [open, setOpen] = useState(false);
+  if (!open)
+    return (
+      <button className="btn small" disabled={disabled} onClick={() => setOpen(true)} data-testid={testId}>
+        {label}
+      </button>
+    );
+  return (
+    <div className="gb-rename">
+      <NameForm
+        title={label}
+        button="Save"
+        max={MATCH_RULES.maxNameLength}
+        disabled={disabled}
+        initial={current}
+        onSave={async (name) => {
+          const error = await onSave(name);
+          if (!error) setOpen(false);
+          return error;
+        }}
+      />
+      <button className="btn small" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </div>
+  );
+}
+
+function Player({
+  s,
+  me,
+  status,
+  quality,
+  send,
+  getSocket,
+}: {
+  s: MatchPublicState;
+  me: MatchPrivateState;
+  status: ConnStatus;
+  quality: Quality | null;
+  send: (c: MatchPlayerCommand) => Promise<CommandResult>;
+  getSocket: () => Socket | null;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const online = status === 'connected';
+  const disabled = busy || !online;
+  const can = (action: MatchPlayerCommand['type']) => me.actions.includes(action);
+  const { spin, landed } = useSpinReveal(s.draw?.last ? { ...s.draw.last, teamId: String(s.draw.last.team) } : null);
+  const hidden = s.phase === 'draw' && spin && !landed ? spin.playerId : null;
+  const team = me.team === null || hidden === me.playerId ? null : s.teams[me.team];
+  const mates = team ? team.members.filter((id) => id !== me.playerId && id !== hidden).map((id) => nameOf(s, id)) : [];
+  const { turn } = s;
+  const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
+
+  // Sound and vibration the moment this phone is needed.
+  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
+  const alerted = useRef(needed);
+  useEffect(() => {
+    if (needed && needed !== alerted.current) {
+      sfx.yourTurn();
+      navigator.vibrate?.(150);
+    }
+    alerted.current = needed;
+  }, [needed]);
+  useEffect(() => setError(null), [s.phase, turn?.turnId]);
+
+  const save = async (command: MatchPlayerCommand): Promise<string | null> => {
+    const res = await send(command);
+    return res.ok ? null : matchError(res.error);
+  };
+  const act = async (command: MatchPlayerCommand) => {
+    engine.unlock();
+    sfx.buttonTap();
+    setBusy(true);
+    setError(await save(command));
+    setBusy(false);
+  };
+  const big = (label: string, command: MatchPlayerCommand, testId: string, primary = true) => (
+    <button className={`btn huge${primary ? ' primary' : ''}`} disabled={disabled} onClick={() => act(command)} data-testid={testId}>
+      {label}
+    </button>
+  );
+
+  const body = (): ReactNode => {
+    switch (s.phase) {
+      case 'lobby':
+        return (
+          <>
+            <p className="big">You're in!</p>
+            <p className="muted">The host will spin the wheel to make teams.</p>
+            <Rename label="Change my name" current={me.name} disabled={disabled} onSave={(name) => save({ type: 'rename', name })} testId="rename" />
+            <MotionCheck getSocket={getSocket} />
+          </>
+        );
+      case 'draw':
+        return (
+          <>
+            <p className="big" data-testid="my-team">
+              {team ? `You're on ${team.name}!` : hidden ? 'The wheel is spinning…' : 'Watch the wheel on the TV'}
+            </p>
+            {team && (
+              <>
+                <p className="muted">{mates.length ? `With ${joinNames(mates)}.` : team.size > 1 ? 'Your teammate is still on the wheel.' : 'You play solo and control both pawns.'}</p>
+                {can('renameTeam') && <Rename label="Rename our team" current={team.name} disabled={disabled} onSave={(name) => save({ type: 'renameTeam', drawId: s.drawId, name })} testId="rename-team" />}
+              </>
+            )}
+          </>
+        );
+      case 'intro':
+        return (
+          <>
+            {can('ready') ? big("I'm ready", { type: 'ready' }, 'ready') : <p className="big">Ready! Waiting for the others…</p>}
+            <HowToPlay s={s} />
+          </>
+        );
+      case 'opening': {
+        const mine = s.opening!.teams[me.team!].dice.filter((d) => d.playerId === me.playerId);
+        return (
+          <>
+            {can('openingRoll') ? (
+              <>
+                <p className="big">Roll for turn order</p>
+                {big(mine.length > 1 ? `Roll ${me.openingDie} of ${mine.length}` : 'Roll', { type: 'openingRoll', die: me.openingDie! }, 'opening-roll')}
+              </>
+            ) : (
+              !me.openingDie && <p className="big">Done! Waiting for the others…</p>
+            )}
+            <p className="gb-dice" data-testid="my-dice">
+              {mine.map((d, i) => (
+                <OpeningDie key={i} face={d.face} bonus={!d.scoring} label={mine.length > 1 ? `Roll ${i + 1}` : 'Your roll'} />
+              ))}
+            </p>
+            {mine.some((d) => !d.scoring) && <p className="muted">Your die only sets your place inside the team. The other two count for the team total.</p>}
+          </>
+        );
+      }
+      case 'order':
+        return (
+          <>
+            <p className="big" data-testid="my-order">
+              {team!.name} goes {ordinal(s.order.indexOf(me.team!) + 1)} each round
+            </p>
+            <p className="muted">
+              {team!.controllers.length > 1
+                ? `You take your team's ${ordinal(team!.controllers.indexOf(me.playerId) + 1)} turn. After that you keep rotating.`
+                : 'You take every turn for your team.'}
+            </p>
+          </>
+        );
+      case 'awaitRoll':
+        if (can('roll'))
+          return (
+            <div data-testid="your-turn">
+              <p className="your-turn-title">Your turn!</p>
+              <p className="muted">
+                Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(turn!.path[0])}.
+              </p>
+              {big('Roll', { type: 'roll', turnId: turn!.turnId }, 'roll')}
+            </div>
+          );
+        return <Waiting s={s} me={me} text={turn!.activePlayerId === me.playerId ? 'Your turn is waiting.' : `${nameOf(s, turn!.activePlayerId)} is about to roll.`} />;
+      case 'choice': {
+        const { choice } = me;
+        if (!choice) return <Waiting s={s} me={me} text={`${nameOf(s, s.choice!.playerId)} is deciding whether to buy the star.`} />;
+        const forMate = choice.playerId !== me.playerId;
+        return (
+          <div data-testid="star-choice">
+            <p className="big">{forMate ? `Decide for ${nameOf(s, choice.playerId)}: buy the star?` : 'Buy the star?'}</p>
+            <p className="muted">
+              Your team has {team!.coins} coins. You'd have {team!.coins - choice.price} left.
+            </p>
+            <div className="gb-buttons">
+              {big(`Buy for ${choice.price}`, { type: 'answer', choiceId: choice.id, option: 'buy' }, 'buy')}
+              {big('Pass', { type: 'answer', choiceId: choice.id, option: 'pass' }, 'pass', false)}
+            </div>
+          </div>
+        );
+      }
+      case 'handoff':
+        if (can('endTurn'))
+          return (
+            <>
+              <p className="big">You rolled {turn!.roll}</p>
+              <p className="muted">You're now on {spaceName(turn!.path.at(-1)!)}.</p>
+              {big(`End turn${secs !== null ? ` (${secs})` : ''}`, { type: 'endTurn', turnId: turn!.turnId }, 'end-turn')}
+            </>
+          );
+        return <Waiting s={s} me={me} text={`${nameOf(s, turn!.activePlayerId)} rolled ${turn!.roll}.`} />;
+      case 'scheduledGame':
+        return <Waiting s={s} me={me} text={`Round ${s.round} is done. The host starts the next one.`} />;
+      case 'finished': {
+        const place = 1 + s.teams.filter((x) => x.stars > team!.stars || (x.stars === team!.stars && x.coins > team!.coins)).length;
+        return (
+          <p className="big" data-testid="my-place">
+            {place === 1 ? 'Your team finished 1st!' : `Your team finished ${ordinal(place)}.`}
+          </p>
+        );
+      }
+    }
+  };
+
+  return (
+    <div className="phone gb-phone" style={{ ['--team' as string]: team?.color ?? '#666' }} data-testid="phone" data-phase={s.phase}>
+      <header className="phone-head">
+        <div>
+          <div className="me-name" data-testid="me-name">
+            {me.name}
+          </div>
+          <div className="gb-my-team">
+            {team ? (
+              <>
+                <TeamMark team={team} /> {team.name}
+                {mates.length > 0 && ` with ${joinNames(mates)}`}
+              </>
+            ) : (
+              'No team yet'
+            )}
+          </div>
+        </div>
+        <PhoneMuteToggle />
+        {online && quality && quality !== 'good' ? (
+          <span className={`gb-quality ${quality}`} data-testid="conn-status">
+            {QUALITY_TEXT[quality]} connection
+          </span>
+        ) : (
+          <StatusPill status={status} />
+        )}
+      </header>
+      {team && s.round > 0 && (
+        <div className="phone-stats" data-testid="my-stats">
+          <span>
+            ★ {team.stars} · {team.coins} coins
+          </span>
+          <span>
+            Round {s.round}/{s.totalRounds}
+          </span>
+        </div>
+      )}
+      {!online && <div className="banner">Reconnecting… your seat is safe.</div>}
+      {online && s.paused && (
+        <div className="banner" data-testid="paused">
+          {s.pauseReason === 'hostDisconnected' ? 'Waiting for the TV to reconnect…' : s.pauseReason === 'recovered' ? 'The game was restored. Waiting for the host to continue.' : 'Paused by the host'}
+        </div>
+      )}
+      <main className="phone-body center">{body()}</main>
+      {error && (
+        <p className="error" data-testid="error">
+          {error}
+        </p>
+      )}
+      {s.round > 0 && s.phase !== 'finished' && (
+        <>
+          <MyTeam s={s} me={me} />
+          <details className="gb-card">
+            <summary>How to play</summary>
+            <HowToPlay s={s} />
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+const spaceName = (space: number) => (space === 0 ? 'Start' : `space ${space}`);
+
+function Waiting({ s, me, text }: { s: MatchPublicState; me: MatchPrivateState; text: string }) {
+  const next = s.nextPlayerId === me.playerId;
+  return (
+    <>
+      {next && (
+        <p className="gb-up-next" data-testid="up-next">
+          You're next!
+        </p>
+      )}
+      <p className="big" data-testid="waiting">
+        {text}
+      </p>
+      <p className="muted">Watch the TV.</p>
+    </>
+  );
+}
+
+/** Which pawns this player decides for now, where they are, and when each team moves. */
+function MyTeam({ s, me }: { s: MatchPublicState; me: MatchPrivateState }) {
+  const team = s.teams[me.team!];
+  return (
+    <section className="gb-card" data-testid="team-info">
+      <ul className="gb-pawns">
+        {team.pawns.map((p) => (
+          <li key={p.id} data-testid={`my-pawn-${pawnLetter(p.id)}`}>
+            <TeamMark team={team} pawn={p.id} /> {spaceName(p.space)}
+            {me.pawns.includes(p.id) && <b className="gb-yours">Yours</b>}
+          </li>
+        ))}
+      </ul>
+      <p>
+        Star: {spaceName(s.star!.space)}, {s.star!.price} coins.
+      </p>
+      <ol className="gb-mini-order">
+        {s.order.map((t) => (
+          <li key={t} className={s.turn?.team === t ? 'active' : ''}>
+            <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {s.teams[t].stars} · {s.teams[t].coins} coins</span>
+            {s.teams[t].controllers.some((id) => !isOnline(s, id)) && <span className="dot off" title="A phone is disconnected" />}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function HowToPlay({ s }: { s: MatchPublicState }) {
+  return (
+    <ul className="gb-how">
+      {introCards(s).map((c) => (
+        <li key={c.title}>
+          <b>{c.title}.</b> {c.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
