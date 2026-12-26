@@ -7,6 +7,7 @@ import { startGameServer } from '../src/server/app';
 import { currentPointerPath, journalsDir, readJournal } from '../src/server/journal';
 import type { MatchSnapshot } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
+import { setUpMatch } from '../scripts/setup-match';
 import { NO_ANIM } from './instantRules';
 
 // A slow QR code gives the clock time to tick in the middle of a restore, which once lost the timers.
@@ -69,6 +70,9 @@ class Client {
   send(command: object, commandId = Math.random().toString(36)): Promise<CommandResult> {
     return this.socket.timeout(2000).emitWithAck(EV.command, { commandId, command });
   }
+  async view() {
+    return (await this.sync()).snap as PlayerView;
+  }
   /** Asks for a current view, which also proves every earlier message has been handled. */
   async sync(): Promise<this> {
     this.snap = null;
@@ -102,7 +106,7 @@ async function table(dataDir: string, { players = 4, opensWith }: { players?: nu
     phones.set(r.playerId, c);
     tokens.set(r.playerId, r.token);
   }
-  expect(await host.send({ type: 'startMatch', rounds: 40 })).toEqual({ ok: true });
+  await setUpMatch(host, phones, { length: 'reference' });
   await host.sync();
   return { srv, host, phones, tokens };
 }
@@ -374,8 +378,9 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
     phones.push(c);
   }
   if (!greybox) await host.send({ type: 'autoAssign' });
-  expect(await host.send({ type: 'startMatch' })).toEqual({ ok: true });
-  if (!greybox) {
+  if (greybox) await setUpMatch(host, new Map(phones.map((c) => [c.me.playerId, c])), {});
+  else {
+    expect(await host.send({ type: 'startMatch' })).toEqual({ ok: true });
     for (const c of phones) await c.send({ type: 'rollOrder' });
     expect(await host.send({ type: 'startRound' })).toEqual({ ok: true });
   }

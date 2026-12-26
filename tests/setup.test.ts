@@ -1,0 +1,417 @@
+import { describe, expect, it } from 'vitest';
+import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
+import { rollOpening } from '../src/engine/foundation/schedule';
+import { MATCH_RULES, nextDrawTeam, roundsFor, teamSizes, type GreyboxSettings } from '../src/shared/match';
+
+/** Every approved roster, including both arrangements at seven and nine. */
+const ROSTERS = [
+  { players: 3, trio: false, sizes: [2, 1] },
+  { players: 4, trio: false, sizes: [2, 2] },
+  { players: 5, trio: false, sizes: [2, 2, 1] },
+  { players: 6, trio: false, sizes: [2, 2, 2] },
+  { players: 7, trio: false, sizes: [2, 2, 2, 1] },
+  { players: 7, trio: true, sizes: [2, 2, 3] },
+  { players: 8, trio: false, sizes: [2, 2, 2, 2] },
+  { players: 9, trio: false, sizes: [2, 2, 2, 2, 1] },
+  { players: 9, trio: true, sizes: [2, 2, 2, 3] },
+  { players: 10, trio: false, sizes: [2, 2, 2, 2, 2] },
+];
+
+let ids = 0;
+class Table {
+  saved: { input: MatchInput; after: MatchState }[] = [];
+  constructor(readonly m: MatchEngine) {
+    m.onSave = (input, after) => void this.saved.push(structuredClone({ input, after }));
+  }
+  static lobby(players: number, seed = 1): Table {
+    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed }));
+    t.m.setHostConnected(true, 1);
+    for (let i = 1; i <= players; i++) expect(t.m.addPlayer(`P${i}`, 1, `t${i}`)).toMatchObject({ ok: true });
+    return t;
+  }
+  get pub() {
+    return this.m.publicState();
+  }
+  me(id: string) {
+    return this.m.privateState(id)!;
+  }
+  host(command: object, commandId = `h${++ids}`) {
+    return this.m.hostCommand({ commandId, command }, this.m.clock);
+  }
+  phone(id: string, command: object, commandId = `c${++ids}`) {
+    return this.m.playerCommand(id, { commandId, command }, this.m.clock);
+  }
+  ok(...commands: object[]): this {
+    for (const c of commands) expect(this.host(c)).toEqual({ ok: true });
+    return this;
+  }
+  toDraw(settings: Partial<GreyboxSettings> = {}): this {
+    return this.ok({ type: 'setMatch', settings }, { type: 'startDraw' });
+  }
+  spin(): this {
+    return this.ok({ type: 'spin', spin: this.pub.draw!.spins + 1 });
+  }
+  toIntro(settings: Partial<GreyboxSettings> = {}): this {
+    this.toDraw(settings);
+    while (this.pub.draw!.nextTeam !== null) this.spin();
+    return this.ok({ type: 'startIntro' });
+  }
+  toOpening(settings: Partial<GreyboxSettings> = {}): this {
+    return this.toIntro(settings).ok({ type: 'startOpening' });
+  }
+  rollNext(): void {
+    const id = this.pub.waitingFor.at(-1)!;
+    expect(this.phone(id, { type: 'openingRoll', die: this.me(id).openingDie })).toEqual({ ok: true });
+  }
+  toOrder(settings: Partial<GreyboxSettings> = {}): this {
+    this.toOpening(settings);
+    while (this.pub.phase === 'opening') this.rollNext();
+    return this;
+  }
+  toTurns(settings: Partial<GreyboxSettings> = {}): this {
+    return this.toOrder(settings).ok({ type: 'startRounds' });
+  }
+  /** A new engine carrying on from this one's save, as after a restart. */
+  restarted(): Table {
+    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) }));
+    t.m.apply({ kind: 'recovered', now: t.m.clock });
+    t.m.setHostConnected(true, t.m.clock);
+    for (const p of t.pub.players) t.m.setPlayerConnected(p.id, true, t.m.clock);
+    return t;
+  }
+  drop(id: string): this {
+    this.m.setPlayerConnected(id, false, this.m.clock);
+    return this;
+  }
+}
+
+describe('lobby', () => {
+  it('never reuses an id, and frees the name, when someone is removed', () => {
+    const t = Table.lobby(3).ok({ type: 'removePlayer', playerId: 'p2' });
+    expect(t.m.addPlayer('p2', 1, 'x')).toEqual({ ok: true, playerId: 'p4' });
+    expect(t.pub.players.map((p) => p.id)).toEqual(['p1', 'p3', 'p4']);
+    expect(t.m.addPlayer(' P1 ', 1, 'y')).toEqual({ ok: false, error: 'name_taken' });
+    expect(t.phone('p1', { type: 'rename', name: 'p3' })).toEqual({ ok: false, error: 'name_taken' });
+    expect(t.phone('p1', { type: 'rename', name: '  Ana   B ' })).toEqual({ ok: true });
+    expect(t.pub.players[0].name).toBe('Ana B');
+  });
+
+  it('recommends the approved lengths, and keeps 11 players ready for later', () => {
+    const settings = (length: GreyboxSettings['length']) => ({ trio: false, length, customRounds: 17 });
+    expect([2, 3, 4, 5, 6].map((n) => roundsFor(settings('standard'), n))).toEqual([58, 48, 40, 36, 32]);
+    expect([2, 3, 4, 5, 6].map((n) => roundsFor(settings('slower'), n))).toEqual([52, 44, 36, 32, 28]);
+    expect((['test', 'reference', 'custom'] as const).map((l) => roundsFor(settings(l), 3))).toEqual([10, 40, 17]);
+    expect([teamSizes(11, false), teamSizes(11, true)]).toEqual([[2, 2, 2, 2, 2, 1], [2, 2, 2, 2, 3]]);
+  });
+
+  it('drops the trio when the player count no longer allows it', () => {
+    const t = Table.lobby(7).ok({ type: 'setMatch', settings: { trio: true } });
+    expect(t.pub.settings).toMatchObject({ sizes: [2, 2, 3], rounds: 48 });
+    t.m.addPlayer('P8', 1, 't8');
+    expect(t.pub.settings).toMatchObject({ trio: false, sizes: [2, 2, 2, 2], rounds: 40 });
+  });
+
+  it('locks the roster at the draw and every setting at the introduction', () => {
+    const t = Table.lobby(7).toDraw();
+    expect(t.host({ type: 'setMatch', settings: { trio: true } })).toEqual({ ok: false, error: 'draw_started' });
+    expect(t.host({ type: 'removePlayer', playerId: 'p1' })).toEqual({ ok: false, error: 'draw_started' });
+    expect(t.m.addPlayer('Late', 1, 'x')).toEqual({ ok: false, error: 'draw_started' });
+    t.ok({ type: 'setMatch', settings: { length: 'test' } });
+    while (t.pub.draw!.nextTeam !== null) t.spin();
+    t.ok({ type: 'startIntro' });
+    expect(t.pub.totalRounds).toBe(10);
+    expect(t.host({ type: 'setMatch', settings: { length: 'slower' } })).toEqual({ ok: false, error: 'settings_locked' });
+    expect(t.host({ type: 'cancelDraw' })).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+
+  it('will not draw teams while a phone is missing', () => {
+    expect(Table.lobby(4).drop('p2').host({ type: 'startDraw' })).toEqual({ ok: false, error: 'players_disconnected' });
+  });
+});
+
+describe('team wheel', () => {
+  it.each(ROSTERS)('$players players, trio $trio: fills $sizes one spin at a time', ({ players, trio, sizes }) => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 20; seed++) {
+      const t = Table.lobby(players, seed).toDraw({ trio });
+      const filled: number[] = [];
+      for (let i = 1; i <= players; i++) {
+        expect(t.host({ type: 'startIntro' })).toEqual({ ok: false, error: 'draw_unfinished' });
+        filled.push(t.pub.draw!.nextTeam!);
+        t.spin();
+        expect(t.pub.draw!.last).toMatchObject({ team: filled.at(-1) });
+        expect(t.pub.draw!.last!.candidates).toHaveLength(players - i + 1);
+      }
+      expect(t.pub.teams.map((team) => team.members.length)).toEqual(sizes);
+      expect(t.pub.teams.flatMap((team) => team.members).sort()).toEqual(t.pub.players.map((p) => p.id).sort());
+      expect(t.host({ type: 'spin', spin: players + 1 })).toEqual({ ok: false, error: 'everyone_assigned' });
+      // Every team gets its first player, then its second. Only then does a trio get its third.
+      expect(filled).toEqual([0, 1, 2].flatMap((n) => sizes.flatMap((size, team) => (size > n ? [team] : []))));
+      if (trio) expect(filled.at(-1)).toBe(sizes.length - 1);
+      seen.add(t.pub.teams.map((team) => team.members.join()).join('|'));
+    }
+    expect(seen.size).toBeGreaterThan(2);
+  });
+
+  it('gives everyone an even chance of being picked first', () => {
+    const counts = [0, 0, 0, 0, 0];
+    for (let seed = 1; seed <= 2000; seed++) {
+      const t = Table.lobby(5, seed).toDraw().spin();
+      counts[Number(t.pub.draw!.last!.playerId.slice(1)) - 1]++;
+    }
+    for (const n of counts) expect(Math.abs(n - 400)).toBeLessThan(80);
+  });
+
+  it('a repeated spin never picks twice, and a cancelled draw starts fresh', () => {
+    const t = Table.lobby(4).toDraw();
+    expect(t.host({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true });
+    expect(t.host({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true, duplicate: true });
+    expect(t.host({ type: 'spin', spin: 1 })).toEqual({ ok: false, error: 'stale' });
+    const first = t.pub.draw!.last!.spinId;
+    t.ok({ type: 'cancelDraw' });
+    expect(t.pub).toMatchObject({ phase: 'lobby', draw: null, teams: [] });
+    t.toDraw().spin();
+    expect(t.pub.draw!.last!.spinId).not.toBe(first);
+  });
+
+  it('teams start with a name, colour and mark, and only members can rename theirs', () => {
+    const t = Table.lobby(4).toDraw().spin();
+    const { playerId } = t.pub.draw!.last!;
+    const waiting = t.pub.players.find((p) => p.team === null)!.id;
+    expect(t.phone(waiting, { type: 'renameTeam', name: 'X' })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.phone(playerId, { type: 'renameTeam', name: 'blue' })).toEqual({ ok: false, error: 'name_taken' });
+    expect(t.phone(playerId, { type: 'renameTeam', name: 'Lava Llamas' })).toEqual({ ok: true });
+    expect(t.pub.teams).toMatchObject([
+      { name: 'Lava Llamas', color: '#e5484d', shape: 'circle' },
+      { name: 'Blue', color: '#3e63dd', shape: 'triangle' },
+    ]);
+  });
+});
+
+describe('opening rolls', () => {
+  it.each(ROSTERS)('$players players, trio $trio: phones reveal exactly the Round 39 opening', ({ players, trio, sizes }) => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const t = Table.lobby(players, seed).toOrder({ trio });
+      const plan = rollOpening({ players, trio, seed }, {});
+      const seats = t.pub.teams.flatMap((team) => team.members);
+      expect(t.pub.order).toEqual(plan.order);
+      t.pub.teams.forEach((team, i) => {
+        expect(team.controllers).toEqual(plan.teams[i].controllers.map((seat) => seats[seat - 1]));
+        const { dice, total } = t.pub.opening!.teams[i];
+        expect(total).toBe(plan.teams[i].total);
+        expect(dice.filter((d) => d.scoring).reduce((sum, d) => sum + d.face!, 0)).toBe(total);
+        expect(dice).toHaveLength(sizes[i] === 3 ? 3 : 2);
+        for (const d of plan.teams[i].dice) expect(dice).toContainEqual({ playerId: seats[d.seat - 1], scoring: d.scoring, face: d.face });
+      });
+      t.ok({ type: 'startRounds' });
+      const first = plan.order[0];
+      expect(t.pub.turn).toMatchObject({ turnId: 1, team: first, pawn: plan.teams[first].pawns[0], activePlayerId: t.pub.teams[first].controllers[0] });
+    }
+  });
+
+  it('shows no result early, and marks a trio\'s scoring dice before anyone rolls', () => {
+    const t = Table.lobby(7).toIntro({ trio: true });
+    const secret = () => JSON.stringify([t.pub, ...t.pub.players.map((p) => t.me(p.id))]);
+    expect(t.pub).toMatchObject({ order: [], nextPlayerId: null, opening: null, round: 0 });
+    t.ok({ type: 'startOpening' });
+    const trio = t.pub.opening!.teams[2].dice;
+    expect(trio.map((d) => d.scoring).sort()).toEqual([false, true, true]);
+    // In the order the wheel picked them, not in the order they will finish.
+    expect(trio.map((d) => d.playerId)).toEqual(t.pub.teams[2].members);
+    while (t.pub.phase === 'opening') {
+      expect(t.pub).toMatchObject({ order: [], nextPlayerId: null });
+      expect(t.pub.teams.every((team) => !team.controllers.length)).toBe(true);
+      expect(t.pub.opening!.notes).toEqual([]);
+      expect(secret()).not.toMatch(/"rolled"|"seats"|"picks"/);
+      const faces = t.pub.opening!.teams.flatMap((x) => x.dice).filter((d) => d.face !== null);
+      expect(faces).toHaveLength(7 - t.pub.waitingFor.length);
+      t.rollNext();
+    }
+    expect(t.pub.opening!.teams.every((x) => x.total !== null)).toBe(true);
+  });
+
+  it('explains ties between teams and between teammates', () => {
+    let pair = 0, crowd = 0, mates = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const { pub } = Table.lobby(10, seed).toOrder();
+      const totals = pub.order.map((team) => pub.opening!.teams[team].total);
+      const groups = new Map<number, number>();
+      for (const n of totals) groups.set(n!, (groups.get(n!) ?? 0) + 1);
+      const inTeams = pub.opening!.teams.filter(({ dice: [a, b] }) => a.face === b.face).length;
+      const tied = [...groups.values()].filter((n) => n > 1);
+      expect(pub.opening!.notes).toHaveLength(tied.length + inTeams);
+      pair += tied.filter((n) => n === 2).length;
+      crowd += tied.filter((n) => n > 2).length;
+      mates += inTeams;
+    }
+    expect(Math.min(pair, crowd, mates)).toBeGreaterThan(5);
+  });
+
+  it('a solo player rolls twice, and no roll counts twice', () => {
+    const t = Table.lobby(3).toOpening();
+    const [solo] = t.pub.teams[1].members;
+    expect(t.phone(solo, { type: 'openingRoll', die: 2 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.phone(solo, { type: 'openingRoll', die: 1 }, 'a')).toEqual({ ok: true });
+    expect(t.phone(solo, { type: 'openingRoll', die: 1 }, 'a')).toEqual({ ok: true, duplicate: true });
+    expect(t.phone(solo, { type: 'openingRoll', die: 1 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.me(solo).openingDie).toBe(2);
+    expect(t.phone(solo, { type: 'openingRoll', die: 2 })).toEqual({ ok: true });
+    expect(t.phone(solo, { type: 'openingRoll', die: 3 })).toEqual({ ok: false, error: 'stale' });
+  });
+
+  it('starts once everyone is ready, or when the host decides, and never by itself', () => {
+    const t = Table.lobby(4).toIntro();
+    for (const id of ['p1', 'p2', 'p3']) t.phone(id, { type: 'ready' });
+    expect(t.pub).toMatchObject({ phase: 'intro', waitingFor: ['p4'] });
+    expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+    t.phone('p4', { type: 'ready' });
+    expect(t.pub.phase).toBe('opening');
+    expect(Table.lobby(4).toIntro().ok({ type: 'startOpening' }).pub.phase).toBe('opening');
+  });
+
+  it('shows the order for a while, then starts round 1 once', () => {
+    const t = Table.lobby(4).toOrder();
+    expect(t.pub.endsAt).toBe(t.m.clock + MATCH_RULES.orderMs);
+    expect(t.pub.nextPlayerId).toBe(t.pub.teams[t.pub.order[0]].controllers[0]);
+    t.ok({ type: 'pause' });
+    expect(t.m.tick(t.m.clock + 60_000)).toBe(false);
+    t.ok({ type: 'resume' });
+    expect(t.pub.endsAt).toBe(t.m.clock + MATCH_RULES.orderMs);
+    expect(t.m.tick(t.pub.endsAt!)).toBe(true);
+    expect(t.pub).toMatchObject({ phase: 'awaitRoll', round: 1, turn: { turnId: 1 } });
+    expect(t.host({ type: 'startRounds' })).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+});
+
+describe('missing players', () => {
+  it('Q369: the host reveals the same opening die the player would have rolled', () => {
+    const present = Table.lobby(4).toOrder();
+    const t = Table.lobby(4).toOpening();
+    const [id] = t.pub.waitingFor;
+    expect(t.host({ type: 'openingRollFor', playerId: id, die: 1 })).toEqual({ ok: false, error: 'player_is_back' });
+    t.drop(id).ok({ type: 'openingRollFor', playerId: id, die: 1 });
+    expect(t.host({ type: 'openingRollFor', playerId: id, die: 1 })).toEqual({ ok: false, error: 'stale' });
+    while (t.pub.phase === 'opening') t.rollNext();
+    expect(t.pub.opening).toEqual(present.pub.opening);
+    expect(t.pub.order).toEqual(present.pub.order);
+  });
+
+  it('Q367: the host rolls for a missing player, and never automatically', () => {
+    const present = Table.lobby(4).toTurns();
+    const t = Table.lobby(4).toTurns();
+    const { turnId, activePlayerId } = t.pub.turn!;
+    expect(t.host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'player_is_back' });
+    t.drop(activePlayerId);
+    expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+    expect(t.pub).toMatchObject({ phase: 'awaitRoll', waitingFor: [activePlayerId], paused: false });
+    expect(t.host({ type: 'rollFor', turnId: turnId + 1 })).toEqual({ ok: false, error: 'stale' });
+    t.ok({ type: 'rollFor', turnId });
+    present.phone(activePlayerId, { type: 'roll', turnId });
+    expect(t.pub.turn!.path).toEqual(present.pub.turn!.path);
+    expect(t.pub.teams).toEqual(present.pub.teams);
+    expect(t.host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
+  });
+
+  /** Plays on until a player reaches the star. */
+  const atStar = (players: number, want: (t: Table) => boolean = () => true, trio = false): Table => {
+    for (let seed = 1; seed < 60; seed++) {
+      const t = Table.lobby(players, seed).toTurns({ length: 'reference', trio });
+      for (let i = 0; i < 150 && t.pub.phase !== 'finished'; i++) {
+        const { phase, turn, round, choice } = t.pub;
+        if (choice && want(t)) return t;
+        if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
+        else if (choice) t.phone(choice.playerId, { type: 'answer', choiceId: t.me(choice.playerId).choice!.id, option: 'pass' });
+        else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+      }
+    }
+    throw new Error('no star was reached');
+  };
+
+  it.each([{ players: 4, trio: false }, { players: 7, trio: true }])('Q368: a teammate answers only after the host allows it ($players players)', ({ players, trio }) => {
+    const t = atStar(players, (x) => x.pub.teams[x.pub.turn!.team].members.length === (trio ? 3 : 2), trio);
+    const { playerId } = t.pub.choice!;
+    const { turnId, team } = t.pub.turn!;
+    const mates = t.pub.teams[team].members.filter((id) => id !== playerId);
+    const rival = t.pub.players.find((p) => p.team !== team)!.id;
+    const { choice } = t.me(playerId);
+    const buy = { type: 'answer', choiceId: choice!.id, option: 'buy' };
+    expect(t.host({ type: 'letTeammateAnswer', turnId })).toEqual({ ok: false, error: 'player_is_back' });
+    t.drop(playerId);
+    expect(t.phone(mates[0], buy)).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+    t.ok({ type: 'letTeammateAnswer', turnId });
+    for (const id of mates) expect(t.me(id)).toMatchObject({ choice: { ...choice, playerId }, actions: ['answer'] });
+    expect(t.phone(rival, buy)).toEqual({ ok: false, error: 'not_your_choice' });
+
+    // Coming back in time takes the decision back.
+    t.m.setPlayerConnected(playerId, true, t.m.clock);
+    expect(t.me(mates[0]).choice).toBeNull();
+    expect(t.phone(mates[0], buy)).toEqual({ ok: false, error: 'not_your_choice' });
+
+    t.drop(playerId).ok({ type: 'letTeammateAnswer', turnId });
+    const { stars } = t.pub.teams[team];
+    expect(t.phone(mates.at(-1)!, buy)).toEqual({ ok: true });
+    expect(t.pub.teams[team].stars).toBe(stars + 1);
+    expect(t.phone(mates[0], buy)).toMatchObject({ ok: false });
+  });
+
+  it('Q368: a solo player has no teammate, so the match waits', () => {
+    const t = atStar(3, (x) => x.pub.teams[x.pub.turn!.team].members.length === 1);
+    t.drop(t.pub.choice!.playerId);
+    expect(t.host({ type: 'letTeammateAnswer', turnId: t.pub.turn!.turnId })).toEqual({ ok: false, error: 'no_teammate' });
+    expect(t.pub.phase).toBe('choice');
+  });
+});
+
+describe('recovery during setup', () => {
+  it.each([{ players: 4, trio: false }, { players: 7, trio: true }, { players: 3, trio: false }])(
+    'any save point during setup leads to the same match ($players players)',
+    ({ players, trio }) => {
+      const t = Table.lobby(players).toTurns({ trio, length: 'test' });
+      const final = t.m.checkpoint();
+      const phases = new Set(t.saved.map((x) => x.after.phase));
+      expect([...phases]).toEqual(['lobby', 'draw', 'intro', 'opening', 'order', 'awaitRoll']);
+      t.saved.forEach(({ after }, i) => {
+        const again = new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(after)) });
+        for (const { input } of t.saved.slice(i + 1)) expect(again.apply(input)).toEqual({ ok: true });
+        expect(again.checkpoint()).toEqual(final);
+      });
+    },
+  );
+
+  it('waits for the host after a restart in every phase but the lobby, keeping what was settled', () => {
+    const lobby = Table.lobby(4).ok({ type: 'setMatch', settings: { length: 'test' } }).restarted();
+    expect(lobby.pub).toMatchObject({ phase: 'lobby', paused: false, settings: { length: 'test' } });
+
+    const draw = Table.lobby(4).toDraw().spin().spin();
+    const back = draw.restarted();
+    expect(back.pub).toMatchObject({ phase: 'draw', pauseReason: 'recovered', draw: draw.pub.draw, teams: draw.pub.teams });
+    expect(back.host({ type: 'spin', spin: 3 })).toEqual({ ok: false, error: 'paused' });
+    back.ok({ type: 'resume' }).spin();
+    draw.spin();
+    expect(back.pub.teams).toEqual(draw.pub.teams);
+
+    const rolls = Table.lobby(4).toOpening();
+    rolls.rollNext();
+    const again = rolls.restarted();
+    expect(again.pub.opening).toEqual(rolls.pub.opening);
+    expect(again.phone(again.pub.waitingFor[0], { type: 'openingRoll', die: 1 })).toEqual({ ok: false, error: 'paused' });
+
+    const order = Table.lobby(4).toOrder();
+    const left = order.pub.endsAt! - order.m.clock;
+    const reopened = order.restarted().ok({ type: 'resume' });
+    expect(reopened.pub.endsAt! - reopened.m.clock).toBe(left);
+    expect(reopened.pub.order).toEqual(order.pub.order);
+  });
+});
+
+it('nextDrawTeam cycles through the configured teams only', () => {
+  const order = (sizes: number[]) => {
+    const picks: { team: number }[] = [];
+    for (let team = nextDrawTeam(sizes, picks); team !== null; team = nextDrawTeam(sizes, picks)) picks.push({ team });
+    return picks.map((p) => p.team + 1);
+  };
+  expect(order([2, 2, 2, 2, 2])).toEqual([1, 2, 3, 4, 5, 1, 2, 3, 4, 5]);
+  expect(order([2, 2, 3])).toEqual([1, 2, 3, 1, 2, 3, 3]);
+  expect(order([2, 1])).toEqual([1, 2, 1]);
+});
