@@ -36,7 +36,7 @@
 .gb-lobby > section { overflow: auto; }
 .gb-join { text-align: center; }
 .gb-join img { width: 100%; image-rendering: pixelated; border-radius: 0.5em; }
-.gb-url { font-weight: 800; word-break: break-all; }
+.gb-url { font-weight: 800; overflow-wrap: anywhere; }
 .gb-phones { list-style: none; margin: 0; padding: 0; }
 .gb-phones li { display: flex; align-items: center; gap: 0.5em; padding: 0.22em 0; border-bottom: 2px solid var(--card-2); }
 .gb-phones .gb-name { font-size: 1.1em; min-width: 5em; flex: 1; }

@@ -239,6 +239,37 @@ test('a teammate can answer a star choice once the host allows it', async ({ gam
   await expect(tv.locator('.gb-scores li.active')).toContainText('★ 1');
 });
 
+test('a match with a solo player reaches the standings, survives a TV refresh, and a new room closes the old one', async ({ game }) => {
+  const tv = await game.openTv();
+  await game.join(['Ana', 'Ben', 'Cy']);
+  await tv.getByTestId('custom-rounds').fill('2');
+  await expect(tv.getByTestId('match-summary')).toHaveText('3 players: 1 pair and 1 solo player · 2 rounds');
+  await game.toRoundOne();
+  await tv.getByTestId('pause').click();
+  await expect(game.phones[0].page.getByTestId('paused')).toHaveText('Paused by the host');
+  await expect(game.phone((await game.active()))!.getByTestId('roll')).toHaveCount(0);
+  await tv.getByTestId('resume').click();
+
+  const soloTurns: string[] = [];
+  for (let round = 1; round <= 2; round++) {
+    for (let i = 0; i < 2; i++) {
+      soloTurns.push(await game.active());
+      await game.turn();
+    }
+    await tv.reload();
+    await expect(tv.getByTestId('round')).toHaveText(`Round ${round} of 2`);
+    await tv.getByTestId('finish-round').click();
+  }
+  // The solo player took one turn in each round.
+  expect(Math.max(...['Ana', 'Ben', 'Cy'].map((n) => soloTurns.filter((x) => x === n).length))).toBe(2);
+  await expect(tv.getByTestId('standings').locator('li')).toHaveCount(2);
+  for (const p of game.phones) await expect(p.page.getByTestId('my-place')).toContainText('Your team finished');
+  await tv.getByTestId('new-room').click();
+  await tv.getByTestId('new-room').click();
+  await expect(tv.getByTestId('join-url')).toBeVisible();
+  for (const p of game.phones) await expect(p.page.getByText('This room has closed')).toBeVisible();
+});
+
 test('connection check, motion result and removing a player', async ({ game }) => {
   const tv = await game.openTv();
   await game.join(['Ana', 'Ben', 'Cy']);
