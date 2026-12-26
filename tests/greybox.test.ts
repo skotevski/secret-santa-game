@@ -9,12 +9,20 @@ import { HealthMonitor, summarise } from '../src/server/health';
 import { GREYBOX_EV, type HealthReport, type MatchSnapshot } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
 import { setUpMatch } from '../scripts/setup-match';
+import { towardsStar } from '../scripts/steer';
 import { NO_ANIM } from './instantRules';
 
 // A slow QR code gives the clock time to tick in the middle of a restore, which once lost the timers.
 vi.mock('qrcode', () => ({
   default: { toDataURL: () => new Promise((resolve) => setTimeout(() => resolve('data:,'), 250)) },
 }));
+
+// These tests play hundreds of turns in real time, so moves take no time to show unless a test asks for it.
+const pace = vi.hoisted(() => ({ real: false }));
+vi.mock('../src/shared/turnEvents', async (original) => {
+  const real = await original<typeof import('../src/shared/turnEvents')>();
+  return { ...real, playbackMs: (events: Parameters<typeof real.playbackMs>[0]) => (pace.real ? real.playbackMs(events) : 0) };
+});
 
 type Srv = Awaited<ReturnType<typeof startGameServer>>;
 type PlayerView = Extract<MatchSnapshot, { kind: 'player' }>;
@@ -24,6 +32,7 @@ const dirs: string[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  pace.real = false;
   sockets.splice(0).forEach((s) => s.close());
   await Promise.all(servers.splice(0).map((s) => s.close()));
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -126,13 +135,14 @@ async function step({ host, phones }: Table, option = 'pass'): Promise<CommandRe
   const { phase, round, turn, choice } = (await host.sync()).pub;
   if (phase === 'scheduledGame') return host.send({ type: 'finishRound', round });
   const phone = await phones.get(choice?.playerId ?? turn!.activePlayerId)!.sync();
-  if (phone.me.choice) return phone.send({ type: 'answer', choiceId: phone.me.choice.id, option });
+  const mine = phone.me.choice;
+  if (mine) return phone.send({ type: 'answer', choiceId: mine.id, option: mine.kind === 'star' ? option : towardsStar(host.pub) });
   return phone.send({ type: phone.me.actions[0], turnId: turn!.turnId });
 }
 
-async function untilChoice(t: Table): Promise<void> {
-  for (let i = 0; i < 300 && (await t.host.sync()).pub.phase !== 'choice'; i++) expect(await step(t)).toEqual({ ok: true });
-  expect(t.host.pub.phase).toBe('choice');
+async function untilStar(t: Table): Promise<void> {
+  for (let i = 0; i < 1000 && (await t.host.sync()).pub.choice?.kind !== 'star'; i++) expect(await step(t)).toEqual({ ok: true });
+  expect(t.host.pub.choice?.kind).toBe('star');
 }
 
 const board = (c: Client) => {
@@ -144,8 +154,9 @@ describe('greybox match over the network', () => {
   it('recovers a pending choice after a crash, applies it once and then plays on identically', async () => {
     const dataDir = tmp();
     const before = await table(dataDir);
-    await untilChoice(before);
-    const { playerId, price } = before.host.pub.choice!;
+    await untilStar(before);
+    const { playerId } = before.host.pub.choice!;
+    const { price } = before.host.pub.star!;
     const chooser = await before.phones.get(playerId)!.sync();
     const { choice } = chooser.me;
     const crashed = crashCopy(dataDir);
@@ -169,7 +180,7 @@ describe('greybox match over the network', () => {
     expect(await phone.send(buy)).toEqual({ ok: false, error: 'stale' });
     await after.host.sync();
     expect(after.host.pub.teams[team].stars).toBe(before.host.pub.teams[team].stars + 1);
-    expect(after.host.pub.teams[team].coins).toBeLessThanOrEqual(coins - price + 3);
+    expect(after.host.pub.teams[team].coins).toBeLessThanOrEqual(coins - price + 6);
 
     // The original server never stopped. Give it the same answers and compare.
     expect(await chooser.send(buy)).toEqual({ ok: true });
@@ -189,7 +200,7 @@ describe('greybox match over the network', () => {
 
   it('only the right phone can act, and other phones never see the choice', async () => {
     const t = await table(tmp());
-    await untilChoice(t);
+    await untilStar(t);
     const { playerId } = t.host.pub.choice!;
     const { choice } = (await t.phones.get(playerId)!.sync()).me;
     const guest = await Client.open(t.srv, seat());
@@ -203,7 +214,7 @@ describe('greybox match over the network', () => {
       expect((await phone.sync()).me).toMatchObject({ choice: null, actions: [] });
     }
     const views = JSON.stringify([t.host.snap, guest.snap, ...[...t.phones].filter(([id]) => id !== playerId).map(([, c]) => c.snap)]);
-    for (const secret of [choice!.id, 'hk"', '"next"', '"seed"', '"streams"', ...t.tokens.values()]) expect(views).not.toContain(secret);
+    for (const secret of [choice!.id, 'hk"', '"waiting"', '"games"', '"seed"', '"streams"', ...t.tokens.values()]) expect(views).not.toContain(secret);
     expect((await t.host.sync()).pub.phase).toBe('choice');
 
     const stranger = await Client.open(t.srv, seat('made-up-token'));
@@ -217,7 +228,7 @@ describe('greybox match over the network', () => {
 
   it('a dropped phone returns to its pending choice without a restart', async () => {
     const t = await table(tmp());
-    await untilChoice(t);
+    await untilStar(t);
     const { playerId } = t.host.pub.choice!;
     const { choice } = (await t.phones.get(playerId)!.sync()).me;
     t.phones.get(playerId)!.socket.close();
@@ -225,6 +236,34 @@ describe('greybox match over the network', () => {
     expect(t.host.pub).toMatchObject({ phase: 'choice', paused: false });
     const back = await Client.open(t.srv, seat(t.tokens.get(playerId)));
     expect(back.me).toMatchObject({ choice, actions: ['answer'] });
+  }, 20_000);
+
+  it('tells every phone when a move has been shown, refuses to be hurried, and skips the rest of it after a crash', async () => {
+    const dataDir = tmp();
+    const t = await table(dataDir);
+    pace.real = true;
+    const { turnId, activePlayerId } = t.host.pub.turn!;
+    const phone = t.phones.get(activePlayerId)!;
+    const said: { ready: boolean; actions: string[]; at: number }[] = [];
+    phone.socket.on(EV.snapshot, (s: PlayerView) => s.public.turn && said.push({ ready: s.public.turn.readyAt === null, actions: s.me.actions, at: s.public.serverNow }));
+    expect(await phone.send({ type: 'roll', turnId })).toEqual({ ok: true });
+    await phone.sync();
+    const { readyAt, events } = phone.pub.turn!;
+    expect(events.length).toBeGreaterThan(1);
+    const next = phone.me.choice ? { type: 'answer', choiceId: phone.me.choice.id, option: phone.me.choice.options[0] } : { type: 'endTurn', turnId };
+    expect(await phone.send(next)).toEqual({ ok: false, error: 'still_moving' });
+    const crashed = crashCopy(dataDir);
+
+    // Nobody asks for this update and no screen has to report that it is done.
+    await vi.waitFor(() => expect(said.at(-1)).toMatchObject({ ready: true, actions: [next.type] }), { timeout: 8000 });
+    expect(said.at(-1)!.at).toBeGreaterThanOrEqual(readyAt!);
+    for (const s of said.slice(0, -1)) if (!s.ready) expect(s.actions).toEqual([]);
+    expect(await phone.send(next)).toEqual({ ok: true });
+
+    const after = await restart(crashed, t.tokens);
+    expect(after.host.pub).toMatchObject({ pauseReason: 'recovered', turn: { readyAt: null, events } });
+    expect(await after.host.send({ type: 'resume' })).toEqual({ ok: true });
+    expect(await after.phones.get(activePlayerId)!.send(next)).toEqual({ ok: true });
   }, 20_000);
 
   it('a repeated new-room request opens one room', async () => {
@@ -245,7 +284,7 @@ describe('new-room requests across restarts', () => {
   it('a repeat after each restart keeps the recovered greybox match and its pending choice', async () => {
     let dataDir = tmp();
     const first = await table(dataDir, { opensWith: 'open' });
-    await untilChoice(first);
+    await untilStar(first);
     const { playerId } = first.host.pub.choice!;
     const { choice } = (await first.phones.get(playerId)!.sync()).me;
 
@@ -334,7 +373,7 @@ describe('damaged and mismatched saves', () => {
   it('survives a half-written last line across two restarts', async () => {
     const dataDir = tmp();
     const first = await table(dataDir);
-    await untilChoice(first);
+    await untilStar(first);
     const one = crashCopy(dataDir);
     appendFileSync(journalOf(one), '{"kind":"playerCommand","now":123,"pl');
     const second = await restart(one, first.tokens);
@@ -387,6 +426,11 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
   }
   const { turnId } = (await host.sync()).pub.turn!;
   for (const c of phones) await c.send({ type: 'roll', turnId });
+  for (let i = 0; greybox && i < 20; i++)
+    for (const c of phones) {
+      const { choice } = (await c.view()).me;
+      if (choice) await c.send({ type: 'answer', choiceId: choice.id, option: choice.options[0] });
+    }
   const left = (c: Client) => {
     const turn = c.pub.turn as unknown as { endsAt?: number; turnEndDeadline?: number };
     return (turn.endsAt ?? turn.turnEndDeadline)! - c.pub.serverNow;
@@ -402,11 +446,11 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
 
 it('names the pending decision to the host only', async () => {
   const t = await table(tmp());
-  await untilChoice(t);
+  await untilStar(t);
   const { host, phones } = t;
   const { playerId } = (await host.sync()).pub.choice!;
   const { decisionId } = (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host;
-  expect(decisionId).toBe('GREY/decision/1');
+  expect(decisionId).toMatch(/^GREY\/decision\/\d+$/);
   for (const phone of phones.values()) expect(JSON.stringify(await phone.view())).not.toContain(decisionId);
   // It identifies the decision without letting anyone answer it.
   expect(await phones.get(playerId)!.send({ type: 'answer', choiceId: decisionId, option: 'buy' })).toEqual({ ok: false, error: 'stale' });

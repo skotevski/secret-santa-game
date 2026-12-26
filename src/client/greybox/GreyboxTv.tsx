@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Socket } from 'socket.io-client';
 import {
+  COVERABLE,
   drawProblem,
   GREYBOX_EV,
   MATCH_RULES,
@@ -14,6 +16,8 @@ import {
   type MatchPublicState,
   type MotionResult,
 } from '../../shared/match';
+import { KINDS, LEVER_NAMES, routeName } from '../../shared/board';
+import type { TurnEvent } from '../../shared/turnEvents';
 import type { HostInfo } from '../../shared/types';
 import { AudioControls, engine, music, useWheelAudio } from '../audio';
 import { EndedScreen, StatusPill } from '../common';
@@ -24,7 +28,9 @@ import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useHealth, useMatchConnection } from './parts';
 import { QUALITY_TEXT } from './PhoneCheck';
-import { TrackBoard } from './TrackBoard';
+import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
+import { Board } from './board/Board';
+import { sceneOf, shownTotals, type Playback } from './board/playback';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -34,6 +40,7 @@ interface View {
   disabled: boolean;
   /** The pending decision, if any. */
   decisionId: string | null;
+  getSocket: () => Socket | null;
 }
 
 export function GreyboxTv() {
@@ -64,7 +71,7 @@ export function GreyboxTv() {
     return res.ok;
   };
   const disabled = busy || status !== 'connected';
-  const view = { s, run, disabled, decisionId: host.decisionId };
+  const view = { s, run, disabled, decisionId: host.decisionId, getSocket };
   const active = s.phase !== 'lobby' && s.phase !== 'finished';
   const unlock = () => {
     engine.unlock();
@@ -210,44 +217,58 @@ function customProblem(text: string): string | null {
   return /^\d+$/.test(text) ? null : `Use a whole number from 1 to ${max}.`;
 }
 
+/** A match length the host has chosen that the server hasn't confirmed. A new object each time, even for the same choice. */
+type LengthDraft = { length: Exclude<MatchLength, 'custom'> } | { length: 'custom'; text: string };
+
 /**
- * The custom length box. It shows the server's value until the host types, then a draft that stays until the
- * server has saved it. The draw can't start while there is a draft, so the match always gets what is shown.
+ * The match length. It shows the server's value until the host picks or types one, then that draft until the
+ * server has it. The draw can't start while there is a draft, so the match always gets what is shown.
+ *
+ * Typing is faster than saving, so a draft often equals an out-of-date value on the way: retyping 36 saves the 3
+ * first, while the TV still shows the old 36. So a draft is only done when an update that arrived after it was
+ * sent agrees with it. Saves go one at a time and in order, so that update can't be about an earlier one.
  */
-function useCustomRounds({ s, run, disabled }: View) {
+function useLength({ s, run, disabled }: View) {
   const { length, customRounds } = s.settings;
-  const [draft, setDraft] = useState<string | null>(null);
-  const [refused, setRefused] = useState(false);
-  /** Last draft sent, so each is sent once however often the screen updates. */
-  const sent = useRef<string | null>(null);
-  const change = (text: string | null) => {
-    sent.current = null;
-    setRefused(false);
-    setDraft(text);
-  };
-  const problem = draft === null ? null : customProblem(draft);
+  const [draft, setDraft] = useState<LengthDraft | null>(null);
+  const [refused, setRefused] = useState<LengthDraft | null>(null);
+  /** The last draft sent, and the update on screen when it was. */
+  const sent = useRef<{ draft: LengthDraft; seen: MatchPublicState } | null>(null);
+  const problem = draft?.length === 'custom' ? customProblem(draft.text) : null;
   useEffect(() => {
-    if (draft === null || problem) return;
-    if (length === 'custom' && customRounds === Number(draft)) return change(null);
-    // One at a time: anything typed meanwhile goes out when this is answered.
-    if (disabled || sent.current === draft) return;
-    sent.current = draft;
-    void run({ type: 'setMatch', settings: { length: 'custom', customRounds: Number(draft) } }).then((ok) => {
-      if (!ok && sent.current === draft) setRefused(true);
+    if (!draft || problem) return;
+    // Only this draft: another key may already be in, before this has been told about it.
+    const drop = () => setDraft((now) => (now === draft ? null : now));
+    const wanted = draft.length === 'custom' ? { length: draft.length, customRounds: Number(draft.text) } : { length: draft.length };
+    if (sent.current?.draft === draft) {
+      const agrees = length === wanted.length && (wanted.customRounds ?? customRounds) === customRounds;
+      if (agrees && s !== sent.current.seen) drop();
+      return;
+    }
+    // Anything chosen meanwhile goes out when the save before it is answered.
+    if (disabled) return;
+    sent.current = { draft, seen: s };
+    void run({ type: 'setMatch', settings: wanted }).then((ok) => {
+      if (ok) return;
+      // A number stays in the box to be corrected. A preset goes back to what the server has.
+      if (draft.length === 'custom') setRefused(draft);
+      else drop();
     });
-  }, [draft, problem, length, customRounds, disabled]);
+  }, [draft, problem, s, disabled]);
   return {
-    text: draft ?? String(customRounds),
-    editing: draft !== null,
-    problem: problem ?? (refused ? 'That length was not saved. Change it, or choose another.' : null),
-    change,
+    chosen: draft?.length ?? length,
+    text: draft?.length === 'custom' ? draft.text : String(customRounds),
+    pending: draft !== null,
+    problem: problem ?? (draft && refused === draft ? 'That length was not saved. Change it, or choose another.' : null),
+    type: (text: string) => setDraft({ length: 'custom', text }),
+    choose: (length: MatchLength) => setDraft(length === 'custom' ? { length, text: String(customRounds) } : { length }),
   };
 }
-type CustomRounds = ReturnType<typeof useCustomRounds>;
+type LengthChoice = ReturnType<typeof useLength>;
 
 function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health: HealthReport; check: () => void }) {
   const { s, run, disabled } = view;
-  const custom = useCustomRounds(view);
+  const length = useLength(view);
   const problem = drawProblem(s.players);
   return (
     <main className="gb-lobby">
@@ -287,7 +308,7 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
       </section>
       <section className="gb-card gb-settings">
         <h2>Match</h2>
-        <Settings {...view} custom={custom} />
+        <Settings {...view} length={length} />
       </section>
       <footer className="gb-bar-bottom">
         <p data-testid="match-summary">
@@ -301,10 +322,10 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
           ) : (
             matchError('not_enough_players')
           )}
-          {custom.editing && <span className="gb-warn"> {custom.problem ? 'Fix the custom length to start.' : 'Saving the custom length…'}</span>}
+          {length.pending && <span className="gb-warn"> {length.problem ? 'Fix the custom length to start.' : 'Saving the length…'}</span>}
           {problem === 'players_disconnected' && <span className="gb-warn"> {matchError(problem)}</span>}
         </p>
-        <button className="btn primary" disabled={disabled || !!problem || custom.editing} onClick={() => run({ type: 'startDraw', drawId: s.drawId })} data-testid="start-draw">
+        <button className="btn primary" disabled={disabled || !!problem || length.pending} onClick={() => run({ type: 'startDraw', drawId: s.drawId })} data-testid="start-draw">
           Start the team draw
         </button>
       </footer>
@@ -312,7 +333,7 @@ function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health
   );
 }
 
-function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds }) {
+function Settings({ s, run, disabled, length: choice }: View & { length: LengthChoice }) {
   const { settings, players } = s;
   const teams = settings.sizes.length;
   const rounds = (length: MatchLength) => roundsFor({ ...settings, length }, teams);
@@ -323,12 +344,6 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
     ['reference', '40 rounds', 'The length used in our simulations.'],
     ['custom', 'Choose', ''],
   ];
-  // While the host is typing a custom length, that is their choice even though it isn't saved yet.
-  const chosen = custom.editing ? 'custom' : settings.length;
-  const choose = (length: MatchLength) => {
-    custom.change(null);
-    void run({ type: 'setMatch', settings: { length } });
-  };
   return (
     <>
       {MATCH_RULES.trioPlayers.includes(players.length) && (
@@ -342,12 +357,12 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
           ))}
         </fieldset>
       )}
-      {/* Only the choices wait for a save. Disabling the box as well would drop keys typed quickly. */}
+      {/* Never disabled while saving, which would drop quick keys and clicks. The last one is saved next. */}
       <fieldset>
         <legend>Length</legend>
         {lengths.map(([length, label, note]) => (
           <label key={length} className="gb-option">
-            <input type="radio" name="length" disabled={disabled} checked={chosen === length} onChange={() => choose(length)} data-testid={`length-${length}`} />
+            <input type="radio" name="length" checked={choice.chosen === length} onChange={() => choice.choose(length)} data-testid={`length-${length}`} />
             <b>{label}</b>
             {length === 'custom' ? (
               <>
@@ -355,10 +370,10 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
                   type="number"
                   min={1}
                   max={MATCH_RULES.maxRounds}
-                  value={custom.text}
-                  onChange={(e) => custom.change(e.target.value)}
+                  value={choice.text}
+                  onChange={(e) => choice.type(e.target.value)}
                   aria-label="Number of rounds"
-                  aria-invalid={!!custom.problem}
+                  aria-invalid={!!choice.problem}
                   aria-describedby="custom-range custom-problem"
                   data-testid="custom-rounds"
                 />
@@ -371,9 +386,9 @@ function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds })
             )}
           </label>
         ))}
-        {custom.problem && (
+        {choice.problem && (
           <p className="gb-warn" role="alert" id="custom-problem" data-testid="custom-problem">
-            {custom.problem}
+            {choice.problem}
           </p>
         )}
       </fieldset>
@@ -486,7 +501,7 @@ function Intro({ s, run, disabled }: View) {
   return (
     <main className="gb-intro">
       <section className="gb-card">
-        <TrackBoard s={s} />
+        <Board scene={sceneOf(s)} teams={s.teams} doubled={s.doubled} active={null} />
       </section>
       <section className="gb-intro-cards">
         {introCards(s).map((c) => (
@@ -603,55 +618,50 @@ function Order({ s, run, disabled }: View) {
 // ---------- board turns ----------
 
 function Playing(view: View) {
-  const { s, run, disabled } = view;
-  const secs = useCountdown(s.turn?.endsAt ?? null, s.serverNow, s.pausedAt);
+  const { s, run, disabled, getSocket } = view;
+  const { play, reduced } = useTvBoard(s);
+  const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
   const { turn } = s;
   const team = turn && s.teams[turn.team];
-  const who = nameOf(s, turn?.activePlayerId);
   const next = s.nextPlayerId;
+  const steps = stepsLeftIn(play.done);
+  const { star } = play.scene;
   return (
     <main className="gb-play">
-      <section className="gb-card gb-board-card">
-        <TrackBoard s={s} />
-      </section>
-      <ol className="gb-scores" data-testid="scores">
-        {s.order.map((t) => {
-          const x = s.teams[t];
-          return (
-            <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
-              <h3>
-                <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
-                <span data-testid={`stars-${t}`}>★ {x.stars}</span>
-                <span data-testid={`coins-${t}`}>{x.coins} coins</span>
-              </h3>
-              <p>
-                {x.controllers.map((id) => (
-                  <span key={id} className={`gb-member${turn?.activePlayerId === id ? ' active' : ''}`}>
-                    <span className={`dot ${isOnline(s, id) ? 'on' : 'off'}`} />
-                    {nameOf(s, id)}
-                  </span>
-                ))}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
-      <MissingAlert {...view} />
+      <TvBoard s={s} play={play} reduced={reduced} getSocket={getSocket} />
+      <aside className="gb-side">
+        <section className="gb-card gb-race" data-testid="race">
+          <p className="gb-price">
+            <span aria-hidden="true">★</span> <b data-testid="price">{star.price}</b> coins
+          </p>
+          {s.doubled && (
+            <p className="gb-double" data-testid="doubled">
+              Blue and Red count double
+            </p>
+          )}
+        </section>
+        <Scores s={s} play={play} />
+      </aside>
+      {!play.busy && <MissingAlert {...view} />}
+      {!play.busy && s.game && <GameResult s={s} />}
       <footer className="gb-bar-bottom">
         {turn && team ? (
           <>
             <TeamMark team={team} pawn={turn.pawn} />
-            <p>
+            <p className="gb-now">
               <b className="gb-headline" data-testid="headline">
-                {s.phase === 'awaitRoll' && `${who} to roll`}
-                {s.phase === 'choice' && `${who}: buy the star for ${s.choice!.price} coins?`}
-                {s.phase === 'handoff' && `${who} is done`}
+                {headline(s, play)}
               </b>
               <span>
                 {team.name}, pawn {pawnLetter(turn.pawn)}
-                {secs !== null && !s.paused && ` · next turn in ${secs}`}
+                {!play.busy && s.phase === 'handoff' && secs !== null && !s.paused && ` · next turn in ${Math.min(secs, MATCH_RULES.handoffMs / 1000)}`}
               </span>
             </p>
+            {!!steps && (
+              <p className="gb-steps" data-testid="steps-left">
+                <b>{steps}</b> {steps === 1 ? 'step' : 'steps'} left
+              </p>
+            )}
             {next && (
               <p className="gb-next" data-testid="next-player">
                 Next: <b>{nameOf(s, next)}</b>
@@ -661,22 +671,100 @@ function Playing(view: View) {
           </>
         ) : (
           <>
-            <p>
+            <p className="gb-now">
               <b className="gb-headline">Round {s.round} is done</b>
-              <span>A minigame will go here in a later stage. No prize for now.</span>
+              <span>{secs !== null && !s.paused && `${s.round === s.totalRounds ? 'The final standings come up' : `Round ${s.round + 1} starts`} in ${secs} seconds.`}</span>
             </p>
+            <span className="gb-gap" />
             <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'finishRound', round: s.round })} data-testid="finish-round">
               {s.round === s.totalRounds ? 'See the final standings' : `Start round ${s.round + 1}`}
             </button>
           </>
         )}
-        <ul className="gb-log" data-testid="log">
-          {s.log.slice(-3).map((line, i) => (
-            <li key={`${s.version}-${i}`}>{line}</li>
-          ))}
-        </ul>
       </footer>
     </main>
+  );
+}
+
+/** Teams in turn order. A total only changes once the board has shown why. */
+function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
+  const { turn } = s;
+  return (
+    <ol className={`gb-scores${s.teams.length > 4 ? ' many' : ''}`} data-testid="scores">
+      {s.order.map((t) => {
+        const x = s.teams[t];
+        const { coins, stars } = shownTotals(s, play, t);
+        return (
+          <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
+            <h3>
+              <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
+              <span data-testid={`stars-${t}`}>★ {stars}</span>
+              <span data-testid={`coins-${t}`}>{coins} coins</span>
+            </h3>
+            <p>
+              {x.controllers.map((id) => (
+                <span key={id} className={`gb-member${turn?.activePlayerId === id ? ' active' : ''}`}>
+                  <span className={`dot ${isOnline(s, id) ? 'on' : 'off'}`} />
+                  {nameOf(s, id)}
+                </span>
+              ))}
+            </p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** One line on what is happening right now. */
+function headline(s: MatchPublicState, { event }: Playback): string {
+  const who = nameOf(s, s.turn!.activePlayerId);
+  const team = s.teams[s.turn!.team].name;
+  switch (event?.type) {
+    case 'roll':
+    case 'step':
+      return `${who} rolled ${s.turn!.roll}`;
+    case 'route':
+      return `${who} takes ${routeName(event.to)}`;
+    case 'land':
+      return event.coins > 0 ? `${team} gains ${event.coins} coins` : event.kind === 'red' ? `${team} loses ${-event.coins} coins` : `${KINDS[event.kind].name} space: nothing happens yet`;
+    case 'lever':
+      return event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
+    case 'preview':
+      return 'Look where the next star will be!';
+    case 'star':
+      if (event.result === 'bought') return `${team} buys a star for ${event.price} coins!`;
+      return event.result === 'short' ? `Not enough coins: the star costs ${event.price}` : `${who} passes on the star`;
+  }
+  if (s.phase === 'awaitRoll') return `${who} to roll`;
+  if (s.phase === 'handoff') return `${who} is done`;
+  switch (s.choice?.kind) {
+    case 'star':
+      return `${who}: buy the star for ${s.choice.price} coins?`;
+    case 'lever':
+      return `${who}: pull the ${LEVER_NAMES[s.choice.lever].name}?`;
+    case 'route':
+      return `${who}: which way?`;
+  }
+  return '';
+}
+
+/** The game that ended the round. Its result is made up until minigames exist, and says so. */
+function GameResult({ s }: { s: MatchPublicState }) {
+  const game = s.game!;
+  return (
+    <section className="gb-card gb-game" data-testid="game-result">
+      <p className="gb-simulated">Simulated result. No minigame was played.</p>
+      <h2>{game.finale ? 'Final game' : `Round ${game.round} game`}</h2>
+      <p>{game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`}</p>
+      <ul>
+        {game.teams.map((t) => (
+          <li key={t}>
+            <TeamMark team={s.teams[t]} /> <b>{s.teams[t].name}</b> +{game.coins} coins
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -691,6 +779,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
     <section className="gb-missing" role="alert" data-testid="missing">
       {missing.map((id) => {
         const name = nameOf(s, id);
+        const about = s.choice && { star: 'The star decision', lever: 'The lever decision', route: 'The road decision' }[s.choice.kind];
         const team = s.teams.find((t) => t.members.includes(id))!;
         const mates = team.members.filter((m) => m !== id && isOnline(s, m)).map((m) => nameOf(s, m));
         const die = s.opening?.teams.flatMap((t) => t.dice).filter((d) => d.playerId === id && d.face !== null).length ?? 0;
@@ -700,11 +789,17 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
               <b>{name}'s phone is disconnected.</b>{' '}
               {s.phase !== 'choice'
                 ? 'The game will wait. Ask them to wake it, or roll for them.'
-                : s.choice!.cover
-                  ? `${joinNames(mates) || 'A teammate'} can answer for them now.`
-                  : mates.length
-                    ? `The star decision will wait for ${name}. You can also let a teammate answer.`
-                    : `The star decision will wait for ${name}. No teammate is connected to answer.`}
+                : s.choice!.cover && mates.length
+                  ? `${mates.join(' or ')} can answer this one for them now.`
+                  : `${about} will wait for ${name}. ${
+                      !COVERABLE.includes(s.choice!.kind)
+                        ? ''
+                        : team.members.length === 1
+                          ? 'They play solo, so nobody can answer for them.'
+                          : mates.length
+                            ? 'You can also let a teammate answer this one.'
+                            : 'No teammate is connected to answer.'
+                    }`}
             </p>
             {s.phase === 'opening' && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'openingRollFor', playerId: id, die: die + 1 })} data-testid={`roll-for-${name}`}>
@@ -716,7 +811,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
                 Roll for {name}
               </button>
             )}
-            {s.phase === 'choice' && !s.choice!.cover && mates.length > 0 && (
+            {s.phase === 'choice' && COVERABLE.includes(s.choice!.kind) && !s.choice!.cover && mates.length > 0 && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', decisionId: decisionId! })} data-testid="let-teammate">
                 Let {mates.join(' or ')} answer
               </button>
@@ -732,7 +827,7 @@ function PausedCard({ s, run, disabled }: View) {
   const recovered = s.pauseReason === 'recovered';
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
-    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? ', deciding on the star' : ''}`
+    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? { star: ', deciding on the star', lever: ', deciding on a lever', route: ', choosing a road' }[s.choice.kind] : ''}`
     : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">

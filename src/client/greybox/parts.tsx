@@ -35,6 +35,7 @@ const GREYBOX_ERRORS: Record<string, string> = {
   player_is_back: 'They just reconnected, so they can do it themselves.',
   no_teammate: 'No teammate is connected to answer.',
   not_your_choice: 'That decision is not yours.',
+  still_moving: 'Watch the TV. The move is still being shown.',
   save_failed: 'The game could not save that, so nothing changed. Try again.',
   internal_error: 'Something went wrong on the game server. Try again.',
 };
@@ -65,13 +66,18 @@ const SHAPES: Record<TeamShape, string> = {
   hexagon: 'M -6 -10.5 H 6 L 12 0 L 6 10.5 H -6 L -12 0 Z',
 };
 
-/** A team's colour and mark, with a pawn letter inside when it stands for one pawn. For use inside an svg. */
+/**
+ * A team's colour and mark, with a pawn letter inside when it stands for one pawn. Pawn A is solid and pawn B is
+ * white with a coloured edge, so a team's two pawns differ from across the room. For use inside an svg.
+ */
 export function Mark({ team, pawn }: { team: Pick<MatchPublicTeam, 'color' | 'shape'>; pawn?: number }) {
+  const hollow = pawn !== undefined && pawn % 2 === 1;
   return (
     <>
-      <path d={SHAPES[team.shape]} fill={team.color} stroke="var(--ink)" strokeWidth={1.8} strokeLinejoin="round" />
+      <path d={SHAPES[team.shape]} fill={hollow ? '#fff' : team.color} stroke="var(--ink)" strokeWidth={hollow ? 5.4 : 1.8} strokeLinejoin="round" />
+      {hollow && <path d={SHAPES[team.shape]} fill="none" stroke={team.color} strokeWidth={3.2} strokeLinejoin="round" />}
       {pawn !== undefined && (
-        <text className="gb-mark-letter" y={team.shape === 'triangle' ? 6 : 4.2}>
+        <text className={`gb-mark-letter${hollow ? ' hollow' : ''}`} y={team.shape === 'triangle' ? 6 : 4.2}>
           {pawnLetter(pawn)}
         </text>
       )}
@@ -91,7 +97,7 @@ export function TeamMark({ team, pawn }: { team: Pick<MatchPublicTeam, 'color' |
 export const introCards = (s: MatchPublicState) => [
   { title: 'Win with stars', text: `The team with the most stars after ${s.totalRounds || s.settings.rounds} rounds wins. Coins break ties.` },
   { title: 'One star at a time', text: `Reach the star and you can buy it. It costs ${s.star?.price ?? 15} coins. Then it moves somewhere new and costs 2 more.` },
-  { title: 'Roll and move', text: 'Each team takes one turn per round. Land on blue to gain 3 coins, or on red to lose 3.' },
+  { title: 'Pick your road', text: 'Roll, then choose which way to go at each fork. Land on blue to gain 3 coins, or on red to lose 3. Orange levers change the roads for everyone.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

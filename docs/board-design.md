@@ -102,6 +102,8 @@ The preview appears when any player comes within six directed steps of the activ
 
 **Agreed rules.** Pause the moment a pawn reaches a lever, even on the last step. Show the changed connections and the shortest distances to the current star for both teammates. After confirmation, spend the rest of the same roll on the updated board. The paths stay that way until the next pull. Players already on a changed path keep their positions and follow the new route when moving.
 
+**In the greybox.** The deciding phone shows both, as a comparison of leaving and pulling the lever. The distances describe the board at that moment, and neither answer is recommended.
+
 **Experiment.** The 80-space version replaces the centre shortcut with two tracks. Their four ends are spaces and each track costs one step. There is no stopping space inside the junction. The west bridge still reverses for comparison. Lever 1 is on the approach to the junction and lever 2 is on the southwest detour.
 
 | Approach | Initial exit | Exit after a quarter turn |
@@ -1462,6 +1464,10 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 - **Q368 · Teammate or wait.** At a star choice, the host can let a teammate answer or keep waiting. The game never decides by itself. Permission covers that one decision.
 - **Q369 A · Roll for them.** The host can roll a missing player's opening die.
 - **Q370 A · Keep http joining.** Phone motion needs a secure page, so it works only in the optional `--https` test mode for now. Every motion game needs a comparable touch version. [Decide again before Stage 6](roadmap.md#motion-decision-before-stage-6).
+
+## Greybox Stage 3 · Missing players at a road or lever
+
+- **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices aren't covered.
 
 ## Earlier sketches
 

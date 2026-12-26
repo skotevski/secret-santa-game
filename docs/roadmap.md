@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q370 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stage 1 is complete. Stage 2 is [built, with its review findings fixed, and awaiting final review](handoff.md#stage-2--lobby-and-teams--built-awaiting-review).
+**Approved through Q371 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 and 2 are complete. Stage 3 is [built and awaiting physical testing and approval](handoff.md#stage-3--board-and-star-race--built-awaiting-approval).
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -76,7 +76,7 @@ Use the [planning handoff](handoff.md), [glossary](../GLOSSARY.md) and [board de
 - **Q344 A · Required before inviting friends.** QR joining, the manual team wheel, real phone controllers, automatic reconnects, host pause and resume, seeded crash recovery, basic connection monitoring and minigame interruption handling.
 - **Can wait until after the first test** — Replacement phone transfers, late spectators, cellular evaluation, one-click launch, personalised profiles and avatars. Use temporary identities. These deferrals apply to the greybox only.
 
-**Developer tools · Q355 first increment** — Use a starter template, short guide and standalone testing for the 3–5 prototypes. Let their different formats inform the shared controls and testing tools in milestone 3.
+**Developer tools · Q355 first increment** — Use a starter template, short guide and standalone testing for the 3–5 prototypes. Let their different formats inform the shared controls and testing tools in milestone 3. The [template, generator and standalone tester](minigame-kit.md) exist.
 
 **Completion checks** — Finish a match on the laptop, TV and real phones without editing state by hand. Check that phones show only authorised information and agree with the TV on public results. Exercise each Q344 requirement in a rehearsal. Disconnect a spectator and then a participant during a live contest. Verify only the latter pauses play. Restart the server during a pending decision and confirm the host sees a paused recovery with the same pending choice and no duplicate settlement.
 
@@ -245,7 +245,9 @@ The current Ready button updates a TV count. The host still starts each game man
 
 **Proposed check** — Verify both early and automatic handoffs and confirm a pending choice cannot be skipped by this timer. Measure actual time spent waiting after outcomes separately from decision time. At five teams over 40 rounds, 200 full waits would consume 16 minutes 40 seconds. Include that time once in the turn budget. Check that players still see the last landing before minigame instructions appear.
 
-**Open** — Decide how the handoff overlaps TV animations. Measure Q291 timing with four players and model other rosters separately.
+**In the greybox** — The five seconds start once the TV has shown the whole move, and End Turn can't be pressed before that.
+
+**Open** — Measure Q291 timing with four players and model other rosters separately.
 
 ### Scheduled minigames
 
@@ -317,7 +319,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 ### Phone interruptions and departures
 
 - **Q325 B · Keep play moving.** Let someone reconnect quietly while waiting or spectating. Warn them before their turn, including after switching apps where supported. If they are missing when their turn or minigame needs them, alert the host and allow recovery. Preserve the agreed deadlines for optional bets and reactions.
-- **Q367 B, Q368 and Q369 A · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star choice the host can let a teammate answer, or wait.
+- **Q367 B, Q368, Q369 A and Q371 B · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star, road or lever choice the host can let a connected teammate answer that one decision, or wait.
 - **Q326 D · Host recovery menu.** Offer wait, temporary teammate control, seat transfer or a skip where appropriate. Prevent the current automatic away skip from pre-empting the host’s choice.
 - **Q327 B · Replacement phone.** A rare fallback. Require host approval, retain the existing seat and revoke the original phone’s control. Remembered profiles alone cannot take over an occupied seat.
 - **Q328 D · Permanent departure.** The host may substitute another friend or let the remaining teammate cover both pawns. Keep positions, inventories, balances and team turn allocation. This is a recovery exception to locked teams. Keep the original draw.
@@ -365,13 +367,13 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 ## Approved greybox stages
 
-**Steve approved the seven-stage plan and has authorised Stages 1 and 2.** Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
+**Steve approved the seven-stage plan and has authorised Stages 1 to 3.** Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
 | 1 · Match foundation · **Complete** | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
-| 2 · Join and form teams · **Built, awaiting final review and the four-phone check** | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
-| 3 · Play the star race | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
+| 2 · Join and form teams · **Complete** | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
+| 3 · Play the star race · **Built, awaiting physical testing and approval** | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
 | 4 · Shops and powers | Buy, transfer, decline, use and defend items. Verify ownership, private information, delayed effects, shared funds and last-turn restrictions on devices. |
 | 5 · Encounters and betting | Resolve casino, credit, Duel, Solo, Boss, auction, Trickster and Chance with real stakes and choices. Use temporary outcomes where needed. Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
 | 6 · Playable contests and finale · **Needs the [motion decision](#motion-decision-before-stage-6) first** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
@@ -379,16 +381,17 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 The first friends’ session remains **Milestone 2A**. Use the rehearsal to prepare observation and feedback. Two teams leave no eligible spectator in a Duel. A ten-round session may provide little performance history, so include scripted cases with enough completed results to move the odds.
 
-### Physical checks before Stage 3
+### Physical checks
 
-None of these has been done with four phones. Run them with the [four-phone test](greybox-guide.md#your-four-phone-test--about-25-minutes).
+Steve reports that he has verified most of the Stage 2 physical testing. Nothing new in Stage 3 has been tried on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes) before Stage 4, on several phone models where possible.
 
-- Join by QR and play with touch controls, on several phone models and systems where available.
-- Check connection stability and reconnection, team formation, opening rolls and turn ownership.
-- Recover a pending decision.
-- Read the TV from the couch.
+- Choose roads, pull levers and buy stars by touch.
+- Follow the pawn, the star and the scores on the TV from the couch.
+- Mix phones and a TV with and without reduced motion, and check that nobody is asked before the TV has shown the move.
+- Steer the TV from a phone during a move and let go.
+- Compare both sides of a lever, and explain what the distances mean.
+- Recover each kind of choice after losing a phone and after a restart, including a road or lever answered by a teammate.
 - Play with the internet disconnected and local Wi-Fi on.
-- Optionally, try motion with `--https`. Failing this alone doesn't block Stage 3 (Q370 A).
 
 ### Motion decision before Stage 6
 
@@ -402,6 +405,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 2 is built and its review findings are fixed. Read the [outcome, limits and Stage 3 recommendation](handoff.md#stage-2--lobby-and-teams--built-awaiting-review), then wait for the final review and for Steve to authorise Stage 3. Steve still needs to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-25-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 3 is built. Read the [outcome, limits and Stage 4 recommendation](handoff.md#stage-3--board-and-star-race--built-awaiting-approval), then wait for Steve to approve Stage 3 and authorise Stage 4. The findings from both independent reviews are fixed. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q371** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q372** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

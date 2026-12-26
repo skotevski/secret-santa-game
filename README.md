@@ -136,9 +136,11 @@ e2e/            Playwright: 10-phone full match, recovery and host controls
 
 ### Greybox match (in development)
 
-`src/engine/match.ts` is the next version of the game, built beside the original. It has no screens yet, so `npm start` still runs the original. `npm run demo:foundation` plays one turn through the real server, including a crash and recovery. See [the handoff](docs/handoff.md).
+`src/engine/match.ts` is the next version of the game, built beside the original. `npm run greybox` plays it on the 84-space board in plain shapes. `npm run demo:foundation` plays one turn through the real server, including a crash and recovery. See [the handoff](docs/handoff.md).
 
 ## Adding a minigame
+
+`npm run minigame:new` copies a working example and `npm run minigame` tests a game without a board or phones. See [the minigame kit](docs/minigame-kit.md). The steps by hand:
 
 1. Engine side: create `src/engine/minigames/<name>.ts` exporting a `MinigameDefinition` (see `types.ts`): `id`, `title`, `instructions`, `init`, `handleInput`, `hasSubmitted`, `isComplete`, `publicView`, `privateView`, and `finish` (returns `{ scores: { playerId: number | null }, lowerIsBetter?, details }`; `null` means the player didn't take part). Keep secrets out of `publicView`.
 2. Register it in `defaultRegistry()` in `src/engine/minigames/registry.ts`. Rounds cycle through registered games in order (`forRound`).

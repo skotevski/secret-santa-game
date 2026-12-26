@@ -11,6 +11,8 @@
     "greybox": "npm run build && node dist/server.js --greybox",
     "dev:greybox": "tsx watch --ignore ./src/client src/server/index.ts --dev --greybox",
     "demo:foundation": "tsx scripts/foundation-demo.ts",
+    "minigame": "tsx scripts/minigame.ts",
+    "minigame:new": "tsx scripts/new-minigame.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "test:e2e": "playwright test"

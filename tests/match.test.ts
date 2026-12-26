@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { moveAt } from '../src/engine/foundation/schedule';
-import { MATCH_RULES, TEMP_TRACK } from '../src/shared/match';
+import { towardsStar } from '../scripts/steer';
+import { exitsFrom, initialBoard, START } from '../src/shared/board';
+import { MATCH_RULES } from '../src/shared/match';
+import { playbackMs } from '../src/shared/turnEvents';
 
 let ids = 0;
 afterEach(() => vi.restoreAllMocks());
@@ -44,22 +47,32 @@ function rollForOrder(m: MatchEngine) {
 const host = (m: MatchEngine, command: object, commandId = `h${++ids}`) => m.hostCommand({ commandId, command }, m.clock);
 const play = (m: MatchEngine, id: string, command: object, commandId = `c${++ids}`) =>
   m.playerCommand(id, { commandId, command }, m.clock);
+/** Lets the screens finish showing the move so far. */
+const show = (m: MatchEngine) => void (m.publicState().turn?.readyAt && m.tick(m.publicState().turn!.readyAt!));
 const active = (m: MatchEngine) => m.publicState().turn!.activePlayerId;
 const wallet = (m: MatchEngine, team: number) => m.publicState().teams[team].coins;
 
-/** Takes the obvious next step. Buys or passes on stars according to `buy`. */
+/** Takes the obvious next step. Heads for the star, and buys or passes on it according to `buy`. */
 function step(m: MatchEngine, buy: (choiceId: string) => boolean = () => true) {
+  show(m);
   const s = m.publicState();
   if (s.phase === 'scheduledGame') return host(m, { type: 'finishRound', round: s.round });
   const me = m.privateState(s.choice?.playerId ?? active(m))!;
-  if (me.choice) return play(m, me.playerId, { type: 'answer', choiceId: me.choice.id, option: buy(me.choice.id) ? 'buy' : 'pass' });
+  const { choice } = me;
+  if (choice) {
+    // Every third lever is pulled, so later play runs on boards in every state.
+    const pull = choice.kind === 'lever' && s.turn!.turnId % 3 === 0;
+    const option = choice.kind === 'star' ? (buy(choice.id) ? 'buy' : 'pass') : pull ? 'pull' : towardsStar(s);
+    return play(m, me.playerId, { type: 'answer', choiceId: choice.id, option });
+  }
   return play(m, me.playerId, { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn!.turnId });
 }
 
-function untilChoice(options: Parameters<typeof started>[0] = {}) {
+function untilStar(options: Parameters<typeof started>[0] = {}) {
   const game = started({ rounds: 40, ...options });
-  for (let i = 0; i < 400 && game.m.publicState().phase !== 'choice'; i++) step(game.m);
-  expect(game.m.publicState().phase).toBe('choice');
+  for (let i = 0; i < 2000 && game.m.publicState().choice?.kind !== 'star'; i++) step(game.m);
+  expect(game.m.publicState().choice?.kind).toBe('star');
+  show(game.m);
   return game;
 }
 
@@ -71,13 +84,19 @@ describe('a team turn', () => {
     const { team, pawn, turnId } = m.publicState().turn!;
     const mover = active(m);
     expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: true });
+    while (m.publicState().phase === 'choice') step(m);
     const s = m.publicState();
-    const { roll, path } = s.turn!;
-    expect(path).toEqual(Array.from({ length: roll! + 1 }, (_, i) => i));
-    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? roll : 0 })));
-    const change = TEMP_TRACK.blue.includes(roll!) ? 3 : TEMP_TRACK.red.includes(roll!) ? -3 : 0;
-    expect(s.teams[team].coins).toBe(15 + change);
+    const { roll, from, events } = s.turn!;
+    expect(from).toBe(START);
+    const path = [from, ...events.flatMap((e) => (e.type === 'step' ? [e.to] : []))];
+    expect(path).toHaveLength(roll! + 1);
+    path.slice(1).forEach((to, i) => expect(exitsFrom(initialBoard(), path[i])).toContain(to));
+    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START })));
+    const landings = events.flatMap((e) => (e.type === 'land' ? [e] : []));
+    expect(landings).toMatchObject([{ space: path.at(-1) }]);
+    expect(s.teams[team].coins).toBe(15 + landings[0].coins);
     expect(s.phase).toBe('handoff');
+    show(m);
     expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: true });
     expect(m.publicState().turn!.turnId).toBe(turnId + 1);
     expect(m.publicState().turn!.team).not.toBe(team);
@@ -100,7 +119,7 @@ describe('a team turn', () => {
           expect(m.privateState(id)!.actions).toEqual([]);
           expect(m.privateState(id)!.choice).toBeNull();
           const cmd = s.phase === 'choice'
-            ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: 'buy' }
+            ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: m.privateState(mover)!.choice!.options[0] }
             : { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn.turnId };
           expect(play(m, id, cmd)).toMatchObject({ ok: false, error: s.phase === 'choice' ? 'not_your_choice' : 'not_your_turn' });
         }
@@ -134,21 +153,25 @@ describe('a team turn', () => {
   });
 
   it('raises the price by 2 per sale and moves the star to its hidden successor', () => {
-    const { m } = untilChoice();
-    const { next, price } = m.checkpoint().play!.star;
+    const { m } = untilStar();
+    const { race, price } = m.checkpoint().play!;
     expect(price).toBe(15);
     step(m);
-    expect(m.publicState().star).toEqual({ space: next, price: 17 });
+    expect(m.publicState().star).toMatchObject({ site: race.star.next, price: 17 });
   });
 
   it('ends the turn by itself after five seconds, but never answers a choice', () => {
-    const { m } = untilChoice();
+    const { m } = untilStar();
     const at = m.clock;
     expect(m.tick(at + 600_000)).toBe(false);
     expect(m.publicState().phase).toBe('choice');
     while (m.publicState().phase === 'choice') step(m, () => false);
-    const { endsAt, turnId } = m.publicState().turn!;
-    expect(endsAt).toBe(m.clock + MATCH_RULES.handoffMs);
+    const { endsAt, turnId, events, seen, readyAt } = m.publicState().turn!;
+    // The five seconds begin once the TV has shown the rest of the move.
+    expect(readyAt).toBe(m.clock + playbackMs(events.slice(seen)));
+    expect(endsAt).toBe(readyAt! + MATCH_RULES.handoffMs);
+    expect(m.tick(readyAt!)).toBe(true);
+    expect(m.publicState().turn).toMatchObject({ turnId, readyAt: null, endsAt });
     expect(m.tick(endsAt! - 1)).toBe(false);
     expect(m.tick(endsAt!)).toBe(true);
     expect(m.publicState().turn?.turnId).not.toBe(turnId);
@@ -157,7 +180,7 @@ describe('a team turn', () => {
 
 describe('repeated and invalid actions', () => {
   it('a resent purchase charges once, awards once and advances once', () => {
-    const { m } = untilChoice();
+    const { m } = untilStar();
     const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
     const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
     expect(play(m, playerId, answer, 'buy-1')).toEqual({ ok: true });
@@ -174,6 +197,7 @@ describe('repeated and invalid actions', () => {
     const { turnId } = m.publicState().turn!;
     expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
     expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true });
+    while (m.publicState().phase === 'choice') step(m);
     const after = m.checkpoint();
     const writes = saved.length;
     expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true, duplicate: true });
@@ -214,7 +238,7 @@ describe('repeated and invalid actions', () => {
 describe('saving', () => {
   it('a failed save changes nothing, and the same action works once saving recovers', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { m } = untilChoice();
+    const { m } = untilStar();
     const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
     const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
     const before = m.checkpoint();
@@ -251,7 +275,7 @@ describe('saving', () => {
   );
 
   it('resumes a pending choice only when the host confirms, with identical later play', () => {
-    const { m } = untilChoice();
+    const { m } = untilStar();
     const restored = new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(m.checkpoint())) });
     const { playerId, choice } = m.privateState(m.publicState().choice!.playerId)!;
     const answer = { type: 'answer', choiceId: choice!.id, option: 'buy' };
@@ -265,14 +289,13 @@ describe('saving', () => {
     for (const e of [m, restored]) expect(play(e, playerId, answer, 'buy')).toEqual({ ok: true });
     for (let i = 0; i < 60; i++) for (const e of [m, restored]) step(e);
     expect(restored.checkpoint().play!.ledger).toEqual(m.checkpoint().play!.ledger);
-    expect(restored.checkpoint().play!.pawns).toEqual(m.checkpoint().play!.pawns);
-    expect(restored.checkpoint().play!.star).toEqual(m.checkpoint().play!.star);
+    expect(restored.checkpoint().play!.race).toEqual(m.checkpoint().play!.race);
     expect(restored.checkpoint().streams).toEqual(m.checkpoint().streams);
   });
 
   it('keeps the time left on the handoff across a pause or an outage', () => {
     const { m } = started();
-    step(m);
+    while (m.publicState().phase !== 'handoff') step(m);
     const { endsAt } = m.publicState().turn!;
     m.tick(endsAt! - 2000);
     m.apply({ kind: 'recovered', now: m.clock });
@@ -286,7 +309,8 @@ describe('saving', () => {
 
   it('a crash during the handoff gives back at most a second', () => {
     const { m } = started();
-    step(m);
+    while (m.publicState().phase !== 'handoff') step(m);
+    show(m);
     const from = m.checkpoint();
     const saved: MatchInput[] = [];
     m.onSave = (input) => saved.push(structuredClone(input));
@@ -294,7 +318,7 @@ describe('saving', () => {
     const crashAt = endsAt! - 1300;
     // The room's clock runs ten times a second. None of these ticks changes what anyone sees.
     for (let now = m.clock; now <= crashAt; now += 100) expect(m.tick(now)).toBe(false);
-    expect(saved.length).toBeLessThanOrEqual(5);
+    expect(saved.length).toBeLessThanOrEqual(Math.ceil((endsAt! - from.now) / 1000));
 
     const restored = new MatchEngine({ roomCode: 'TEST', seed: 1, state: from });
     for (const input of saved) expect(restored.apply(input)).toEqual({ ok: true });
@@ -311,15 +335,15 @@ describe('saving', () => {
 });
 
 it('no view reveals the hidden star, seed, random sequences, saved commands or reservations', () => {
-  const { m } = untilChoice();
+  const { m } = untilStar();
   const chooser = m.publicState().choice!.playerId;
   const pub = m.publicState();
-  expect(Object.keys(pub.star!).sort()).toEqual(['price', 'space']);
-  expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'playerId', 'price']);
+  expect(Object.keys(pub.star!).sort()).toEqual(['next', 'price', 'site']);
+  expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'options', 'pawn', 'playerId', 'price']);
   const views = [pub, ...pub.players.map((p) => m.privateState(p.id))];
   const keys = new Set<string>();
   JSON.stringify(views, (k, v) => (keys.add(k), v));
-  for (const hidden of ['next', 'seed', 'streams', 'accepted', 'holds', 'ledger', 'activation', 'token']) expect(keys).not.toContain(hidden);
+  for (const hidden of ['games', 'attendance', 'waiting', 'trails', 'seed', 'streams', 'accepted', 'holds', 'ledger', 'activation', 'token']) expect(keys).not.toContain(hidden);
   for (const id of others(m, chooser)) expect(m.privateState(id)).toMatchObject({ choice: null, actions: [] });
   // Later stages add reservations to the same wallet. The public balance must not move when one is made.
   const state = m.checkpoint();

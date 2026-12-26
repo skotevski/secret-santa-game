@@ -7,6 +7,8 @@
 .gb-card h3 { font-size: 1.1em; display: flex; align-items: center; gap: 0.4em; }
 .gb-mark { width: 1.5em; height: 1.5em; flex: none; vertical-align: -0.35em; }
 .gb-mark-letter { fill: #fff; stroke: var(--ink); stroke-width: 3px; paint-order: stroke; stroke-linejoin: round; font: 900 13px system-ui, sans-serif; text-anchor: middle; }
+/* `.gbb` too, because the board sets its own text style. */
+.gb-mark-letter.hollow, .gbb .gb-mark-letter.hollow { fill: var(--ink); stroke: #fff; stroke-width: 2px; }
 .gb-warn { color: #b3261e; font-weight: 800; }
 .gb-quality { font-size: 0.8em; font-weight: 800; padding: 0.15em 0.6em; border-radius: 999px; border: 2px solid var(--ink); white-space: nowrap; background: #c9f2d9; color: #135c35; }
 .gb-quality.fair { background: #ffe9a8; color: #5c4300; }
@@ -65,7 +67,7 @@
 .gb-total { margin-left: auto; font-size: 1.3em; font-weight: 900; }
 
 .gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1.1fr) minmax(0, 1fr); }
-.gb-intro > section:first-child, .gb-board-card { padding: 0.3em; min-height: 0; }
+.gb-intro > section:first-child { padding: 0.3em; min-height: 0; }
 .gb-intro-cards { display: grid; gap: 0.7em; align-content: center; }
 .gb-intro-cards h3 { font-size: 1.35em; }
 .gb-intro-cards p { font-size: 1.15em; margin: 0; }
@@ -81,21 +83,47 @@
 .gb-who { flex: 1; font-weight: 600; }
 .gb-place { font-size: 1.6em; font-weight: 900; }
 
-.gb-play { grid-template: minmax(0, 1fr) auto auto / minmax(0, 2.2fr) minmax(0, 1fr); }
-.gb-play .gb-missing { grid-column: 1 / -1; }
+.gb-play { grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr) 17em; position: relative; }
+.gb-play > footer { grid-row: 3; }
+.gb-board-card { padding: 0; min-height: 0; }
+.gb-tv-board { position: relative; border: 3px solid var(--ink); border-radius: 0.8em; overflow: hidden; background: #dfeedd; }
+.gb-looking { position: absolute; left: 0.6em; top: 0.6em; margin: 0; padding: 0.2em 0.8em; background: var(--ink); color: #fff; border-radius: 999px; font-weight: 800; }
+.gb-side { grid-area: 1 / 2 / 3 / 3; display: flex; flex-direction: column; gap: 0.45em; min-height: 0; }
+.gb-race { padding: 0.4em 0.8em; text-align: center; }
+.gb-race p { margin: 0; }
+.gb-price { font-size: 1.35em; font-weight: 800; }
+.gb-price span { color: #d99b00; -webkit-text-stroke: 1px var(--ink); font-size: 1.3em; }
+.gb-price b { font-size: 1.3em; }
+.gb-double { font-weight: 900; color: #8a1c20; }
 .gb-scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45em; align-content: start; overflow: auto; }
-.gb-scores li { border-width: 4px; padding: 0.4em 0.7em; }
+.gb-scores li { border-width: 4px; padding: 0.35em 0.6em; }
 .gb-scores li.active { background: #ffe9a8; }
-.gb-scores h3 { font-size: 1.05em; margin: 0; }
-.gb-scores h3 .gb-name { flex: 1; }
+.gb-scores h3 { font-size: 1.05em; margin: 0; flex-wrap: wrap; }
+.gb-scores h3 .gb-name { flex: 1 1 60%; }
 .gb-scores h3 span { white-space: nowrap; }
-.gb-scores p { margin: 0; display: flex; flex-wrap: wrap; gap: 0 0.9em; }
+.gb-scores h3 [data-testid^='stars'] { margin-left: 1.9em; }
+.gb-scores h3 [data-testid^='coins'] { margin-left: auto; }
+.gb-scores p { margin: 0.1em 0 0; display: flex; flex-wrap: wrap; gap: 0 0.8em; font-size: 0.92em; }
+.gb-scores.many { gap: 0.3em; line-height: 1.15; }
+.gb-scores.many li { padding: 0.05em 0.6em; border-width: 3px; }
+.gb-scores.many h3 { font-size: 1em; }
+.gb-scores.many p { margin: 0; font-size: 0.88em; }
+.gb-side:has(.many) .gb-race { padding: 0.15em 0.8em; }
 .gb-member.active { font-weight: 900; text-decoration: underline; }
+.gb-play footer { min-height: 4.6em; }
 .gb-play footer > .gb-mark { width: 3em; height: 3em; }
 .gb-play footer p { flex: none; display: flex; flex-direction: column; }
-.gb-play footer .gb-next { display: block; }
-.gb-headline { font-size: 1.35em; }
-.gb-log { list-style: none; margin: 0 0 0 auto; padding: 0; font-size: 0.85em; text-align: right; color: #505b69; min-width: 0; }
+.gb-play footer .gb-now { flex: 1; min-width: 0; }
+.gb-play footer .gb-next, .gb-play footer .gb-steps { display: block; }
+.gb-steps b { font-size: 2em; line-height: 1; }
+.gb-headline { font-size: 1.45em; }
+/* Over the board, but only once the pawns are still. */
+.gb-game { position: absolute; z-index: 3; left: calc((100% - 17em) / 2); top: 42%; transform: translate(-50%, -50%); max-width: 34em; text-align: center; font-size: 1.2em; }
+.gb-game ul { list-style: none; margin: 0.4em 0 0; padding: 0; font-size: 1.2em; }
+.gb-simulated { display: inline-block; background: #ffe600; border: 2px dashed var(--ink); border-radius: 0.4em; padding: 0.1em 0.6em; font-weight: 800; }
+/* In a row of its own: the board makes room, as the notice can stay up for a long time. */
+.gb-play .gb-missing { grid-area: 2 / 1; }
+.gb-play:not(:has(> .gb-missing)) > .gb-board-card { grid-row: 1 / 3; }
 
 .gb-missing { background: #ffe1e1; color: #6d1216; border: 4px solid #b3261e; border-radius: 0.8em; padding: 0.6em 1em; max-height: 30vh; overflow: auto; }
 .gb-missing > div { display: flex; align-items: center; gap: 1em; }
@@ -108,25 +136,6 @@
 .gb-phones-panel { position: fixed; z-index: 6; top: 3.6em; right: 1em; width: 24em; max-height: calc(100vh - 5em); overflow: auto; }
 .gb-phones-panel > .btn { float: right; }
 .gb-phones-panel img { width: 9em; display: block; margin: 0 auto; }
-
-/* ---------- temporary board ---------- */
-.gb-board { width: 100%; height: 100%; display: block; }
-.gb-board text:not(.gb-mark-letter) { text-anchor: middle; font-weight: 900; fill: var(--ink); }
-.gb-track { fill: none; stroke: var(--sand); stroke-width: 26; }
-.gb-space circle { fill: #fff; stroke: var(--ink); stroke-width: 4; }
-.gb-space text { font-size: 26px; }
-.gb-space.blue circle { fill: #a9cdfd; }
-.gb-space.red circle { fill: #ffb3b0; }
-.gb-space.start circle { fill: #c9f2d9; }
-.gb-star path { fill: var(--accent); stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
-.gb-star text { font-size: 28px; }
-.gb-active { fill: none; stroke: var(--accent-dark); stroke-width: 6; stroke-dasharray: 9 6; }
-.gb-pawn { transition: transform 0.24s ease-in-out; }
-.gb-centre text { font-size: 38px; }
-.gb-centre .gb-roll { font-size: 60px; }
-@media (prefers-reduced-motion: reduce) {
-  .gb-pawn { transition: none; }
-}
 
 /* ---------- phone ---------- */
 .gb-phone { overflow-wrap: anywhere; }
@@ -152,3 +161,100 @@
 .gb-how li { margin: 0.5em 0; }
 .phone-body > .gb-how { text-align: left; background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 0.8em; padding: 0.5em 1em; margin-top: 1em; }
 .gb-card summary { font-weight: 800; padding: 0.3em 0; cursor: pointer; }
+
+/* ---------- the 84-space board ---------- */
+.gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }
+.gbb text { text-anchor: middle; font-weight: 900; font-family: system-ui, sans-serif; }
+.gbb-road path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.gbb-road .edge { stroke: #7a6a4c; stroke-width: 27; }
+.gbb-road .top { stroke: #f3e3bd; stroke-width: 20; }
+.gbb-road .arrow { stroke: #7a5a1c; stroke-width: 5; }
+.gbb-road.platform .top { stroke: #fff; }
+.gbb-road.bridge .edge { stroke: #41210f; stroke-width: 38; stroke-linecap: butt; }
+.gbb-road.bridge .top { stroke: #c98a4b; stroke-width: 26; stroke-linecap: butt; }
+.gbb-road.bridge .arrow { stroke: #fff; stroke-width: 6; }
+.gbb-platform { fill: #b9c4d6; stroke: var(--ink); stroke-width: 5; }
+.gbb-platform-teeth { fill: none; stroke: #8492aa; stroke-width: 12; stroke-dasharray: 26 22; }
+.gbb-space circle { stroke: #fff; stroke-width: 4; fill: #2c6fbf; }
+.gbb-space { filter: none; }
+.gbb-space text, .gbb-space path { fill: #fff; }
+.gbb-space text { font-size: 34px; }
+.gbb-space text.coins { font-size: 23px; }
+.gbb-space .line { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.gbb-space.red circle { fill: #c8323a; }
+.gbb-space.lucky circle { fill: #1c7a50; }
+.gbb-space.unlucky circle { fill: #4b4458; }
+.gbb-space.item circle { fill: #a75c08; }
+.gbb-space.event circle { fill: #067680; }
+.gbb-space.duel circle { fill: #5a34ad; }
+.gbb-space.chance circle { fill: #b13173; }
+.gbb-space.boss circle { fill: #1d1418; }
+.gbb-space.trickster circle { fill: #8a4a14; }
+.gbb-space.solo circle { fill: #15606f; }
+.gbb-space .gbb-label { font-size: 19px; fill: var(--ink); stroke: #dfeedd; stroke-width: 6px; paint-order: stroke; }
+.gbb-sign path { stroke: #59636f; stroke-width: 3; stroke-dasharray: 3 6; stroke-linecap: round; }
+.gbb-sign circle { fill: #59636f; stroke: #fff; stroke-width: 2.5; }
+.gbb-sign rect { fill: #59636f; stroke: #fff; stroke-width: 3; }
+.gbb-sign text { fill: #fff; font-size: 20px; }
+.gbb-lever .tie { stroke: var(--ink); stroke-width: 4; stroke-dasharray: 2 8; stroke-linecap: round; }
+.gbb-lever .stick { stroke: var(--ink); stroke-width: 9; stroke-linecap: round; }
+.gbb-lever .knob { fill: #ff7a1a; stroke: var(--ink); stroke-width: 4; }
+.gbb-lever .base { fill: #ff7a1a; stroke: var(--ink); stroke-width: 4; stroke-linejoin: round; }
+.gbb-lever.locked .knob, .gbb-lever.locked .base { fill: #a3abb5; }
+.gbb-lever text { font-size: 17px; fill: var(--ink); stroke: #dfeedd; stroke-width: 6px; paint-order: stroke; }
+.gbb-lever .lock path { fill: none; stroke: var(--ink); stroke-width: 4; }
+.gbb-lever .lock rect { fill: var(--ink); stroke: #fff; stroke-width: 2; }
+.gbb-focus { fill: none; stroke: #ff7a1a; stroke-width: 7; stroke-dasharray: 14 9; }
+.gbb-star path { fill: #ffd21f; stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+.gbb-star text { font-size: 33px; fill: var(--ink); }
+.gbb-star.next path { fill: #f5f1ff; stroke: #6b3fd4; stroke-dasharray: 11 6; stroke-width: 6; }
+.gbb-star.next text { font-size: 17px; fill: #4a249f; }
+.gbb-glow { fill: none; stroke: #ffd900; stroke-width: 62; stroke-linecap: round; stroke-linejoin: round; }
+.gbb-routes .target { fill: none; stroke: var(--ink); stroke-width: 6; }
+.gbb-routes .target.fork { stroke-dasharray: 10 7; }
+.gbb-routes .badge circle { fill: var(--ink); stroke: #ffe600; stroke-width: 6; }
+.gbb-routes .badge text { fill: #ffe600; font-size: 33px; }
+.gbb-pawn .stem { fill: var(--ink); opacity: 0.75; }
+.gbb-pawn .halo { fill: #ffe600; stroke: var(--ink); stroke-width: 3; }
+@media (prefers-reduced-motion: no-preference) {
+  .gbb-pawn.active .halo, .gbb-star.new, .gbb-focus { animation: gbb-pulse 1s ease-in-out infinite alternate; }
+}
+@keyframes gbb-pulse { to { opacity: 0.55; } }
+
+/* ---------- phone board and choices ---------- */
+.gb-shot { aspect-ratio: 16 / 9; border: 3px solid var(--ink); border-radius: 0.7em; overflow: hidden; margin: 0.5em 0; background: #dfeedd; }
+.gb-shot .gbb { border-radius: 0; pointer-events: auto; }
+.gb-left { display: inline-block; font-size: 0.7em; background: var(--ink); color: #ffe600; border-radius: 999px; padding: 0.15em 0.7em; vertical-align: 0.15em; white-space: nowrap; }
+.gb-way { display: flex; align-items: center; gap: 0.6em; text-align: left; padding: 0.55em 0.7em; font-size: 1.05em; min-height: 4em; }
+.gb-way > span { flex: 1; min-width: 0; }
+.gb-way small { display: block; font-weight: 600; font-size: 0.85em; }
+.gb-way svg { width: 2.6em; height: 2.6em; flex: none; }
+.gb-way svg path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.gb-badge { display: grid; place-items: center; width: 1.8em; height: 1.8em; flex: none; border-radius: 50%; background: var(--ink); color: #ffe600; border: 3px solid #ffe600; outline: 2px solid var(--ink); }
+.gb-look-buttons { display: flex; flex-wrap: wrap; gap: 0.4em; margin-bottom: 0.6em; }
+.gb-look-buttons .btn { flex: 1; min-width: 3em; white-space: nowrap; }
+.gb-picked { min-height: 3.6em; font-size: 0.92em; }
+
+/* The two sides of a lever, in the same order as the buttons below and with the same weight. */
+.gb-compare { width: 100%; border-collapse: collapse; margin: 0.5em 0 0.3em; background: var(--card); color: var(--ink); border: 3px solid var(--ink); font-size: 1.05em; table-layout: fixed; }
+.gb-compare th, .gb-compare td { padding: 0.25em 0.3em; border-top: 1px solid rgb(0 0 0 / 20%); text-align: center; font-variant-numeric: tabular-nums; }
+.gb-compare tbody th, .gb-compare thead td { text-align: left; font-weight: 600; width: 37%; white-space: nowrap; }
+.gb-compare tbody td { font-weight: 800; }
+.gb-compare .gb-compare-title th { text-align: center; font-weight: 800; background: rgb(0 0 0 / 7%); }
+.gb-for { margin: 0; font-weight: 700; }
+.gb-compare-note { margin: 0 0 0.6em; font-size: 0.85em; }
+.gb-either { grid-template-columns: 1fr 1fr; gap: 0.5em; }
+.gb-phone .gb-either .btn.huge { font-size: 1.2em; min-height: 3.4em; padding: 0.4em; }
+
+/* Small phones: the picture gives way so that both answers stay on screen. */
+@media (max-height: 640px) {
+  .gb-shot svg { max-height: 27vh; }
+  /* The table says what the picture would, and the board is on the TV and further down this page. */
+  [data-testid='lever-choice'] .gb-shot { display: none; }
+  [data-testid='lever-choice'] .big { margin: 0; font-size: 1.35em; }
+  .gb-phone .gb-either .btn.huge { font-size: 1.05em; min-height: 3em; }
+  [data-testid='lever-choice'] .muted { margin: 0.3em 0; font-size: 0.9em; }
+  .gb-compare { font-size: 0.95em; }
+  .gb-compare th, .gb-compare td { padding: 0.15em 0.3em; }
+  .gb-way { min-height: 3.4em; padding: 0.35em 0.6em; }
+}

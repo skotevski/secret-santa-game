@@ -1,26 +1,33 @@
+import { exitsFrom, kindOf, LEVER_NAMES, leverAt, routeName, STAR_SITES, START, type SpaceId } from '../shared/board';
 import { teamDef } from '../shared/config';
 import { checkName } from '../shared/lobby';
 import {
+  COVERABLE,
   MATCH_RULES,
   TEAM_SHAPES,
-  TEMP_TRACK,
   drawProblem,
   nextDrawTeam,
   roundsFor,
   teamSizes,
   type GreyboxSettings,
+  type MatchDecision,
   type MatchHostCommand,
   type MatchPauseReason,
   type MatchPhase,
   type MatchPlayerCommand,
   type MatchPrivateState,
+  type MatchPublicGame,
   type MatchPublicState,
 } from '../shared/match';
+import { playbackMs, type TurnEvent } from '../shared/turnEvents';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { RuleError, rule } from './foundation/errors';
 import { available, closeRound, openLedger, post, type Ledger } from './foundation/ledger';
+import { gameStream, planGames, settleGame, type Attendance, type GameSlot } from './foundation/games';
+import { atStar, canPull, openRace, pullLever, sellStar, step, takeEarlyArrival, unlockLevers, type Race } from './foundation/race';
 import { moveAt, pawnControllers, rollOpening, type Move, type Opening } from './foundation/schedule';
 import { stream, type StreamState } from './foundation/streams';
+import { simulateGame } from './simulatedGames';
 
 /** Everything that can change a match. These are what the journal stores and replays. */
 export type MatchInput =
@@ -34,19 +41,39 @@ export type MatchInput =
   | { kind: 'recovered'; now: number };
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
-interface Choice {
+type Choice = MatchDecision & {
   id: string;
   /** Counts every decision of the match from 1. */
   number: number;
-  kind: 'star';
   seat: number;
   pawn: number;
-  price: number;
   /**
-   * The host has let a teammate answer this decision while its player is missing (Q368). It lives and ends
+   * The host has let a teammate answer this decision while its player is missing (Q368, Q371). It lives and ends
    * with the decision, so permission for one can never carry over to the next.
    */
   cover: boolean;
+};
+
+/**
+ * Something still to settle where the pawn stands. `arrival` is a star that appeared under it between turns.
+ * Each entry is removed before it is acted on, so nothing here can happen twice.
+ */
+type Todo = 'arrival' | 'land' | 'star' | 'lever';
+
+interface Turn {
+  turnId: number;
+  from: SpaceId;
+  roll: number | null;
+  stepsLeft: number;
+  todo: Todo[];
+  events: TurnEvent[];
+  /** Events from before the last roll or answer. Screens have already played these. */
+  seen: number;
+  /**
+   * When every screen has shown the events since then, or null once that time has come. Until it is null,
+   * nobody can roll, answer or end the turn, whatever their own device shows or claims.
+   */
+  readyAt: number | null;
 }
 
 /** The team wheel, from locking the roster until the match ends. */
@@ -71,11 +98,15 @@ interface Play {
   seats: PlayerId[];
   ledger: Ledger;
   stars: number[];
-  /** Space of each pawn. */
-  pawns: number[];
-  /** `next` is hidden until the current star sells. */
-  star: { space: number; next: number; price: number; activation: number };
-  turn: { turnId: number; roll: number | null; stepsLeft: number; path: number[]; landed: boolean };
+  race: Race;
+  /** Price of the star that is for sale now. */
+  price: number;
+  turn: Turn;
+  /** Who plays the scheduled game of each round, drawn at the start and hidden until then. */
+  games: GameSlot[];
+  attendance: Attendance[];
+  /** The scheduled game whose result is on screen. */
+  game: MatchPublicGame | null;
   choice: Choice | null;
   /** Decisions offered so far. */
   decisions: number;
@@ -264,7 +295,7 @@ export class MatchEngine {
         members: membersOf(draw!, i),
         coins: play?.ledger.cash[i] ?? MATCH_RULES.startingCoins,
         stars: play?.stars[i] ?? 0,
-        pawns: [2 * i, 2 * i + 1].map((id) => ({ id, space: play?.pawns[id] ?? 0 })),
+        pawns: [2 * i, 2 * i + 1].map((id) => ({ id, space: play?.race.pawns[id] ?? START })),
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
@@ -278,7 +309,13 @@ export class MatchEngine {
       order: known ? [...play!.opening.order] : [],
       round: known ? move!.round : 0,
       totalRounds: play?.totalRounds ?? 0,
-      star: play && { space: play.star.space, price: play.star.price },
+      doubled: known && doubled(play!),
+      board: play && structuredClone(play.race.board),
+      star: play && {
+        site: play.race.star.site,
+        price: play.price,
+        next: play.race.star.revealed ? play.race.star.next : null,
+      },
       turn:
         play && move && inTurn
           ? {
@@ -288,7 +325,10 @@ export class MatchEngine {
               activePlayerId: play.seats[move.seat - 1],
               roll: play.turn.roll,
               stepsLeft: play.turn.stepsLeft,
-              path: [...play.turn.path],
+              from: play.turn.from,
+              events: structuredClone(play.turn.events),
+              seen: play.turn.seen,
+              readyAt: play.turn.readyAt,
               endsAt: s.endsAt,
             }
           : null,
@@ -296,12 +336,13 @@ export class MatchEngine {
       nextPlayerId: play && known ? upNext(s, play) : null,
       choice: play?.choice
         ? {
-            kind: play.choice.kind,
+            ...decisionOf(play.choice),
             playerId: play.seats[play.choice.seat - 1],
-            price: play.choice.price,
+            pawn: play.choice.pawn,
             cover: play.choice.cover,
           }
         : null,
+      game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
       log: [...s.log],
     };
@@ -331,10 +372,10 @@ export class MatchEngine {
         .filter(([, controller]) => controller === seat)
         .map(([pawn]) => Number(pawn));
     if (play.choice && mayAnswer(s, play, playerId)) {
-      const { id, kind, pawn, price } = play.choice;
-      me.choice = { id, kind, playerId: play.seats[play.choice.seat - 1], pawn, price, options: ['buy', 'pass'] };
+      const { id, seat: chooser, pawn } = play.choice;
+      me.choice = { ...decisionOf(play.choice), id, playerId: play.seats[chooser - 1], pawn };
     }
-    if (!running) return me;
+    if (!running || play.turn.readyAt !== null) return me;
     const mine = currentMove(play).seat === seat;
     if (phase === 'intro' && !player.ready) me.actions.push('ready');
     if (me.openingDie) me.actions = ['openingRoll'];
@@ -377,12 +418,15 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       for (const p of s.players) p.connected = false;
       s.recovered = isActive(s);
       syncPause(s);
+      skipPlayback(s);
       return { ok: true };
     case 'tick':
       if (!timerRunning(s)) return { ok: true, unchanged: true };
       // Otherwise only the clock moves on, so a restart knows how much of the timer was used.
-      if (timerDue(s, s.now)) {
+      if (s.play && playbackOver(s, s.now)) s.play.turn.readyAt = null;
+      if (s.endsAt !== null && s.now >= s.endsAt) {
         if (s.phase === 'order') beginTurn(s, s.play!, 1);
+        else if (s.phase === 'scheduledGame') finishRound(s, s.play!);
         else nextTurn(s, s.play!);
       }
       return { ok: true };
@@ -469,6 +513,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       const { play } = s;
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
       rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireShown(play);
       const playerId = play.seats[currentMove(play).seat - 1];
       requireMissing(s, playerId);
       note(s, `The host rolls for ${nameOf(s, playerId)}`);
@@ -477,6 +522,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     case 'letTeammateAnswer': {
       const { play } = s;
       rule(play?.choice && cmd.decisionId === decisionId(s), 'stale');
+      rule(COVERABLE.includes(play.choice.kind), 'must_wait');
       const playerId = play.seats[play.choice.seat - 1];
       requireMissing(s, playerId);
       const mates = membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId);
@@ -499,10 +545,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       const { play } = s;
       rule(play && s.phase === 'scheduledGame', 'wrong_phase');
       rule(cmd.round === play.ledger.round, 'stale');
-      closeRound(play.ledger, cmd.round);
-      if (cmd.round === play.totalRounds) s.phase = 'finished';
-      else beginTurn(s, play, play.turn.turnId + 1);
-      return;
+      return finishRound(s, play);
     }
     default:
       rule(false, 'unknown_command');
@@ -539,22 +582,25 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'awaitRoll', 'wrong_phase');
+      requireShown(play);
       return roll(s, play, playerId);
     }
     case 'answer': {
       const { choice } = play;
       rule(choice && cmd.choiceId === choice.id, 'stale');
       rule(mayAnswer(s, play, playerId), 'not_your_choice');
-      rule(cmd.option === 'buy' || cmd.option === 'pass', 'invalid_option');
-      if (cmd.option === 'buy') buyStar(s, play, choice);
-      else note(s, `${nameOf(s, playerId)} passed on the star`);
+      rule((choice.options as string[]).includes(cmd.option), 'invalid_option');
+      requireShown(play);
       play.choice = null;
-      return walk(s, play);
+      play.turn.seen = play.turn.events.length;
+      settle(s, play, choice, cmd.option);
+      return proceed(s, play);
     }
     case 'endTurn':
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'handoff', 'wrong_phase');
+      requireShown(play);
       return nextTurn(s, play);
     default:
       rule(false, 'unknown_command');
@@ -594,21 +640,22 @@ function spin(s: MatchState, draw: Draw): void {
 function startIntro(s: MatchState, draw: Draw): void {
   const { trio } = s.settings;
   const opening = rollOpening({ players: s.players.length, trio, seed: s.seed }, s.streams);
-  const space = drawSite(s, TEMP_TRACK.openingStarSites);
+  const members = opening.teams.map((t) => [...t.controllers]);
+  const totalRounds = roundsFor(s.settings, draw.sizes.length);
   s.play = {
-    totalRounds: roundsFor(s.settings, draw.sizes.length),
+    totalRounds,
     opening,
     rolled: s.players.map(() => 0),
     // Seats run through the teams in order, and within a team in the order the wheel picked.
     seats: draw.sizes.flatMap((_, team) => membersOf(draw, team)),
-    ledger: openLedger(
-      opening.teams.map((t) => [...t.controllers]),
-      MATCH_RULES.startingCoins,
-    ),
+    ledger: openLedger(members, MATCH_RULES.startingCoins),
     stars: opening.teams.map(() => 0),
-    pawns: opening.teams.flatMap(() => [0, 0]),
-    star: { space, next: nextSite(s, [space]), price: MATCH_RULES.starPrice, activation: 1 },
-    turn: { turnId: 1, roll: null, stepsLeft: 0, path: [], landed: false },
+    race: openRace(2 * opening.teams.length, s.seed, s.streams),
+    price: MATCH_RULES.starPrice,
+    turn: newTurn(1, START),
+    games: planGames(totalRounds, gameStream(s.streams, s.seed, members, 0)),
+    attendance: s.players.map(() => ({ games: 0, last: 0 })),
+    game: null,
     choice: null,
     decisions: 0,
   };
@@ -627,99 +674,249 @@ function openingRoll(s: MatchState, playerId: PlayerId, die: number): void {
   s.endsAt = s.now + MATCH_RULES.orderMs;
 }
 
+const newTurn = (turnId: number, from: SpaceId): Turn => ({ turnId, from, roll: null, stepsLeft: 0, todo: [], events: [], seen: 0, readyAt: null });
+
+function beginTurn(s: MatchState, play: Play, turnId: number): void {
+  const { race } = play;
+  s.endsAt = null;
+  play.ledger.turn = turnId;
+  play.turn = newTurn(turnId, START);
+  play.turn.from = race.pawns[currentMove(play).pawn];
+  play.turn.todo = ['arrival'];
+  // Levers free up when the first team of the round begins.
+  if ((turnId - 1) % play.opening.order.length === 0) unlockLevers(race);
+  proceed(s, play);
+}
+
 function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   const dice = stream(s.streams, 'dice', 1839632 + (s.seed + 34) * 997);
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
   play.turn.roll = face;
   play.turn.stepsLeft = face;
+  play.turn.seen = play.turn.events.length;
+  play.turn.events.push({ type: 'roll', face });
   note(s, `${nameOf(s, playerId)} rolled ${face}`);
-  walk(s, play);
+  proceed(s, play);
 }
 
-function beginTurn(s: MatchState, play: Play, turnId: number): void {
-  play.turn = { turnId, roll: null, stepsLeft: 0, path: [], landed: false };
-  s.endsAt = null;
-  play.ledger.turn = turnId;
+/** Carries the turn on from exactly where it stands, until it needs someone or nothing is left to settle. */
+function proceed(s: MatchState, play: Play): void {
+  const { turn, race } = play;
   const { pawn } = currentMove(play);
-  play.turn.path = [play.pawns[pawn]];
-  s.phase = 'awaitRoll';
-}
-
-/** Moves the pawn until it needs a decision or the turn has nothing left to resolve. */
-function walk(s: MatchState, play: Play): void {
-  const { turn } = play;
-  const { pawn, team } = currentMove(play);
   for (;;) {
-    if (turn.stepsLeft > 0) {
-      play.pawns[pawn] = (play.pawns[pawn] + 1) % TEMP_TRACK.spaces;
-      turn.path.push(play.pawns[pawn]);
-      turn.stepsLeft--;
-      // The final step resolves its landing first, which can make the star affordable.
-      if (turn.stepsLeft > 0 && offerStar(s, play)) return;
-    } else if (!turn.landed) {
-      turn.landed = true;
-      land(s, play, team, play.pawns[pawn]);
-      if (offerStar(s, play)) return;
-    } else {
+    const job = turn.todo.shift();
+    if (job) {
+      if (resolve(s, play, job)) return;
+      continue;
+    }
+    if (turn.roll === null) {
+      s.phase = 'awaitRoll';
+      return showFirst(s, turn);
+    }
+    if (turn.stepsLeft === 0) {
       s.phase = 'handoff';
-      s.endsAt = s.now + MATCH_RULES.handoffMs;
+      showFirst(s, turn);
+      s.endsAt = (turn.readyAt ?? s.now) + MATCH_RULES.handoffMs;
       return;
     }
+    const exits = exitsFrom(race.board, race.pawns[pawn]);
+    if (exits.length > 1) return ask(s, play, { kind: 'route', from: race.pawns[pawn], options: [...exits] });
+    walk(play, exits[0]);
   }
 }
 
-function land(s: MatchState, play: Play, team: number, space: number): void {
-  const id = `${play.turn.turnId}/landing`;
-  if (TEMP_TRACK.blue.includes(space)) {
-    post(play.ledger, { id, reason: 'blue', to: team, amount: MATCH_RULES.blueCoins });
-    note(s, `${s.draw!.names[team]} gained ${MATCH_RULES.blueCoins} coins`);
-  } else if (TEMP_TRACK.red.includes(space)) {
-    // Ordinary losses take what is there and never cause debt.
-    const amount = Math.min(MATCH_RULES.redCoins, available(play.ledger, team));
-    if (amount) post(play.ledger, { id, reason: 'red', from: team, amount });
-    note(s, `${s.draw!.names[team]} lost ${amount} coins`);
+function ask(s: MatchState, play: Play, decision: MatchDecision): void {
+  const { pawn, seat, turn } = currentMove(play);
+  const number = ++play.decisions;
+  play.choice = { ...decision, id: `${turn}/${decision.kind}/${number}`, number, seat, pawn, cover: false };
+  s.phase = 'choice';
+  showFirst(s, play.turn);
+}
+
+/** The turn has stopped for someone. Holds them back until the screens have shown how it got here. */
+function showFirst(s: MatchState, turn: Turn): void {
+  const ms = playbackMs(turn.events.slice(turn.seen));
+  turn.readyAt = ms ? s.now + ms : null;
+}
+
+const requireShown = (play: Play) => rule(play.turn.readyAt === null, 'still_moving');
+
+/**
+ * After a restart every screen starts from the settled board, so there is nothing left to wait for. The end of
+ * the turn moves up by the same amount, which leaves the usual five seconds.
+ */
+function skipPlayback(s: MatchState): void {
+  const turn = s.play?.turn;
+  if (!turn || turn.readyAt === null) return;
+  if (s.endsAt !== null) s.endsAt -= turn.readyAt - (s.pausedAt ?? s.now);
+  turn.readyAt = null;
+}
+
+/** Applies the answer to a decision. The turn then carries on by itself. */
+function settle(s: MatchState, play: Play, choice: Choice, option: string): void {
+  const { team } = currentMove(play);
+  const { events } = play.turn;
+  const teamName = s.draw!.names[team];
+  switch (choice.kind) {
+    case 'route':
+      events.push({ type: 'route', to: option });
+      note(s, `${teamName} took a turning: ${routeName(option)}`);
+      return walk(play, option);
+    case 'lever': {
+      const pulled = option === 'pull';
+      events.push({ type: 'lever', lever: choice.lever, pulled });
+      note(s, `${teamName} ${pulled ? 'pulled' : 'left'} the ${LEVER_NAMES[choice.lever].name}`);
+      if (pulled && pullLever(play.race, choice.lever)) revealNext(play);
+      return;
+    }
+    case 'star':
+      if (option === 'buy') return buyStar(s, play, team, choice.price);
+      events.push({ type: 'star', result: 'passed', price: choice.price });
+      note(s, `${teamName} passed on the star`);
   }
+}
+
+/** One step, and what has to be settled there. Star sites land before the offer, because Blue can pay for the star. */
+function walk(play: Play, to: SpaceId): void {
+  const { turn, race } = play;
+  turn.stepsLeft--;
+  turn.events.push({ type: 'step', to });
+  if (step(race, currentMove(play).pawn, to)) revealNext(play);
+  if (turn.stepsLeft > 0) turn.todo = ['star', 'lever'];
+  else turn.todo = STAR_SITES.includes(to) ? ['land', 'star', 'lever'] : ['lever', 'land'];
+}
+
+/** Settles one thing where the pawn stands. Returns true if someone has to decide first. */
+function resolve(s: MatchState, play: Play, job: Todo): boolean {
+  const { race } = play;
+  const { pawn } = currentMove(play);
+  const space = race.pawns[pawn];
+  switch (job) {
+    case 'arrival':
+      return takeEarlyArrival(race, pawn) && offerStar(s, play);
+    case 'star':
+      return atStar(race, pawn) && offerStar(s, play);
+    case 'lever': {
+      const lever = leverAt(space);
+      if (!lever || !canPull(race, lever)) return false;
+      ask(s, play, { kind: 'lever', lever, options: ['pull', 'pass'] });
+      return true;
+    }
+    case 'land':
+      land(s, play, space);
+      return false;
+  }
+}
+
+function land(s: MatchState, play: Play, space: SpaceId): void {
+  const { team } = currentMove(play);
+  const { ledger, turn } = play;
+  const id = `${turn.turnId}/landing`;
+  const kind = kindOf(space);
+  const times = doubled(play) ? 2 : 1;
+  let coins = 0;
+  if (kind === 'blue') {
+    coins = MATCH_RULES.blueCoins * times;
+    post(ledger, { id, reason: 'blue', to: team, amount: coins });
+    note(s, `${s.draw!.names[team]} gained ${coins} coins`);
+  } else if (kind === 'red') {
+    // Ordinary losses take what is there and never cause debt.
+    const lost = Math.min(MATCH_RULES.redCoins * times, available(ledger, team));
+    if (lost) post(ledger, { id, reason: 'red', from: team, amount: lost });
+    coins = 0 - lost;
+    note(s, `${s.draw!.names[team]} lost ${lost} coins`);
+  }
+  turn.events.push({ type: 'land', space, kind, coins });
 }
 
 function offerStar(s: MatchState, play: Play): boolean {
-  const { star } = play;
-  const { team, pawn, seat, turn } = currentMove(play);
-  if (play.pawns[pawn] !== star.space) return false;
-  if (available(play.ledger, team) < star.price) {
-    note(s, `${s.draw!.names[team]} could not afford the star (${star.price} coins)`);
+  const { team } = currentMove(play);
+  const { price } = play;
+  if (available(play.ledger, team) < price) {
+    play.turn.events.push({ type: 'star', result: 'short', price });
+    note(s, `${s.draw!.names[team]} could not afford the star (${price} coins)`);
     return false;
   }
-  play.choice = { id: `${turn}/star/${star.activation}`, number: ++play.decisions, kind: 'star', seat, pawn, price: star.price, cover: false };
-  s.phase = 'choice';
+  ask(s, play, { kind: 'star', price, options: ['buy', 'pass'] });
   return true;
 }
 
-function buyStar(s: MatchState, play: Play, choice: Choice): void {
-  const { star } = play;
-  const { team } = currentMove(play);
-  post(play.ledger, { id: choice.id, reason: 'star', from: team, amount: choice.price });
+function buyStar(s: MatchState, play: Play, team: number, price: number): void {
+  const { race } = play;
+  // The activation makes a second sale of the same star impossible.
+  post(play.ledger, { id: `star/${race.star.activation}`, reason: 'star', from: team, amount: price });
   play.stars[team]++;
-  note(s, `${s.draw!.names[team]} bought a star for ${choice.price} coins`);
-  const sold = star.space;
-  play.star = {
-    space: star.next,
-    next: nextSite(s, [sold, star.next]),
-    price: star.price + MATCH_RULES.starPriceRise,
-    activation: star.activation + 1,
-  };
+  play.price += MATCH_RULES.starPriceRise;
+  note(s, `${s.draw!.names[team]} bought a star for ${price} coins`);
+  const shown = sellStar(race, s.seed, s.streams);
+  play.turn.events.push({ type: 'star', result: 'bought', price, site: race.star.site, nextPrice: play.price });
+  if (shown) revealNext(play);
+}
+
+/** Tells everyone where the queued star is. Only call this once the rules have revealed it. */
+function revealNext(play: Play): void {
+  play.turn.events.push({ type: 'preview', site: play.race.star.next });
 }
 
 function nextTurn(s: MatchState, play: Play): void {
   s.endsAt = null;
   const { turnId } = play.turn;
-  if (turnId % play.opening.order.length === 0) s.phase = 'scheduledGame';
+  if (turnId % play.opening.order.length === 0) playScheduledGame(s, play);
   else beginTurn(s, play, turnId + 1);
+}
+
+/** Ends the round with its scheduled game. The result is made up until minigames exist, but the prize is real. */
+function playScheduledGame(s: MatchState, play: Play): void {
+  const { ledger, attendance, seats } = play;
+  const { round, members } = ledger;
+  const slot = play.games[round - 1];
+  const finale = round === play.totalRounds;
+  const result = simulateGame(slot, { round, members, attendance, seed: s.seed, streams: s.streams });
+  const { teams, coins } = settleGame(ledger, attendance, { round, finale, ...result });
+  const names = (list: number[]) => list.map((seat) => seats[seat - 1]);
+  play.game = {
+    round,
+    everyone: slot.everyone,
+    finale,
+    players: names(result.seats),
+    winners: names(result.winners),
+    teams,
+    coins,
+    simulated: true,
+  };
+  note(s, `Round ${round} game (simulated): ${teams.map((t) => s.draw!.names[t]).join(' and ')} won ${coins} coins`);
+  s.phase = 'scheduledGame';
+  s.endsAt = s.now + MATCH_RULES.gameResultMs;
+}
+
+function finishRound(s: MatchState, play: Play): void {
+  const { round } = play.ledger;
+  s.endsAt = null;
+  play.game = null;
+  closeRound(play.ledger, round);
+  if (round === play.totalRounds) s.phase = 'finished';
+  else beginTurn(s, play, play.turn.turnId + 1);
 }
 
 // ---------- helpers ----------
 
 function currentMove(play: Play): Move {
   return moveAt(play.opening, play.turn.turnId);
+}
+
+/** Blue and Red count double in the last rounds. */
+const doubled = (play: Play) => currentMove(play).round > play.totalRounds - MATCH_RULES.doubledRounds;
+
+/** The part of a decision that anyone may see. */
+function decisionOf(choice: Choice): MatchDecision {
+  switch (choice.kind) {
+    case 'star':
+      return { kind: 'star', price: choice.price, options: [...choice.options] };
+    case 'lever':
+      return { kind: 'lever', lever: choice.lever, options: [...choice.options] };
+    case 'route':
+      return { kind: 'route', from: choice.from, options: [...choice.options] };
+  }
 }
 
 function teamOf(s: MatchState, playerId: PlayerId): number | null {
@@ -767,7 +964,7 @@ function upNext(s: MatchState, play: Play): PlayerId | null {
 function mayAnswer(s: MatchState, play: Play, playerId: PlayerId): boolean {
   const chooser = play.seats[play.choice!.seat - 1];
   if (chooser === playerId) return true;
-  return play.choice!.cover && !isConnected(s, chooser) && teamOf(s, chooser) === teamOf(s, playerId);
+  return play.choice!.cover && !isConnected(s, chooser) && isConnected(s, playerId) && teamOf(s, chooser) === teamOf(s, playerId);
 }
 
 function waitingFor(s: MatchState): PlayerId[] {
@@ -822,13 +1019,6 @@ function tieNotes(s: MatchState, play: Play): string[] {
   return notes;
 }
 
-function drawSite(s: MatchState, sites: number[]): number {
-  return sites[Math.floor(stream(s.streams, 'stars', 329 + s.seed * 653)() * sites.length)];
-}
-
-const nextSite = (s: MatchState, exclude: number[]) =>
-  drawSite(s, TEMP_TRACK.starSites.filter((site) => !exclude.includes(site)));
-
 const nameOf = (s: MatchState, id: PlayerId) => s.players.find((p) => p.id === id)!.name;
 
 /** Public commentary only. Everyone in the room can read this. */
@@ -846,20 +1036,26 @@ function pauseReason(s: MatchState): MatchPauseReason | null {
   return s.pausedByHost ? 'host' : null;
 }
 
+const readyAt = (s: MatchState) => s.play?.turn.readyAt ?? null;
+
 function timerRunning(s: MatchState): boolean {
-  return s.endsAt !== null && !pauseReason(s);
+  return (s.endsAt !== null || readyAt(s) !== null) && !pauseReason(s);
 }
+
+const playbackOver = (s: MatchState, now: number) => now >= (readyAt(s) ?? Infinity);
 
 function timerDue(s: MatchState, now: number): boolean {
-  return timerRunning(s) && now >= s.endsAt!;
+  return timerRunning(s) && (playbackOver(s, now) || now >= (s.endsAt ?? Infinity));
 }
 
-/** Freezes the running timer while paused by moving its deadline on by the length of the pause. */
+/** Freezes the running timers while paused by moving their deadlines on by the length of the pause. */
 function syncPause(s: MatchState): void {
   if (pauseReason(s)) {
     s.pausedAt ??= s.now;
   } else if (s.pausedAt !== null) {
-    if (s.endsAt !== null) s.endsAt += s.now - s.pausedAt;
+    const paused = s.now - s.pausedAt;
+    if (s.endsAt !== null) s.endsAt += paused;
+    if (s.play && s.play.turn.readyAt !== null) s.play.turn.readyAt += paused;
     s.pausedAt = null;
   }
 }

@@ -1,16 +1,12 @@
-import { expect, test as base, type Page } from '@playwright/test';
-import { Greybox } from './greybox.helpers';
-
-const test = base.extend<{ game: Greybox }>({
-  game: async ({ browser }, use, info) => {
-    const game = new Greybox(browser, info);
-    await game.start();
-    await use(game);
-    await game.close();
-  },
-});
+import { expect, type Page } from '@playwright/test';
+import { exitsFrom, initialBoard, LEVERS } from '../src/shared/board';
+import { test } from './greybox.helpers';
 
 const NAMES = ['Ana', 'Ben', 'Cy', 'Dot', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo'];
+
+/** Every team's row shows in full, without scrolling. */
+const expectAllScores = async (tv: Page) =>
+  expect(await tv.getByTestId('scores').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
 
 /** Every button, and everything marked important, is on screen, uncovered and not cut off. */
 async function expectReadable(page: Page, testIds: string[], minFont: number) {
@@ -119,17 +115,41 @@ test('the wheel keeps its result hidden until it stops, and the pawn walks its w
   await game.rollOpening();
   await tv.getByTestId('start-rounds').click();
   const page = game.phone(await game.active());
-  const pawn = tv.locator('.gb-pawn:has(.gb-active)');
+  const pawn = tv.locator('.gbb-pawn.active');
   const id = (await pawn.getAttribute('data-testid'))!;
   await tv.evaluate((testId) => {
-    const el = document.querySelector(`[data-testid="${testId}"]`)!;
-    const seen = ((window as unknown as { seen: string[] }).seen = [el.getAttribute('data-space')!]);
-    new MutationObserver(() => seen.push(el.getAttribute('data-space')!)).observe(el, { attributeFilter: ['data-space'] });
+    const seen = ((window as unknown as { seen: string[] }).seen = ['start']);
+    new MutationObserver(() => {
+      const at = document.querySelector(`[data-testid="${testId}"]`)!.getAttribute('data-space')!;
+      if (at !== seen.at(-1)) seen.push(at);
+    }).observe(document.querySelector('[data-testid=board]')!, { subtree: true, childList: true, attributeFilter: ['data-space'] });
   }, id);
+  const view = () => tv.getByTestId('board').getAttribute('viewBox');
+  const overview = '0.0 0.0 1600.0 900.0';
+  await expect.poll(view).toBe(overview);
   await page.getByTestId('roll').click();
-  const roll = Number((await tv.getByTestId('rolled').textContent())!.replace('Rolled ', ''));
-  await expect.poll(() => tv.evaluate(() => (window as unknown as { seen: string[] }).seen)).toHaveLength(roll + 1);
-  expect(await tv.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(Array.from({ length: roll + 1 }, (_, i) => String(i)));
+  await expect(tv.getByTestId('headline')).toHaveText(/ rolled \d$/);
+  const roll = Number((await tv.getByTestId('headline').textContent())!.at(-1));
+  // The camera leaves the overview to follow the pawn.
+  await expect.poll(view).not.toBe(overview);
+  for (;;) {
+    const route = page.getByTestId('route-choice');
+    const lever = page.getByTestId('lever-choice');
+    const end = page.getByTestId('end-turn');
+    await expect(end.or(route).or(lever)).toBeVisible({ timeout: 15_000 });
+    if (await end.isVisible()) break;
+    if (await lever.isVisible()) await page.getByTestId('leave').click();
+    // The phone only asks once the TV shows the pawn standing at the fork, with its roads marked.
+    else {
+      await expect(tv.getByTestId('route-2')).toBeVisible();
+      await page.getByTestId('way-2').click();
+    }
+    await expect(route.or(lever)).toBeHidden();
+  }
+  const walked = await tv.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(walked).toHaveLength(roll + 1);
+  walked.slice(1).forEach((to, i) => expect(exitsFrom(initialBoard(), walked[i])).toContain(to));
+  await expect.poll(view).toBe(overview);
 });
 
 test('a dropped phone gets its seat back, and the host can roll for it or wait', async ({ game }) => {
@@ -202,32 +222,89 @@ test('the server can crash during the wheel, the opening rolls and a star choice
   for (const p of game.phones.slice(1)) await p.page.getByTestId('opening-roll').click();
   await tv.getByTestId('start-rounds').click();
 
-  let atStar = false;
-  for (let i = 0; !atStar && i < 78; i++) {
-    atStar = await game.turn(true);
-    if (!atStar && (await tv.getByTestId('finish-round').isVisible())) await tv.getByTestId('finish-round').click();
-  }
-  expect(atStar).toBe(true);
-  const buyer = (await tv.getByTestId('headline').textContent())!.split(':')[0];
+  const buyer = await game.playUntil('star');
   const scores = await tv.getByTestId('scores').innerText();
   await crash('deciding on the star');
   expect(await tv.getByTestId('scores').innerText()).toBe(scores);
   await game.phone(buyer).getByTestId('buy').click();
-  await expect(tv.getByTestId('headline')).toHaveText(`${buyer} is done`);
   await expect(tv.locator('.gb-scores li.active')).toContainText('★ 1');
+  await expect(tv.getByTestId('price')).toHaveText('17');
 });
+
+test('a crash at a fork and at a lever brings back the same question', async ({ game }) => {
+  const tv = await game.openTv();
+  await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
+  await game.toRoundOne();
+  for (const [kind, where] of [['route', 'choosing a road'], ['lever', 'deciding on a lever']] as const) {
+    const name = await game.playUntil(kind, LEVERS.platform);
+    const question = game.phone(name).getByTestId(`${kind}-choice`);
+    const before = [await question.innerText(), await tv.getByTestId('steps-left').innerText(), await tv.getByTestId('scores').innerText()];
+    await game.kill();
+    await game.start();
+    await expect(tv.getByTestId('paused')).toContainText(where, { timeout: 20_000 });
+    await expect(tv.getByTestId('reconnected')).toHaveText('Every phone is connected.', { timeout: 20_000 });
+    await tv.getByTestId('resume').click();
+    await expect(tv.getByTestId('paused')).toBeHidden();
+    expect([await question.innerText(), await tv.getByTestId('steps-left').innerText(), await tv.getByTestId('scores').innerText()]).toEqual(before);
+    if (kind === 'route') await (await game.road(game.phone(name), LEVERS.platform)).click();
+    else {
+      await game.phone(name).getByTestId('pull').click();
+      await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '1');
+      await expect(tv.getByTestId('lever-platform')).toHaveAttribute('data-locked', 'true');
+    }
+    await expect(question).toBeHidden();
+    // Finish this turn before looking for the next question.
+    if (kind === 'route') await game.finishTurn(name);
+  }
+});
+
+for (const kind of ['route', 'lever'] as const) {
+  const [about, first] = kind === 'route' ? ['The road decision', 'way-1'] : ['The lever decision', 'pull'];
+
+  test(`a missing player's ${kind} decision waits, until the host lets a teammate answer that one`, async ({ game }) => {
+    const tv = await game.openTv();
+    await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
+    await game.toRoundOne();
+    const name = await game.playUntil(kind, LEVERS.platform);
+    const gone = game.phone(name);
+    const url = gone.url();
+    await gone.goto('about:blank');
+    await expect(tv.getByTestId('missing')).toContainText(`${about} will wait for ${name}. You can also let a teammate answer this one.`);
+    const question = `${kind}-choice`;
+    const mate = (await tv.getByTestId('let-teammate').textContent())!.replace(/^Let (.*) answer$/, '$1');
+    for (const p of game.phones) if (p.name !== name) await expect(p.page.getByTestId(question)).toHaveCount(0);
+
+    // Coming back takes the decision back, even after the host allowed a teammate.
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId(question)).toContainText(`Decide for ${name}`);
+    await expect(tv.getByTestId('missing')).toContainText(`${mate} can answer this one for them now.`);
+    await gone.goto(url);
+    await expect(gone.getByTestId(question)).toBeVisible();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    await expect(tv.getByTestId('missing')).toBeHidden();
+
+    // Gone again: it takes a new permission, and only the teammate's phone asks.
+    await gone.goto('about:blank');
+    await expect(tv.getByTestId('let-teammate')).toBeVisible();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId(question)).toBeVisible();
+    for (const p of game.phones) if (p.name !== name && p.name !== mate) await expect(p.page.getByTestId(question)).toHaveCount(0);
+    await game.phone(mate).getByTestId(first).click();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    if (kind === 'lever') await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '1');
+    // Whatever comes next in this turn is the missing player's again.
+    await expect(tv.getByTestId('headline')).toHaveText(new RegExp(`^${name}(:| is done)|to roll$`), { timeout: 10_000 });
+    for (const p of game.phones) if (p.name !== name) for (const id of ['star-choice', 'lever-choice', 'route-choice']) await expect(p.page.getByTestId(id)).toHaveCount(0);
+  });
+}
 
 test('a teammate can answer a star choice once the host allows it', async ({ game }) => {
   const tv = await game.openTv();
   await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
   await tv.getByTestId('length-reference').click();
   await game.toRoundOne();
-  let atStar = false;
-  for (let i = 0; !atStar && i < 78; i++) {
-    atStar = await game.turn(true);
-    if (!atStar && (await tv.getByTestId('finish-round').isVisible())) await tv.getByTestId('finish-round').click();
-  }
-  const buyer = (await tv.getByTestId('headline').textContent())!.split(':')[0];
+  const buyer = await game.playUntil('star');
   await game.phone(buyer).goto('about:blank');
   await expect(tv.getByTestId('missing')).toContainText('The star decision will wait');
   const label = (await tv.getByTestId('let-teammate').textContent())!;
@@ -258,6 +335,8 @@ test('a match with a solo player reaches the standings, survives a TV refresh, a
     }
     await tv.reload();
     await expect(tv.getByTestId('round')).toHaveText(`Round ${round} of 2`);
+    await expect(tv.getByTestId('game-result')).toContainText('Simulated result');
+    await expect(tv.getByTestId('game-result')).toContainText(round === 2 ? '+6 coins' : '+4 coins');
     await tv.getByTestId('finish-round').click();
   }
   // The solo player took one turn in each round.
@@ -457,9 +536,43 @@ for (const { tv: size, phone, players, trio } of [
     await expectReadable(tv, ['board', 'round', 'headline', 'next-player', 'pause', ...Array.from({ length: trio ? 3 : 5 }, (_, i) => `score-${i}`)], 16);
     await expectReadable(active, ['roll', 'my-stats', 'me-name'], 13);
 
-    await active.goto('about:blank');
+    const chooser = await game.playUntil('route');
+    const choosing = game.phone(chooser);
+    await tv.screenshot({ path: info.outputPath('tv-7-route.png') });
+    await choosing.screenshot({ path: info.outputPath('phone-7-route.png') });
+    await expectReadable(tv, ['board', 'headline', 'steps-left', 'race', ...Array.from({ length: trio ? 3 : 5 }, (_, i) => `score-${i}`)], 16);
+    await expectReadable(choosing, ['way-1', 'way-2'], 13);
+    await game.finishTurn(chooser);
+    const puller = await game.playUntil('lever', LEVERS.platform);
+    await tv.screenshot({ path: info.outputPath('tv-8-lever.png') });
+    await game.phone(puller).screenshot({ path: info.outputPath('phone-8-lever.png') });
+    const comparison = ['lever-preview', 'far-A', 'far-B', 'pull', 'leave'];
+    await expectReadable(game.phone(puller), comparison, 13);
+
+    // The same comparison on a teammate's phone, with a line saying whose decision it is.
+    const url = game.phone(puller).url();
+    await game.phone(puller).goto('about:blank');
+    await expect(tv.getByTestId('let-teammate')).toBeVisible();
+    await tv.screenshot({ path: info.outputPath('tv-8-missing.png') });
+    await expectReadable(tv, ['board', 'headline', 'missing', 'let-teammate'], 16);
+    await expectAllScores(tv);
+    const mate = (await tv.getByTestId('let-teammate').textContent())!.match(/^Let (\w+)/)![1];
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId('lever-choice')).toContainText(`Decide for ${puller}`);
+    await game.phone(mate).screenshot({ path: info.outputPath('phone-8-teammate.png') });
+    await expectReadable(game.phone(mate), comparison, 13);
+    await game.phone(puller).goto(url);
+    await expect(game.phone(puller).getByTestId('lever-choice')).toBeVisible();
+    await game.finishTurn(puller);
+
+    if (await tv.getByTestId('finish-round').isVisible()) await tv.getByTestId('finish-round').click();
+    const last = await game.active();
+    await game.phone(last).goto('about:blank');
     await expect(tv.getByTestId('missing')).toBeVisible();
-    await shot('7-missing');
-    await expectReadable(tv, ['board', 'headline', 'missing', `roll-for-${name}`], 16);
+    await shot('9-missing');
+    await expectReadable(tv, ['board', 'headline', 'missing', `roll-for-${last}`], 16);
+    await expectAllScores(tv);
+    const [board, notice] = await Promise.all(['board', 'missing'].map((id) => tv.getByTestId(id).boundingBox()));
+    expect(notice!.y).toBeGreaterThanOrEqual(board!.y + board!.height);
   });
 }

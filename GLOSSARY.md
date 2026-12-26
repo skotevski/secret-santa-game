@@ -29,10 +29,10 @@ Three players sharing two pawns. The three players rotate in order while the two
 One player's opportunity to move the team's active **pawn** and make decisions along the way.
 
 **Pending decision**
-A choice the match waits for, such as whether to buy a star. It belongs to one player and is never answered automatically.
+A choice the match waits for, such as whether to buy a star, which road to take or whether to pull a **lever**. It belongs to one player and is never answered automatically.
 
 **Teammate permission**
-The host's approval for a teammate to answer one **pending decision** while its player is disconnected. It ends when the decision is made or the player returns.
+The host's approval for a connected teammate to answer one **pending decision** while its player is disconnected. It covers stars, roads and **levers**, and ends when the decision is made or the player returns.
 
 **Round**
 One **turn** per **team**, followed by a minigame whose participants depend on its format. A pair alternates players, a solo player acts every round and a trio rotates through three players.

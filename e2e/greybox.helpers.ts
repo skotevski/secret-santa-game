@@ -1,7 +1,8 @@
-import { expect, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
+import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { rmSync } from 'node:fs';
+import { distancesTo, type SpaceId } from '../src/shared/board';
 import { HOST_KEY } from './helpers';
 
 // Clear of the original game's test server, and different for each worker.
@@ -37,7 +38,8 @@ export class Greybox {
 
   async start(): Promise<void> {
     this.process = spawn('node', ['dist/server.js', '--greybox', '--port', String(this.port), '--address', '127.0.0.1'], {
-      env: { ...process.env, HOST_KEY, DATA_DIR: this.dataDir },
+      // The same dice every time. With this seed the first turn can reach the centre lever, and the sixth a star.
+      env: { ...process.env, HOST_KEY, DATA_DIR: this.dataDir, GAME_SEED: '1' },
       stdio: 'ignore',
     });
     await expect(async () => expect((await fetch(this.url)).ok).toBe(true)).toPass({ timeout: 15_000 });
@@ -131,25 +133,73 @@ export class Greybox {
     await expect(this.tv.getByTestId('round')).toHaveText(/^Round 1 of/);
   }
 
-  /** The player the TV is waiting on. */
+  /** The player whose turn it is, once the TV has caught up with it. */
   async active(): Promise<string> {
     const headline = this.tv.getByTestId('headline');
-    await expect(headline).toHaveText(/ to roll$/);
-    return (await headline.textContent())!.replace(/ to roll$/, '');
+    await expect(headline).toHaveText(/ to roll$|: /);
+    return (await headline.textContent())!.replace(/ to roll$|: .*$/, '');
   }
 
-  /** Plays one turn, passing on the star unless told to stop there. Returns whether it reached the star. */
-  async turn(stopAtStar = false): Promise<boolean> {
-    const page = this.phone(await this.active());
-    await page.getByTestId('roll').click();
-    const end = page.getByTestId('end-turn');
-    const star = page.getByTestId('star-choice');
-    await expect(end.or(star)).toBeVisible();
-    const reached = await star.isVisible();
-    if (reached && stopAtStar) return true;
-    if (reached) await page.getByTestId('pass').click();
-    await end.click();
-    await expect(end).toBeHidden();
-    return reached;
+  /** The road button that leads soonest to `target`, or to the star. */
+  async road(page: Page, target?: SpaceId): Promise<Locator> {
+    const board = this.tv.getByTestId('board');
+    const state = { quarter: Number(await board.getAttribute('data-quarter')), bridgeReversed: (await board.getAttribute('data-bridge')) === 'reversed', locked: [] };
+    const steps = distancesTo(state, target ?? (await this.tv.getByTestId('star').getAttribute('data-space'))!);
+    const exits = await Promise.all([1, 2].map((n) => this.tv.getByTestId(`route-${n}`).getAttribute('data-exit')));
+    return page.getByTestId(`way-${steps[exits[0]!] <= steps[exits[1]!] ? 1 : 2}`);
+  }
+
+  /**
+   * Plays one turn, heading for `towards` or else the star, and passing on stars and levers. Stops early, and
+   * returns true, when it reaches the kind of choice named by `stopAt`.
+   */
+  async turn({ stopAt, towards }: { stopAt?: 'star' | 'lever' | 'route'; towards?: SpaceId } = {}): Promise<boolean> {
+    return this.finishTurn(await this.active(), { stopAt, towards });
+  }
+
+  /** The rest of this player's turn, from wherever it stands. */
+  async finishTurn(name: string, { stopAt, towards }: { stopAt?: 'star' | 'lever' | 'route'; towards?: SpaceId } = {}): Promise<boolean> {
+    const page = this.phone(name);
+    const [roll, end, star, lever, route] = ['roll', 'end-turn', 'star-choice', 'lever-choice', 'route-choice'].map((id) => page.getByTestId(id));
+    const any = roll.or(end).or(star).or(lever).or(route);
+    for (;;) {
+      await expect(any).toBeVisible();
+      if (await end.isVisible()) {
+        await end.click();
+        await expect(end).toBeHidden();
+        return false;
+      }
+      if (await roll.isVisible()) {
+        await roll.click();
+        await expect(roll).toBeHidden();
+        continue;
+      }
+      const kind = (await star.isVisible()) ? 'star' : (await lever.isVisible()) ? 'lever' : 'route';
+      if (stopAt === kind) return true;
+      const answer = kind === 'star' ? page.getByTestId('pass') : kind === 'lever' ? page.getByTestId('leave') : await this.road(page, towards);
+      const left = await page.getByTestId(`${kind}-choice`).elementHandle();
+      await answer.click();
+      // The next question can be of the same kind, so wait for this one to go.
+      await page.waitForFunction((el) => !el?.isConnected, left);
+    }
+  }
+
+  /** Plays on until someone reaches this kind of choice. Returns their name. */
+  async playUntil(stopAt: 'star' | 'lever' | 'route', towards?: SpaceId): Promise<string> {
+    for (let i = 0; i < 78; i++) {
+      if (await this.tv.getByTestId('finish-round').isVisible()) await this.tv.getByTestId('finish-round').click();
+      if (await this.turn({ stopAt, towards })) return this.active();
+      await expect(this.tv.getByTestId('finish-round').or(this.tv.getByTestId('headline').filter({ hasText: / to roll$|: / }))).toBeVisible();
+    }
+    throw new Error(`nobody reached a ${stopAt} choice`);
   }
 }
+
+export const test = base.extend<{ game: Greybox }>({
+  game: async ({ browser }, use, info) => {
+    const game = new Greybox(browser, info);
+    await game.start();
+    await use(game);
+    await game.close();
+  },
+});
