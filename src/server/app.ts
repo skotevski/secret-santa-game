@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'node:http';
+import https from 'node:https';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,16 +33,15 @@ export interface GameServerOptions {
   fresh?: boolean;
   /** Rule overrides for every room this server creates (tests), unless a test reset passes its own. */
   rules?: Partial<Rules>;
-  /**
-   * Run the greybox match instead of the original game. Not exposed by `index.ts` yet: the TV and phone
-   * screens only understand the original game until Stage 2 connects them.
-   */
+  /** Run the greybox match instead of the original game, with its own TV (`/tv`) and phone (`/play`) screens. */
   greybox?: boolean;
+  /** Serve over https with this certificate. */
+  tls?: { key: Buffer; cert: Buffer };
 }
 
 export async function startGameServer(opts: GameServerOptions) {
   const app = express();
-  const server = http.createServer(app);
+  const server = opts.tls ? https.createServer(opts.tls, app) : http.createServer(app);
   const io = new Server(server, {
     // Notice dead phone connections within ~10s instead of the default ~45s.
     pingInterval: 5000,
@@ -50,7 +50,7 @@ export async function startGameServer(opts: GameServerOptions) {
   const dataDir = opts.dataDir ?? mkdtempSync(path.join(os.tmpdir(), 'team-board-game-'));
   const rooms = new RoomManager(io, {
     hostKey: opts.hostKey,
-    joinBaseUrl: `http://${opts.lanAddress}:${opts.port}`,
+    joinBaseUrl: `${opts.tls ? 'https' : 'http'}://${opts.lanAddress}:${opts.port}`,
     roomCode: opts.roomCode,
     seed: opts.seed,
     debug: opts.debug,
@@ -70,6 +70,15 @@ export async function startGameServer(opts: GameServerOptions) {
     });
   }
 
+  // Each game has its own screens. An old bookmark or tab for the other one still ends up in the right place.
+  app.get(/^\/(host|join|tv|play)(\/.*)?$/, (req, res, next) => {
+    const [, page] = req.path.split('/');
+    const moves: Record<string, string> = opts.greybox ? { host: 'tv', join: 'play' } : { tv: 'host', play: 'join' };
+    const moved = moves[page];
+    if (!moved) return next();
+    res.redirect(req.url.replace(page, moved));
+  });
+
   if (opts.dev) {
     const { createServer } = await import('vite');
     const vite = await createServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' });
@@ -80,7 +89,7 @@ export async function startGameServer(opts: GameServerOptions) {
     // `root` matters beyond security here: without it, express's `send` treats every segment of
     // the absolute path as part of the URL it's serving, so a checkout under a dotfile directory
     // (e.g. a `.claude/worktrees/...` sandbox) gets rejected as a "dotfile" and 404s.
-    app.get(/^\/(host|join)(\/.*)?$/, (_req, res) => res.sendFile('index.html', { root: dir }));
+    app.get(/^\/(host|join|tv|play)(\/.*)?$/, (_req, res) => res.sendFile('index.html', { root: dir }));
     app.get('/', (_req, res) => res.sendFile('index.html', { root: dir }));
   }
 

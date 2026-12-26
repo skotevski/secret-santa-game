@@ -6,7 +6,8 @@ import { MatchEngine, type MatchInput, type MatchState } from '../engine/match';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
 import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import { validateCameraMessage } from '../shared/camera';
-import { MATCH_RULES, type MatchSnapshot } from '../shared/match';
+import { GREYBOX_EV, MATCH_RULES, MOTION_RESULTS, type MatchSnapshot, type MotionResult } from '../shared/match';
+import { HealthMonitor } from './health';
 import {
   Journal,
   loadCurrentJournal,
@@ -77,6 +78,12 @@ const CHECKPOINT_EVERY = 25;
 /** New-room requests remembered, so a late repeat never replaces the room in play. */
 const REMEMBERED_ROOM_REQUESTS = 16;
 
+/** Greybox connection health: a steady probe, and a short burst when the host runs the check before play. */
+const PROBE_EVERY_MS = 3000;
+const PROBE_TIMEOUT_MS = 2000;
+const CHECK_PROBES = 20;
+const CHECK_GAP_MS = 200;
+
 /**
  * Owns the single active room: binds sockets to seats, routes commands to the engine,
  * and pushes a fresh per-socket snapshot after every change.
@@ -95,6 +102,8 @@ export class RoomManager {
   private sinceCheckpoint = 0;
   /** Recent new-room requests, so a repeat doesn't open another room. Saved in each journal's header. */
   private openedBy: string[] = [];
+  private health = new HealthMonitor();
+  private prober: ReturnType<typeof setInterval> | null = null;
 
   private ticker: ReturnType<typeof setInterval>;
 
@@ -122,6 +131,10 @@ export class RoomManager {
     }, TICK_MS);
     // Don't keep the process alive just for the clock.
     this.ticker.unref();
+    if (opts.greybox) {
+      this.prober = setInterval(() => void this.probeAll(), PROBE_EVERY_MS);
+      this.prober.unref();
+    }
   }
 
   /**
@@ -167,6 +180,7 @@ export class RoomManager {
       sock?.disconnect(true);
     }
     this.tokens.clear();
+    this.health.clear();
     this.seatSockets.clear();
     if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
     this.engine = this.opts.greybox
@@ -194,10 +208,65 @@ export class RoomManager {
       this.engine.hostCommand({ commandId: 'test-settings', command }, createdAt);
       this.record({ kind: 'hostCommand', now: createdAt, commandId: 'test-settings', command });
     }
-    this.joinUrl = `${this.opts.joinBaseUrl}/join/${code}`;
+    this.joinUrl = this.joinUrlFor(code);
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     this.broadcast();
     return code;
+  }
+
+  private joinUrlFor(code: string): string {
+    return `${this.opts.joinBaseUrl}/${this.opts.greybox ? 'play' : 'join'}/${code}`;
+  }
+
+  /** Round-trip time to one phone, or null if it didn't answer in time. Undefined if it dropped out meanwhile. */
+  private async probe(playerId: PlayerId): Promise<number | null | undefined> {
+    const socketId = this.seatSockets.get(playerId);
+    const socket = socketId && this.io.sockets.sockets.get(socketId);
+    if (!socket) return undefined;
+    const sent = performance.now();
+    try {
+      await socket.timeout(PROBE_TIMEOUT_MS).emitWithAck(GREYBOX_EV.probe, { quality: this.health.recent(playerId)?.quality ?? null });
+      return performance.now() - sent;
+    } catch {
+      return this.seatSockets.get(playerId) === socketId ? null : undefined;
+    }
+  }
+
+  private async probeAll(): Promise<void> {
+    if (this.health.checking) return;
+    await Promise.all(
+      [...this.seatSockets.keys()].map(async (id) => {
+        const ms = await this.probe(id);
+        if (ms !== undefined) this.health.probed(id, ms);
+      }),
+    );
+    this.sendHealth();
+  }
+
+  /** The check before play: every phone at once, as in a busy moment of the game. */
+  private async checkConnections(): Promise<void> {
+    if (this.health.checking) return;
+    this.health.checking = true;
+    this.sendHealth();
+    const room = this.engine;
+    const results = await Promise.all(
+      [...this.seatSockets.keys()].map(async (id) => {
+        const probes = Array.from({ length: CHECK_PROBES }, async (_, i) => {
+          await new Promise((resolve) => setTimeout(resolve, i * CHECK_GAP_MS));
+          return this.probe(id);
+        });
+        // A phone that drops out during the check has missed the rest of it.
+        return [id, (await Promise.all(probes)).map((ms) => ms ?? null)] as const;
+      }),
+    );
+    if (this.engine !== room) return;
+    for (const [id, samples] of results) this.health.checked(id, samples);
+    this.health.checking = false;
+    this.sendHealth();
+  }
+
+  private sendHealth(): void {
+    if (this.hostSocketId) this.io.sockets.sockets.get(this.hostSocketId)?.emit(GREYBOX_EV.health, this.health.report());
   }
 
   /**
@@ -267,7 +336,7 @@ export class RoomManager {
         this.record({ kind: 'playerConnected', now, playerId: p.id, connected: false });
       }
     }
-    this.joinUrl = `${this.opts.joinBaseUrl}/join/${this.engine.roomCode}`;
+    this.joinUrl = this.joinUrlFor(this.engine.roomCode);
     this.qrDataUrl = await QRCode.toDataURL(this.joinUrl, { margin: 1, width: 320 });
     const pub = this.engine.publicState();
     console.log(`Restored room ${pub.roomCode}: round ${pub.round} of ${pub.totalRounds}, ${pub.players.length} players`);
@@ -466,6 +535,18 @@ export class RoomManager {
 
     socket.on(EV.sync, () => this.sendSnapshot(socket));
 
+    if (this.opts.greybox) {
+      socket.on(GREYBOX_EV.startCheck, () => {
+        if (this.sessions.get(socket.id)?.role === 'host') void this.checkConnections();
+      });
+      socket.on(GREYBOX_EV.motion, (result: unknown) => {
+        const session = this.sessions.get(socket.id);
+        if (session?.role !== 'player' || !MOTION_RESULTS.includes(result as MotionResult)) return;
+        this.health.motion(session.playerId, result as MotionResult);
+        this.sendHealth();
+      });
+    }
+
     // "Look around on the TV": relay a camera message on to the host, but only from the socket that is
     // this room's current active player, and never through `hostCommand`/`playerCommand` — this is
     // presentational only and must stay out of the journal and the crash-recovery replay entirely.
@@ -509,6 +590,8 @@ export class RoomManager {
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
+        this.health.dropped(session.playerId);
+        this.sendHealth();
         const now = Date.now();
         this.engine.setPlayerConnected(session.playerId, false, now);
         this.record({ kind: 'playerConnected', now, playerId: session.playerId, connected: false });
@@ -534,6 +617,7 @@ export class RoomManager {
     this.engine.setHostConnected(true, now);
     this.record({ kind: 'hostConnected', now, connected: true });
     this.broadcast();
+    this.sendHealth();
   }
 
   private bindPlayer(socket: Socket, playerId: PlayerId): void {
@@ -580,6 +664,7 @@ export class RoomManager {
   /** Stops the clock; the server calls this when shutting down. */
   close(): void {
     clearInterval(this.ticker);
+    if (this.prober) clearInterval(this.prober);
   }
 
   broadcast(): void {
