@@ -1,12 +1,66 @@
 # Party board handoff · Q1–370
 
-**Milestone 2 Stages 1 and 2 are built. Stage 2's review findings are fixed, and it awaits a final review.** Stage 3 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits review.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 2 · Lobby and teams · Built, awaiting review
+## Stage 3 · Board and star race · Built, awaiting review
 
-`npm run greybox` runs a match from QR joining to final standings on the temporary 12-space board. `npm start` still runs the original game, with separate saves.
+`npm run greybox` plays a match on the approved 84-space board, from QR joining to final standings. `npm start` still runs the original game, with separate saves.
+
+![The board with ten players](greybox-stage-3/board-10-players.png)
+
+| Part | Where | Notes |
+| --- | --- | --- |
+| Board | [`src/shared/board/`](../src/shared/board) | Spaces, roads, levers and distances. No coordinates, so the look can change without touching the rules. |
+| Star race | [`race.ts`](../src/engine/foundation/race.ts) | Pawns, the active and hidden stars, the preview, early arrivals and levers. |
+| Turn flow | [`match.ts`](../src/engine/match.ts) | Walks a roll one step at a time and stops only when a person has to choose. |
+| Scheduled games | [`games.ts`](../src/engine/foundation/games.ts), [`simulatedGames.ts`](../src/engine/simulatedGames.ts) | The first has the real rules for who plays and what a win pays. The second makes up who won, and Stage 6 replaces it. |
+| Screens | [`src/client/greybox/board/`](../src/client/greybox/board) | Drawing, camera, playback, and the phone's choices and private board. |
+| Minigame kit | [`minigame-kit.md`](minigame-kit.md) | Template, generator and standalone tester. First part of Q355. |
+| Tests | [`board.test.ts`](../tests/board.test.ts), [`boardMatch.test.ts`](../tests/boardMatch.test.ts), [`greybox.spec.ts`](../e2e/greybox.spec.ts) | The live match is replayed against the Round 39 study for every roster. |
+
+**How a move resolves**
+
+- A final step on the star resolves in this order: landing, star, lever. Any other final step resolves the lever, then the landing. Passing a star offers it with no landing reward.
+- The server settles a move as far as the next choice, and the screens then play it back. Phones hold their question until the pawn has arrived. The five-second end of turn starts after the move has been shown, and never answers a question.
+- A platform pull turns the spaces, pawns and star sites together. Turning a pawn onto the star offers nothing.
+- The TV follows the moving pawn, frames each road or lever choice, and returns to the whole board. The active player can steer it from their phone, and it goes back to following 1.2 seconds after they let go. Looking at the board on a phone stays private unless they turn on **Move the TV view too**.
+
+**Temporary**
+
+- Scheduled games have made-up results, and the TV says so. The next round starts after 12 seconds or when the host presses the button.
+- Lucky, Unlucky, Item, Event, Chance, Duel, Solo, Boss and Trickster spaces do nothing when landed on. Shops and the casino are signs only.
+- Standings are stars, then coins. There are no awards and no sudden death.
+- When one player per team plays, half of those games should let teams nominate. Nobody can yet, so the game picks at random.
+
+**Saves and open pages.** The rules version is now `greybox-4`. Earlier greybox saves describe the old 12-space board, so they won't load. Their files are kept and a new room opens. Finish or drop any match in progress before updating, then reload every TV and phone page.
+
+### Open question · Q371
+
+**Who answers a road or lever choice when its player is missing?** Q368 covers star choices only, so its permission has not been stretched to other choices. For now the match waits for the player to return.
+
+- **A · Always wait.** Nobody decides for them. One flat battery stops the match, even after the host has rolled for them.
+- **B · Teammate or wait.** The host can let a teammate answer that one choice, as for stars. A solo player has no teammate, so the match still waits. *Recommended: one rule for every choice, and it stays within the team.*
+- **C · Host answers.** It works for solo players too, but the host plays another team's turn.
+
+### Evidence
+
+| Kind | What it shows |
+| --- | --- |
+| **Automated** | 363 unit and network tests, 83 Round 39 tests and 14 greybox browser tests pass, with typecheck, build and the foundation demo. The other 9 original-game browser tests pass, and Tap Frenzy passes some of the time, as below. Restarts are tested at every moment of a match for every roster, and around each kind of choice. |
+| **Screens** | Checked in Chromium at 720p with ten players and 1080p with seven, on 320 × 568 and 430 × 932 phones. |
+| **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#your-four-phone-test--about-30-minutes) has the list. |
+
+**Known test issue, not from this stage.** The Tap Frenzy browser test still has its known fault: blue receives 0 coins instead of 4. It failed twice while other suites were running and passed once by itself. Neither the game nor its test was changed.
+
+**Risks to watch.** How long a turn feels with several choices, whether people read the board from the couch, and whether they understand the levers.
+
+**For Stage 4.** Answer Q371 first, because items add more choices that can meet a missing player. Then run the physical list. Build one shop end to end before the rest, using the same saved choices as roads and stars. The Remote Lever can call the lever rules that exist now, including the lock.
+
+## Stage 2 · Lobby and teams · Complete
+
+This added everything from QR joining to the first roll, on a temporary 12-space board that Stage 3 replaced.
 
 | Part | Where | Notes |
 | --- | --- | --- |
@@ -31,7 +85,7 @@
 | **3 · Medium.** An old spin could count in a new draw once the server forgot its id. | Spins restart at 1 in each draw. | Each draw has a saved identity that includes the room. Starting, spinning, undoing, continuing and renaming a team must all name it. |
 | **4 · Low.** The custom length box could show a value the match wouldn't use. | Invalid text was ignored without a message. | The box shows its range and what is wrong. The draw can't start until the length is valid and saved. Typing quickly also lost digits, because the box was disabled during each save. That is fixed too. |
 
-**Saves and open pages.** The rules version is now `greybox-3`, so earlier greybox saves won't load. Their files are kept and a new room opens. Reload any TV or phone page left open from before the update, because its draw buttons will be refused.
+**Saves and open pages.** The rules version became `greybox-3` here, so earlier greybox saves stopped loading. Their files are kept.
 
 ### Evidence so far
 
@@ -49,11 +103,9 @@ One phone doesn't show that other devices, several phones at once, long sessions
 - **Phones can fall asleep.** Keeping the screen awake also needs https. A sleeping phone shows as disconnected and returns to its seat when it wakes.
 - **Connection limits are guesses.** Good, fair and poor need tuning on real Wi-Fi.
 
-**Not tested.** Four phones together, Wi-Fi from the seating area, a TV seen from the couch and play without internet. The [guide](greybox-guide.md#your-four-phone-test--about-25-minutes) lists the checks. All are still outstanding.
+**Physical checks since then.** Steve reports that he has verified most of the physical testing. Which checks, and on which phones, wasn't recorded, so the [guide](greybox-guide.md#your-four-phone-test--about-30-minutes) still lists them all.
 
-**Not built yet.** The rest of the Q326 recovery menu, replacement phones, the host's phone panel (Q262), the 84-space board and everything in later stages.
-
-**For Stage 3.** Do the four-phone test first. Then replace the 12-space board with the 84-space schematic, keeping the same turn, choice and recovery flow. Add path choices as pending decisions so they recover, and can be handed to a teammate, the way star purchases do.
+**Not built yet.** The rest of the Q326 recovery menu, replacement phones and the host's phone panel (Q262).
 
 ## Stage 1 · Match foundation · Complete
 
@@ -75,8 +127,6 @@ The demo plays a turn over real connections, force-kills the server while a star
 - **Recovery (Q332, Q335).** The match comes back paused with the same question, wallet, hidden star and random sequences. Reconnecting the TV does not resume it. The host must confirm.
 - **Repeats.** A resent command is recognised by its id, a late one by its turn or choice, and the ledger settles each payment id once. A repeated new-room request is recognised after any number of restarts, in the original game too: each save's header lists the last 16 request ids. Older saves still load without that list.
 - **Fixed along the way, in the original game too.** Turn timers could lose the outage time after a restart. A half-written last line made the save unreadable at the following restart. An unreadable save stopped the server from starting.
-
-**Temporary, for later stages.** The 12-space loop stands in for the 84-space board. Each round closes without a prize. Early arrival, the four-step star preview and doubled closing coins belong with the real board in Stage 3.
 
 **Known gaps.** A crash during the five-second handoff can give back up to about one second, because the clock is saved once a second while it runs (Q332). If a save can't be restored, its list of new-room requests goes with it, and a repeated request opens another empty room. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
 

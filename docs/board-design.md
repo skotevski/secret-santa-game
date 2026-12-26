@@ -1463,6 +1463,10 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 - **Q369 A · Roll for them.** The host can roll a missing player's opening die.
 - **Q370 A · Keep http joining.** Phone motion needs a secure page, so it works only in the optional `--https` test mode for now. Every motion game needs a comparable touch version. [Decide again before Stage 6](roadmap.md#motion-decision-before-stage-6).
 
+## Greybox Stage 3 · Missing players at a road or lever
+
+- **Q371 · Open.** Who answers a road or lever choice for a missing player? The match waits until Steve decides. See the [options](handoff.md#open-question--q371).
+
 ## Earlier sketches
 
 ![Three directional layouts](board-layouts.png)
