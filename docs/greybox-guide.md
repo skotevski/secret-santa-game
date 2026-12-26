@@ -57,7 +57,7 @@ Automated browsers have covered these steps. Steps 1 to 6 and 17 to 20 come from
 
 - [ ] **1. Join.** Scan the QR code on all four phones. Try a name that's already taken. Write down each phone's model, system and browser.
 - [ ] **2. Check connections.** Sit where you'll play and press **Check connections** on the TV. Write down the numbers.
-- [ ] **3. Set the length.** Type `250` in the custom box. The TV should say what's wrong and block the draw. Then choose **10 rounds**.
+- [ ] **3. Set the length.** Type `250` in the custom box. The TV should say what's wrong and block the draw. Type `36`, wait for the summary to show it, then select it and quickly type `36` again. It should still say 36 after a refresh. Then choose **10 rounds**.
 - [ ] **4. Draw teams.** Spin once, press **Someone joining or leaving?** and undo the draw. Draw again for everyone. Rename one team from a phone.
 - [ ] **5. Restart during a draw.** Undo the draw, start another and spin twice. Stop the server and start it again. The TV should wait for **Continue** with the same two people placed. Finish the draw.
 - [ ] **6. Roll for order.** Tap **I'm ready**, then **Roll** on every phone. Can someone new explain who goes first and why?

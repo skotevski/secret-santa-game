@@ -1,10 +1,10 @@
 # Party board handoff · Q1–371
 
-**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits its final independent review and physical testing.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits physical testing and final approval.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 3 · Board and star race · Built, awaiting review
+## Stage 3 · Board and star race · Built, awaiting approval
 
 `npm run greybox` plays a match on the approved 84-space board, from QR joining to final standings. `npm start` still runs the original game, with separate saves.
 
@@ -59,15 +59,23 @@ An independent review of Stage 3 found four things to fix before merging.
 
 ![A teammate deciding for a missing player](greybox-stage-3/teammate-lever-phone.png)
 
+### Second review of Stage 3 · Custom length, fixed
+
+The second independent review confirmed all four fixes above. It also found an older lobby bug: retyping a custom length of 36 quickly could save 3 rounds, and the draw could start with it.
+
+- **Cause.** Each keystroke is saved as it is typed. The box treated a draft as saved once it matched the length on screen. While the save of `3` was still on its way, the screen showed the old 36, so the retyped `36` was dropped and the 3 landed.
+- **Now.** A length is done only when an update that arrived after it was sent agrees with it, and a newer keystroke always outlives an older save. Until then the draw stays blocked. Presets work the same way and can be chosen during a save. No delays are involved. The code is `useLength` in [`GreyboxTv.tsx`](../src/client/greybox/GreyboxTv.tsx).
+- **Tests.** [`greybox-length.spec.ts`](../e2e/greybox-length.spec.ts) holds back saves and updates to test each order on purpose. The reported steps saved the wrong length 20 times out of 20 before, and 0 out of 50 after. The variant with a Backspace went from 14 out of 20 to 0 out of 100.
+
 ### Evidence
 
 | Kind | What it shows |
 | --- | --- |
-| **Automated** | 401 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 31 browser tests pass in one run of `npm run test:e2e` with nothing else running: 21 for the greybox and 10 for the original game, including Tap Frenzy. Restarts are tested at every moment of a match for every roster, during and after each move. |
+| **Automated** | 401 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 42 browser tests pass in one run of `npm run test:e2e` with nothing else running: 32 for the greybox and 10 for the original game, including Tap Frenzy. Restarts are tested at every moment of a match for every roster, during and after each move. |
 | **Screens** | Checked in Chromium at 720p with ten players and 1080p with seven, on 320 × 568 and 430 × 932 phones. |
 | **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#your-four-phone-test--about-40-minutes) has the list. |
 
-**Known test issue, not from this stage.** The Tap Frenzy browser test fails some of the time: blue receives 0 coins instead of 4. It passed in the latest full run and failed in the independent reviewer's. Neither the game nor its test was changed, so expect it to fail again.
+**Known test issue, not from this stage.** The Tap Frenzy browser test fails some of the time: blue receives 0 coins instead of 4. It passed in the latest full runs, and failed in earlier ones. Neither the game nor its test was changed, so expect it to fail again.
 
 **Risks to watch.** How long a turn feels with several choices, whether people read the board from the couch, and whether they understand the levers. Everyone now waits for the TV, so a slow stretch is slow for the whole room. The timings are in [`turnEvents.ts`](../src/shared/turnEvents.ts).
 

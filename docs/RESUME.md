@@ -10,4 +10,4 @@ git pull --ff-only origin main
 git switch -c feature/your-change
 ```
 
-Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 3 awaits its final independent review and the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Decisions are settled through Q371, so the next question is Q372. Stage 4 needs approval before it starts.
+Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 3 awaits final approval and the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Decisions are settled through Q371, so the next question is Q372. Stage 4 needs approval before it starts.

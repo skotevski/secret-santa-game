@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q370 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 and 2 are complete. Stage 3 is [built and awaiting review](handoff.md#stage-3--board-and-star-race--built-awaiting-review).
+**Approved through Q371 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 and 2 are complete. Stage 3 is [built and awaiting physical testing and approval](handoff.md#stage-3--board-and-star-race--built-awaiting-approval).
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -373,7 +373,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 | --- | --- |
 | 1 · Match foundation · **Complete** | Map existing room and save behaviour to the tested Round 39 rules. Run one team turn on the server, reject an unauthorised or repeated action and resume the same pending choice after restart. Keep bots and simulation probabilities separate. |
 | 2 · Join and form teams · **Complete** | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
-| 3 · Play the star race · **Built, awaiting review** | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
+| 3 · Play the star race · **Built, awaiting physical testing and approval** | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
 | 4 · Shops and powers | Buy, transfer, decline, use and defend items. Verify ownership, private information, delayed effects, shared funds and last-turn restrictions on devices. |
 | 5 · Encounters and betting | Resolve casino, credit, Duel, Solo, Boss, auction, Trickster and Chance with real stakes and choices. Use temporary outcomes where needed. Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
 | 6 · Playable contests and finale · **Needs the [motion decision](#motion-decision-before-stage-6) first** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
@@ -405,6 +405,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 3 is built. Read the [outcome, limits and Stage 4 recommendation](handoff.md#stage-3--board-and-star-race--built-awaiting-review), then wait for the final independent review and for Steve to authorise Stage 4. The first review's four findings are fixed. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 3 is built. Read the [outcome, limits and Stage 4 recommendation](handoff.md#stage-3--board-and-star-race--built-awaiting-approval), then wait for Steve to approve Stage 3 and authorise Stage 4. The findings from both independent reviews are fixed. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
 If evidence exposes a genuine product conflict, ask **Q372** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
