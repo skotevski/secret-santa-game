@@ -1,6 +1,6 @@
-# Party board handoff · Q1–370
+# Party board handoff · Q1–371
 
-**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits review.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 3 are built. Stage 3 awaits its final independent review and physical testing.** Stage 4 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
@@ -18,14 +18,14 @@
 | Scheduled games | [`games.ts`](../src/engine/foundation/games.ts), [`simulatedGames.ts`](../src/engine/simulatedGames.ts) | The first has the real rules for who plays and what a win pays. The second makes up who won, and Stage 6 replaces it. |
 | Screens | [`src/client/greybox/board/`](../src/client/greybox/board) | Drawing, camera, playback, and the phone's choices and private board. |
 | Minigame kit | [`minigame-kit.md`](minigame-kit.md) | Template, generator and standalone tester. First part of Q355. |
-| Tests | [`board.test.ts`](../tests/board.test.ts), [`boardMatch.test.ts`](../tests/boardMatch.test.ts), [`greybox.spec.ts`](../e2e/greybox.spec.ts) | The live match is replayed against the Round 39 study for every roster. |
+| Tests | [`board.test.ts`](../tests/board.test.ts), [`boardMatch.test.ts`](../tests/boardMatch.test.ts), [`playback.test.ts`](../tests/playback.test.ts), [`leverPreview.test.ts`](../tests/leverPreview.test.ts), [`greybox.spec.ts`](../e2e/greybox.spec.ts), [`greybox-sync.spec.ts`](../e2e/greybox-sync.spec.ts) | The live match is replayed against the Round 39 study for every roster. |
 
 **How a move resolves**
 
 - A final step on the star resolves in this order: landing, star, lever. Any other final step resolves the lever, then the landing. Passing a star offers it with no landing reward.
-- The server settles a move as far as the next choice, and the screens then play it back. Phones hold their question until the pawn has arrived. The five-second end of turn starts after the move has been shown, and never answers a question.
+- The server settles a move as far as the next choice, and the screens then play it back. No action is accepted until the move has been shown. The five-second end of turn starts after that, and never answers a question.
 - A platform pull turns the spaces, pawns and star sites together. Turning a pawn onto the star offers nothing.
-- The TV follows the moving pawn, frames each road or lever choice, and returns to the whole board. The active player can steer it from their phone, and it goes back to following 1.2 seconds after they let go. Looking at the board on a phone stays private unless they turn on **Move the TV view too**.
+- The TV follows the moving pawn, frames each road or lever choice, and returns to the whole board. Looking at the board on a phone stays private unless the active player turns on **Move the TV view too**. Then the TV moves with them. About 1.2 seconds after they stop, it goes back to the pawn, the pending choice or the whole board. They can steer again without touching the switch. Closing the board, losing the phone or the end of the turn hands the TV back at once.
 
 **Temporary**
 
@@ -34,29 +34,44 @@
 - Standings are stars, then coins. There are no awards and no sudden death.
 - When one player per team plays, half of those games should let teams nominate. Nobody can yet, so the game picks at random.
 
-**Saves and open pages.** The rules version is now `greybox-4`. Earlier greybox saves describe the old 12-space board, so they won't load. Their files are kept and a new room opens. Finish or drop any match in progress before updating, then reload every TV and phone page.
+**Saves and open pages.** The rules version is now `greybox-5`, because a saved match also records when its move has been shown. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match in progress before updating, then reload every TV and phone page.
 
-### Open question · Q371
+### First review of Stage 3 · Four findings, all fixed
 
-**Who answers a road or lever choice when its player is missing?** Q368 covers star choices only, so its permission has not been stretched to other choices. For now the match waits for the player to return.
+An independent review of Stage 3 found four things to fix before merging.
 
-- **A · Always wait.** Nobody decides for them. One flat battery stops the match, even after the host has rolled for them.
-- **B · Teammate or wait.** The host can let a teammate answer that one choice, as for stars. A solo player has no teammate, so the match still waits. *Recommended: one rule for every choice, and it stays within the team.*
-- **C · Host answers.** It works for solo players too, but the host plays another team's turn.
+| Finding | Cause | Now |
+| --- | --- | --- |
+| Phones could run ahead of the TV | Each phone decided for itself when a move was over. With reduced motion that was at once, and the server accepted the answer. | The server holds every roll, answer and end of turn until the move has been shown. |
+| The TV camera stayed where the player left it | It waited for sharing to be switched off, not for the player to stop moving it. | It returns to the game about 1.2 seconds after the last movement (Q283). |
+| Pulling a lever was a guess | The phone described the change but gave no distances. | The phone compares both sides, as agreed in [Round 6](board-design.md#round-6--rotating-junction). |
+| Missing players at roads and levers | Q371 was open. | Q371 B is built, below. |
+
+**One timeline for every screen.** When a move stops for someone, the match publishes `readyAt`, the moment every screen has finished showing it. The TV and phones all work out what to show from that time, so a refreshed screen joins in at the right point. Reduced motion shows each step as a still picture for the same length of time. No screen has to report back. A pause holds the timeline, and a server restart skips the rest of a move that is already settled.
+
+**Comparing a lever.** The deciding phone shows each way through and the steps to the star for both of the team's pawns, with the lever left and pulled. It uses the live board and only public information. It is worked out on the phone and sends nothing, so looking never locks the lever. The two answers look alike and neither is recommended.
+
+![Comparing a lever on the phone](greybox-stage-3/lever-phone.png)
+
+**Q371 B · Teammate or wait.** If a player drops out at a road or lever, the match waits. The host can let a connected teammate answer that one decision, as for stars in Q368. The next decision in the same roll needs a new permission. If the player returns first, the choice is theirs again. The first valid answer counts, and the turn stays with the missing player's pawn and place in the order. Solo players are waited for. This covers stars, roads and levers only. Later kinds of choice need their own decision.
+
+![A missing player at a lever](greybox-stage-3/missing-lever-tv.png)
+
+![A teammate deciding for a missing player](greybox-stage-3/teammate-lever-phone.png)
 
 ### Evidence
 
 | Kind | What it shows |
 | --- | --- |
-| **Automated** | 363 unit and network tests, 83 Round 39 tests and 14 greybox browser tests pass, with typecheck, build and the foundation demo. The other 9 original-game browser tests pass, and Tap Frenzy passes some of the time, as below. Restarts are tested at every moment of a match for every roster, and around each kind of choice. |
+| **Automated** | 401 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 31 browser tests pass in one run of `npm run test:e2e` with nothing else running: 21 for the greybox and 10 for the original game, including Tap Frenzy. Restarts are tested at every moment of a match for every roster, during and after each move. |
 | **Screens** | Checked in Chromium at 720p with ten players and 1080p with seven, on 320 × 568 and 430 × 932 phones. |
-| **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#your-four-phone-test--about-30-minutes) has the list. |
+| **Physical** | Nothing from Stage 3 has been tried on real phones or a TV. The [guide](greybox-guide.md#your-four-phone-test--about-40-minutes) has the list. |
 
-**Known test issue, not from this stage.** The Tap Frenzy browser test still has its known fault: blue receives 0 coins instead of 4. It failed twice while other suites were running and passed once by itself. Neither the game nor its test was changed.
+**Known test issue, not from this stage.** The Tap Frenzy browser test fails some of the time: blue receives 0 coins instead of 4. It passed in the latest full run and failed in the independent reviewer's. Neither the game nor its test was changed, so expect it to fail again.
 
-**Risks to watch.** How long a turn feels with several choices, whether people read the board from the couch, and whether they understand the levers.
+**Risks to watch.** How long a turn feels with several choices, whether people read the board from the couch, and whether they understand the levers. Everyone now waits for the TV, so a slow stretch is slow for the whole room. The timings are in [`turnEvents.ts`](../src/shared/turnEvents.ts).
 
-**For Stage 4.** Answer Q371 first, because items add more choices that can meet a missing player. Then run the physical list. Build one shop end to end before the rest, using the same saved choices as roads and stars. The Remote Lever can call the lever rules that exist now, including the lock.
+**For Stage 4.** Run the physical list first. Items and shops add choices that Q371 doesn't cover, so decide who answers those for a missing player. Build one shop end to end before the rest, using the same saved choices as roads and stars. The Remote Lever can call the lever rules that exist now, including the lock.
 
 ## Stage 2 · Lobby and teams · Complete
 
@@ -103,7 +118,7 @@ One phone doesn't show that other devices, several phones at once, long sessions
 - **Phones can fall asleep.** Keeping the screen awake also needs https. A sleeping phone shows as disconnected and returns to its seat when it wakes.
 - **Connection limits are guesses.** Good, fair and poor need tuning on real Wi-Fi.
 
-**Physical checks since then.** Steve reports that he has verified most of the physical testing. Which checks, and on which phones, wasn't recorded, so the [guide](greybox-guide.md#your-four-phone-test--about-30-minutes) still lists them all.
+**Physical checks since then.** Steve reports that he has verified most of the physical testing. Which checks, and on which phones, wasn't recorded, so the [guide](greybox-guide.md#your-four-phone-test--about-40-minutes) still lists them all.
 
 **Not built yet.** The rest of the Q326 recovery menu, replacement phones and the host's phone panel (Q262).
 
@@ -139,7 +154,7 @@ The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requir
 - [Round 39](round-39/README.md) completed the audit and all seven stages. The [reuse map and replay instructions](round-39/MILESTONE-1.md) separate tested rules from bot policies. All 83 tests passed at completion. The Round 38 baseline and eight Stage 6 studies reproduced.
 - [Stage 7 findings](round-39/STAGE-7.md) support keeping 15 starting coins, first star 15, +2 rise, 4/6 scheduled prizes, three awards and 40 rounds as trial controls. Retain Stage 6 unchanged for historical comparisons. Use Q365 B and Q366 B for the playable trial.
 - The later rehearsal targets four people in two pairs for ten rounds. Record when the first star sells, waits, award reversals and player understanding of fixed odds. Both eleven-player layouts were simulated. Release scope remains 3–10.
-- If evidence exposes a genuine product conflict, ask **Q371** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
+- If evidence exposes a genuine product conflict, ask **Q372** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
 
 ## Milestone 1 constraints · historical record
 

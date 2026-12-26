@@ -245,7 +245,9 @@ The current Ready button updates a TV count. The host still starts each game man
 
 **Proposed check** — Verify both early and automatic handoffs and confirm a pending choice cannot be skipped by this timer. Measure actual time spent waiting after outcomes separately from decision time. At five teams over 40 rounds, 200 full waits would consume 16 minutes 40 seconds. Include that time once in the turn budget. Check that players still see the last landing before minigame instructions appear.
 
-**Open** — Decide how the handoff overlaps TV animations. Measure Q291 timing with four players and model other rosters separately.
+**In the greybox** — The five seconds start once the TV has shown the whole move, and End Turn can't be pressed before that.
+
+**Open** — Measure Q291 timing with four players and model other rosters separately.
 
 ### Scheduled minigames
 
@@ -317,7 +319,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 ### Phone interruptions and departures
 
 - **Q325 B · Keep play moving.** Let someone reconnect quietly while waiting or spectating. Warn them before their turn, including after switching apps where supported. If they are missing when their turn or minigame needs them, alert the host and allow recovery. Preserve the agreed deadlines for optional bets and reactions.
-- **Q367 B, Q368 and Q369 A · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star choice the host can let a teammate answer, or wait.
+- **Q367 B, Q368, Q369 A and Q371 B · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star, road or lever choice the host can let a connected teammate answer that one decision, or wait.
 - **Q326 D · Host recovery menu.** Offer wait, temporary teammate control, seat transfer or a skip where appropriate. Prevent the current automatic away skip from pre-empting the host’s choice.
 - **Q327 B · Replacement phone.** A rare fallback. Require host approval, retain the existing seat and revoke the original phone’s control. Remembered profiles alone cannot take over an occupied seat.
 - **Q328 D · Permanent departure.** The host may substitute another friend or let the remaining teammate cover both pawns. Keep positions, inventories, balances and team turn allocation. This is a recovery exception to locked teams. Keep the original draw.
@@ -381,11 +383,14 @@ The first friends’ session remains **Milestone 2A**. Use the rehearsal to prep
 
 ### Physical checks
 
-Steve reports that he has verified most of the Stage 2 physical testing. Nothing new in Stage 3 has been tried on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test--about-30-minutes) before Stage 4, on several phone models where possible.
+Steve reports that he has verified most of the Stage 2 physical testing. Nothing new in Stage 3 has been tried on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes) before Stage 4, on several phone models where possible.
 
 - Choose roads, pull levers and buy stars by touch.
 - Follow the pawn, the star and the scores on the TV from the couch.
-- Recover each kind of choice after losing a phone and after a restart.
+- Mix phones and a TV with and without reduced motion, and check that nobody is asked before the TV has shown the move.
+- Steer the TV from a phone during a move and let go.
+- Compare both sides of a lever, and explain what the distances mean.
+- Recover each kind of choice after losing a phone and after a restart, including a road or lever answered by a teammate.
 - Play with the internet disconnected and local Wi-Fi on.
 
 ### Motion decision before Stage 6
@@ -400,6 +405,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 3 is built. Read the [outcome, limits and Stage 4 recommendation](handoff.md#stage-3--board-and-star-race--built-awaiting-review), then wait for the review and for Steve to authorise Stage 4. He still has to answer [Q371](handoff.md#open-question--q371) and run the [four-phone test](greybox-guide.md#your-four-phone-test--about-30-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 3 is built. Read the [outcome, limits and Stage 4 recommendation](handoff.md#stage-3--board-and-star-race--built-awaiting-review), then wait for the final independent review and for Steve to authorise Stage 4. The first review's four findings are fixed. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test--about-40-minutes). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
 If evidence exposes a genuine product conflict, ask **Q372** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
