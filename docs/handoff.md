@@ -1,6 +1,6 @@
-# Party board handoff · Q1–369
+# Party board handoff · Q1–370
 
-**Milestone 2 Stages 1 and 2 are built. Stage 2 is awaiting Steve's review.** Stage 3 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 and 2 are built. Stage 2's review findings are fixed, and it awaits a final review.** Stage 3 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
@@ -18,20 +18,42 @@
 - **Wheel (Q270, Q275).** The only way to form teams. Each spin is saved before it is shown. Undoing the draw starts a fresh one.
 - **Opening.** The Round 39 rules settle every die when the introduction starts. Each phone reveals its own dice, so timing and reconnects can't change the order.
 - **Q367 B · Missing for a turn.** The host can roll for them. The pawn moves and lands as usual.
-- **Q368 · Missing at a star choice.** The host can let a teammate answer, or wait. If the player returns first, the choice is theirs again. A solo player has no teammate, so the match waits.
+- **Q368 · Missing at a star choice.** The host can let a teammate answer, or wait. If the player returns first, the choice is theirs again. Permission covers that one decision, so a second star in the same turn needs a new one. A solo player has no teammate, so the match waits.
 - **Q369 A · Missing for the opening.** The host can reveal the die the player would have rolled.
+- **Q370 A · Phone motion.** Keep http as the normal way to join and `--https` as an optional test mode. Both must work without internet. Every motion game needs a touch version of comparable difficulty (Q318, Q321), and motion stays part of the control mix (Q306). Guests never install certificates, apps or anything else. Add no domain, tunnel, outside service or further certificate setup for now. The normal join stays free of security warnings, and nothing needs motion before Stage 6. Decide again [before Stage 6](roadmap.md#motion-decision-before-stage-6). Phones without motion don't block Stage 3 if joining and touch work reliably.
+
+### Review findings, all fixed
+
+| Finding | Cause | Fix |
+| --- | --- | --- |
+| **1 · High.** Permission to answer one star purchase carried over to a second in the same turn. | It was stored on the turn. | It is stored on the decision and ends with it. The host's command names the exact decision. That name goes to the TV only and can't be used to answer. Any later kind of decision that uses the same record gets this too. |
+| **2 · Medium.** The host could change settings while a recovered draw was paused. | Each command checked for a pause itself, and `setMatch` didn't. | One check covers every host command except pause and resume. No other command had the gap. |
+| **3 · Medium.** An old spin could count in a new draw once the server forgot its id. | Spins restart at 1 in each draw. | Each draw has a saved identity that includes the room. Starting, spinning, undoing, continuing and renaming a team must all name it. |
+| **4 · Low.** The custom length box could show a value the match wouldn't use. | Invalid text was ignored without a message. | The box shows its range and what is wrong. The draw can't start until the length is valid and saved. Typing quickly also lost digits, because the box was disabled during each save. That is fixed too. |
+
+**Saves and open pages.** The rules version is now `greybox-3`, so earlier greybox saves won't load. Their files are kept and a new room opens. Reload any TV or phone page left open from before the update, because its draw buttons will be refused.
+
+### Evidence so far
+
+| Kind | What it shows |
+| --- | --- |
+| **Automated** | 271 unit and network tests, 83 Round 39 tests, 11 greybox browser tests and 10 original-game browser tests pass, with typecheck, build and the foundation demo. Tap Frenzy passed in this run, but its known timing problem has not been fixed. In Chromium, motion is blocked over http. Over https the page is secure and the game connects. |
+| **Simulator** | In iOS 18.1, joining, returning to a seat and the tap fallback work over http, and Safari refuses motion without asking. Over https, Safari showed an internal error instead of its certificate warning. The cause is unknown. |
+| **Physical** | Steve tested one phone. Over http it joined and said the browser blocked motion. After restarting with `--https` and rejoining, motion worked. The model, system and browser weren't recorded. |
+
+One phone doesn't show that other devices, several phones at once, long sessions or play without internet will work.
 
 **Limits found.**
 
-- **Motion needs https.** On the normal http link, iPhone Safari refuses motion without asking the player. This was seen in the iOS 18.1 simulator, and Chromium blocks it too. `--https` exists for testing only. It works in Chromium. In the simulator, Safari showed an internal error instead of its certificate warning, so use on a real iPhone is unproven. Motion games need a decision about this before Milestone 3 relies on them. Every motion game already needs a touch version (Q318).
+- **Motion needs https.** Browsers share motion only with secure pages, so it can't work on the normal link. Q370 A accepts this for now.
 - **Phones can fall asleep.** Keeping the screen awake also needs https. A sleeping phone shows as disconnected and returns to its seat when it wakes.
 - **Connection limits are guesses.** Good, fair and poor need tuning on real Wi-Fi.
 
-**Not tested.** Real phones, real Wi-Fi, a TV seen from the couch and play without internet. The [guide](greybox-guide.md) lists the checks.
+**Not tested.** Four phones together, Wi-Fi from the seating area, a TV seen from the couch and play without internet. The [guide](greybox-guide.md#your-four-phone-test--about-25-minutes) lists the checks. All are still outstanding.
 
-**Not built yet.** The rest of the Q326 recovery menu, replacement phones, the host's phone panel (Q262), the 84-space board and everything in later stages. Saves from Stage 1 won't load, because the rules version changed.
+**Not built yet.** The rest of the Q326 recovery menu, replacement phones, the host's phone panel (Q262), the 84-space board and everything in later stages.
 
-**For Stage 3.** Do the four-phone test first. Then replace the 12-space board with the 84-space schematic, keeping the same turn, choice and recovery flow. Add path choices as pending decisions so they recover the way star purchases do.
+**For Stage 3.** Do the four-phone test first. Then replace the 12-space board with the 84-space schematic, keeping the same turn, choice and recovery flow. Add path choices as pending decisions so they recover, and can be handed to a teammate, the way star purchases do.
 
 ## Stage 1 · Match foundation · Complete
 
@@ -67,7 +89,7 @@ The [roadmap](roadmap.md#2-playable-greybox) sets the scope and rehearsal requir
 - [Round 39](round-39/README.md) completed the audit and all seven stages. The [reuse map and replay instructions](round-39/MILESTONE-1.md) separate tested rules from bot policies. All 83 tests passed at completion. The Round 38 baseline and eight Stage 6 studies reproduced.
 - [Stage 7 findings](round-39/STAGE-7.md) support keeping 15 starting coins, first star 15, +2 rise, 4/6 scheduled prizes, three awards and 40 rounds as trial controls. Retain Stage 6 unchanged for historical comparisons. Use Q365 B and Q366 B for the playable trial.
 - The later rehearsal targets four people in two pairs for ten rounds. Record when the first star sells, waits, award reversals and player understanding of fixed odds. Both eleven-player layouts were simulated. Release scope remains 3–10.
-- If evidence exposes a genuine product conflict, ask **Q370** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
+- If evidence exposes a genuine product conflict, ask **Q371** with lettered options, tradeoffs and a recommendation. Wait for Steve before changing an agreed rule.
 
 ## Milestone 1 constraints · historical record
 

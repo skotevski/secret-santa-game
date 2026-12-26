@@ -1,6 +1,6 @@
 # Handoff: Team Board Game ("secret-santa-game")
 
-> **Current board planning** · Start with [the design handoff](docs/handoff.md) and [roadmap](docs/roadmap.md). Milestone 1 is complete. Milestone 2 Stage 2, the greybox lobby and teams, is built and awaiting review. Play it with the [greybox guide](docs/greybox-guide.md). The notes below describe the original game and its historical branches.
+> **Current board planning** · Start with [the design handoff](docs/handoff.md) and [roadmap](docs/roadmap.md). Milestone 1 is complete. Milestone 2 Stage 2, the greybox lobby and teams, is built and awaiting final review. Play it with the [greybox guide](docs/greybox-guide.md). The notes below describe the original game and its historical branches.
 
 The game is a Mario Party-style party board game. A laptop runs the server and its browser is the shared TV screen, and phones on the same Wi-Fi are the controllers. Teams of up to two share coins and stars.
 

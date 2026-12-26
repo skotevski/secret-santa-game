@@ -1,6 +1,6 @@
 # Board design
 
-[Current rules and next steps through Q369](handoff.md) · [Original Stage 1 brief](astra-prompt.md)
+[Current rules and next steps through Q370](handoff.md) · [Original Stage 1 brief](astra-prompt.md)
 
 [Open the Round 38 browser simulator](round-38/board.html)
 
@@ -1456,11 +1456,12 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 
 **Carry into the greybox.** Keep current economy settings. Trial more team scoring within the 60/40 participation mix and prioritise people who waited longest in automatic selections. Test ten rounds with two pairs. Check star purchases, awards and time between decisions. Eleven-player results cover both arrangements in simulation only. The [seven stages](roadmap.md#approved-greybox-stages) are approved. Stage 1 implementation is reviewed separately.
 
-## Greybox Stage 2 · Missing players
+## Greybox Stage 2 · Missing players and phone motion
 
 - **Q367 B · Roll for them.** When the host stops waiting for a disconnected player's turn, the host rolls and the pawn moves as usual.
-- **Q368 · Teammate or wait.** At a star choice, the host can let a teammate answer or keep waiting. The game never decides by itself.
+- **Q368 · Teammate or wait.** At a star choice, the host can let a teammate answer or keep waiting. The game never decides by itself. Permission covers that one decision.
 - **Q369 A · Roll for them.** The host can roll a missing player's opening die.
+- **Q370 A · Keep http joining.** Phone motion needs a secure page, so it works only in the optional `--https` test mode for now. Every motion game needs a comparable touch version. [Decide again before Stage 6](roadmap.md#motion-decision-before-stage-6).
 
 ## Earlier sketches
 
