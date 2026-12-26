@@ -48,7 +48,7 @@ type Choice = MatchDecision & {
   seat: number;
   pawn: number;
   /**
-   * The host has let a teammate answer this decision while its player is missing (Q368). It lives and ends
+   * The host has let a teammate answer this decision while its player is missing (Q368, Q371). It lives and ends
    * with the decision, so permission for one can never carry over to the next.
    */
   cover: boolean;
@@ -67,8 +67,13 @@ interface Turn {
   stepsLeft: number;
   todo: Todo[];
   events: TurnEvent[];
-  /** Events from before the last time the turn stopped for someone. Screens have already played these. */
+  /** Events from before the last roll or answer. Screens have already played these. */
   seen: number;
+  /**
+   * When every screen has shown the events since then, or null once that time has come. Until it is null,
+   * nobody can roll, answer or end the turn, whatever their own device shows or claims.
+   */
+  readyAt: number | null;
 }
 
 /** The team wheel, from locking the roster until the match ends. */
@@ -322,6 +327,8 @@ export class MatchEngine {
               stepsLeft: play.turn.stepsLeft,
               from: play.turn.from,
               events: structuredClone(play.turn.events),
+              seen: play.turn.seen,
+              readyAt: play.turn.readyAt,
               endsAt: s.endsAt,
             }
           : null,
@@ -368,7 +375,7 @@ export class MatchEngine {
       const { id, seat: chooser, pawn } = play.choice;
       me.choice = { ...decisionOf(play.choice), id, playerId: play.seats[chooser - 1], pawn };
     }
-    if (!running) return me;
+    if (!running || play.turn.readyAt !== null) return me;
     const mine = currentMove(play).seat === seat;
     if (phase === 'intro' && !player.ready) me.actions.push('ready');
     if (me.openingDie) me.actions = ['openingRoll'];
@@ -411,11 +418,13 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       for (const p of s.players) p.connected = false;
       s.recovered = isActive(s);
       syncPause(s);
+      skipPlayback(s);
       return { ok: true };
     case 'tick':
       if (!timerRunning(s)) return { ok: true, unchanged: true };
       // Otherwise only the clock moves on, so a restart knows how much of the timer was used.
-      if (timerDue(s, s.now)) {
+      if (s.play && playbackOver(s, s.now)) s.play.turn.readyAt = null;
+      if (s.endsAt !== null && s.now >= s.endsAt) {
         if (s.phase === 'order') beginTurn(s, s.play!, 1);
         else if (s.phase === 'scheduledGame') finishRound(s, s.play!);
         else nextTurn(s, s.play!);
@@ -504,6 +513,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       const { play } = s;
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
       rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireShown(play);
       const playerId = play.seats[currentMove(play).seat - 1];
       requireMissing(s, playerId);
       note(s, `The host rolls for ${nameOf(s, playerId)}`);
@@ -572,6 +582,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'awaitRoll', 'wrong_phase');
+      requireShown(play);
       return roll(s, play, playerId);
     }
     case 'answer': {
@@ -579,7 +590,9 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       rule(choice && cmd.choiceId === choice.id, 'stale');
       rule(mayAnswer(s, play, playerId), 'not_your_choice');
       rule((choice.options as string[]).includes(cmd.option), 'invalid_option');
+      requireShown(play);
       play.choice = null;
+      play.turn.seen = play.turn.events.length;
       settle(s, play, choice, cmd.option);
       return proceed(s, play);
     }
@@ -587,6 +600,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'handoff', 'wrong_phase');
+      requireShown(play);
       return nextTurn(s, play);
     default:
       rule(false, 'unknown_command');
@@ -660,7 +674,7 @@ function openingRoll(s: MatchState, playerId: PlayerId, die: number): void {
   s.endsAt = s.now + MATCH_RULES.orderMs;
 }
 
-const newTurn = (turnId: number, from: SpaceId): Turn => ({ turnId, from, roll: null, stepsLeft: 0, todo: [], events: [], seen: 0 });
+const newTurn = (turnId: number, from: SpaceId): Turn => ({ turnId, from, roll: null, stepsLeft: 0, todo: [], events: [], seen: 0, readyAt: null });
 
 function beginTurn(s: MatchState, play: Play, turnId: number): void {
   const { race } = play;
@@ -679,6 +693,7 @@ function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
   play.turn.roll = face;
   play.turn.stepsLeft = face;
+  play.turn.seen = play.turn.events.length;
   play.turn.events.push({ type: 'roll', face });
   note(s, `${nameOf(s, playerId)} rolled ${face}`);
   proceed(s, play);
@@ -696,13 +711,12 @@ function proceed(s: MatchState, play: Play): void {
     }
     if (turn.roll === null) {
       s.phase = 'awaitRoll';
-      turn.seen = turn.events.length;
-      return;
+      return showFirst(s, turn);
     }
     if (turn.stepsLeft === 0) {
       s.phase = 'handoff';
-      s.endsAt = s.now + playbackMs(turn.events.slice(turn.seen)) + MATCH_RULES.handoffMs;
-      turn.seen = turn.events.length;
+      showFirst(s, turn);
+      s.endsAt = (turn.readyAt ?? s.now) + MATCH_RULES.handoffMs;
       return;
     }
     const exits = exitsFrom(race.board, race.pawns[pawn]);
@@ -715,8 +729,27 @@ function ask(s: MatchState, play: Play, decision: MatchDecision): void {
   const { pawn, seat, turn } = currentMove(play);
   const number = ++play.decisions;
   play.choice = { ...decision, id: `${turn}/${decision.kind}/${number}`, number, seat, pawn, cover: false };
-  play.turn.seen = play.turn.events.length;
   s.phase = 'choice';
+  showFirst(s, play.turn);
+}
+
+/** The turn has stopped for someone. Holds them back until the screens have shown how it got here. */
+function showFirst(s: MatchState, turn: Turn): void {
+  const ms = playbackMs(turn.events.slice(turn.seen));
+  turn.readyAt = ms ? s.now + ms : null;
+}
+
+const requireShown = (play: Play) => rule(play.turn.readyAt === null, 'still_moving');
+
+/**
+ * After a restart every screen starts from the settled board, so there is nothing left to wait for. The end of
+ * the turn moves up by the same amount, which leaves the usual five seconds.
+ */
+function skipPlayback(s: MatchState): void {
+  const turn = s.play?.turn;
+  if (!turn || turn.readyAt === null) return;
+  if (s.endsAt !== null) s.endsAt -= turn.readyAt - (s.pausedAt ?? s.now);
+  turn.readyAt = null;
 }
 
 /** Applies the answer to a decision. The turn then carries on by itself. */
@@ -931,7 +964,7 @@ function upNext(s: MatchState, play: Play): PlayerId | null {
 function mayAnswer(s: MatchState, play: Play, playerId: PlayerId): boolean {
   const chooser = play.seats[play.choice!.seat - 1];
   if (chooser === playerId) return true;
-  return play.choice!.cover && !isConnected(s, chooser) && teamOf(s, chooser) === teamOf(s, playerId);
+  return play.choice!.cover && !isConnected(s, chooser) && isConnected(s, playerId) && teamOf(s, chooser) === teamOf(s, playerId);
 }
 
 function waitingFor(s: MatchState): PlayerId[] {
@@ -1003,20 +1036,26 @@ function pauseReason(s: MatchState): MatchPauseReason | null {
   return s.pausedByHost ? 'host' : null;
 }
 
+const readyAt = (s: MatchState) => s.play?.turn.readyAt ?? null;
+
 function timerRunning(s: MatchState): boolean {
-  return s.endsAt !== null && !pauseReason(s);
+  return (s.endsAt !== null || readyAt(s) !== null) && !pauseReason(s);
 }
+
+const playbackOver = (s: MatchState, now: number) => now >= (readyAt(s) ?? Infinity);
 
 function timerDue(s: MatchState, now: number): boolean {
-  return timerRunning(s) && now >= s.endsAt!;
+  return timerRunning(s) && (playbackOver(s, now) || now >= (s.endsAt ?? Infinity));
 }
 
-/** Freezes the running timer while paused by moving its deadline on by the length of the pause. */
+/** Freezes the running timers while paused by moving their deadlines on by the length of the pause. */
 function syncPause(s: MatchState): void {
   if (pauseReason(s)) {
     s.pausedAt ??= s.now;
   } else if (s.pausedAt !== null) {
-    if (s.endsAt !== null) s.endsAt += s.now - s.pausedAt;
+    const paused = s.now - s.pausedAt;
+    if (s.endsAt !== null) s.endsAt += paused;
+    if (s.play && s.play.turn.readyAt !== null) s.play.turn.readyAt += paused;
     s.pausedAt = null;
   }
 }

@@ -6,13 +6,12 @@ import type { CommandResult } from '../../shared/types';
 import { engine, PhoneMuteToggle, sfx } from '../audio';
 import { EndedScreen, StatusPill } from '../common';
 import type { ConnStatus } from '../connection';
-import { useReducedMotion } from '../board/useBoardAnimation';
 import { useCountdown } from '../countdown';
 import { ordinal, safeGet, safeSet, tokenKey } from '../PhoneApp';
 import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { Decision, PhoneBoard } from './board/PhoneBoard';
-import { usePlayback } from './board/playback';
+import { shownTotals, usePlayback, type Playback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 
@@ -178,12 +177,15 @@ function Player({
   const mates = team ? team.members.filter((id) => id !== me.playerId && id !== hidden).map((id) => nameOf(s, id)) : [];
   const { turn } = s;
   const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
-  // The TV is still showing the move, so its next question would come too soon.
-  const { busy: moving, done } = usePlayback(s, { reduced: useReducedMotion(), frames: false });
+  // The TV is still showing the move, so its next question would come too soon. The match decides when that is
+  // over, the same for every phone, and takes no action before then.
+  const play = usePlayback(s, { frames: false });
+  const { busy: moving, done } = play;
+  const totals = team && shownTotals(s, play, me.team!);
   const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'handoff';
 
   // Sound and vibration the moment this phone is needed.
-  const needed = moving ? null : can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
+  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -355,7 +357,7 @@ function Player({
       {team && s.round > 0 && (
         <div className="phone-stats" data-testid="my-stats">
           <span>
-            ★ {team.stars} · {team.coins} coins
+            ★ {totals!.stars} · {totals!.coins} coins
           </span>
           <span>
             Round {s.round}/{s.totalRounds}
@@ -376,8 +378,8 @@ function Player({
       )}
       {s.round > 0 && s.phase !== 'finished' && (
         <>
-          <PhoneBoard s={s} me={me} getSocket={getSocket} />
-          <MyTeam s={s} me={me} />
+          <PhoneBoard s={s} me={me} scene={play.scene} getSocket={getSocket} />
+          <MyTeam s={s} me={me} play={play} />
           <details className="gb-card">
             <summary>How to play</summary>
             <HowToPlay s={s} />
@@ -415,28 +417,32 @@ function Waiting({ s, me, text }: { s: MatchPublicState; me: MatchPrivateState; 
 }
 
 /** Which pawns this player decides for now, where they are, and when each team moves. */
-function MyTeam({ s, me }: { s: MatchPublicState; me: MatchPrivateState }) {
+function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; play: Playback }) {
+  const { scene } = play;
   const team = s.teams[me.team!];
   return (
     <section className="gb-card" data-testid="team-info">
       <ul className="gb-pawns">
         {team.pawns.map((p) => (
           <li key={p.id} data-testid={`my-pawn-${pawnLetter(p.id)}`}>
-            <TeamMark team={team} pawn={p.id} /> {spaceName(p.space)}
+            <TeamMark team={team} pawn={p.id} /> {spaceName(scene.pawns[p.id])}
             {me.pawns.includes(p.id) && <b className="gb-yours">Yours</b>}
           </li>
         ))}
       </ul>
       <p>
-        ★ The star costs {s.star!.price} coins{s.star!.next ? '. The next one is showing.' : '.'}
+        ★ The star costs {scene.star.price} coins{scene.star.next ? '. The next one is showing.' : '.'}
       </p>
       <ol className="gb-mini-order">
-        {s.order.map((t) => (
-          <li key={t} className={s.turn?.team === t ? 'active' : ''}>
-            <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {s.teams[t].stars} · {s.teams[t].coins} coins</span>
-            {s.teams[t].controllers.some((id) => !isOnline(s, id)) && <span className="dot off" title="A phone is disconnected" />}
-          </li>
-        ))}
+        {s.order.map((t) => {
+          const { coins, stars } = shownTotals(s, play, t);
+          return (
+            <li key={t} className={s.turn?.team === t ? 'active' : ''}>
+              <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {stars} · {coins} coins</span>
+              {s.teams[t].controllers.some((id) => !isOnline(s, id)) && <span className="dot off" title="A phone is disconnected" />}
+            </li>
+          );
+        })}
       </ol>
     </section>
   );

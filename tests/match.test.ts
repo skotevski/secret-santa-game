@@ -47,11 +47,14 @@ function rollForOrder(m: MatchEngine) {
 const host = (m: MatchEngine, command: object, commandId = `h${++ids}`) => m.hostCommand({ commandId, command }, m.clock);
 const play = (m: MatchEngine, id: string, command: object, commandId = `c${++ids}`) =>
   m.playerCommand(id, { commandId, command }, m.clock);
+/** Lets the screens finish showing the move so far. */
+const show = (m: MatchEngine) => void (m.publicState().turn?.readyAt && m.tick(m.publicState().turn!.readyAt!));
 const active = (m: MatchEngine) => m.publicState().turn!.activePlayerId;
 const wallet = (m: MatchEngine, team: number) => m.publicState().teams[team].coins;
 
 /** Takes the obvious next step. Heads for the star, and buys or passes on it according to `buy`. */
 function step(m: MatchEngine, buy: (choiceId: string) => boolean = () => true) {
+  show(m);
   const s = m.publicState();
   if (s.phase === 'scheduledGame') return host(m, { type: 'finishRound', round: s.round });
   const me = m.privateState(s.choice?.playerId ?? active(m))!;
@@ -69,6 +72,7 @@ function untilStar(options: Parameters<typeof started>[0] = {}) {
   const game = started({ rounds: 40, ...options });
   for (let i = 0; i < 2000 && game.m.publicState().choice?.kind !== 'star'; i++) step(game.m);
   expect(game.m.publicState().choice?.kind).toBe('star');
+  show(game.m);
   return game;
 }
 
@@ -92,6 +96,7 @@ describe('a team turn', () => {
     expect(landings).toMatchObject([{ space: path.at(-1) }]);
     expect(s.teams[team].coins).toBe(15 + landings[0].coins);
     expect(s.phase).toBe('handoff');
+    show(m);
     expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: true });
     expect(m.publicState().turn!.turnId).toBe(turnId + 1);
     expect(m.publicState().turn!.team).not.toBe(team);
@@ -160,14 +165,13 @@ describe('a team turn', () => {
     const at = m.clock;
     expect(m.tick(at + 600_000)).toBe(false);
     expect(m.publicState().phase).toBe('choice');
-    let seen = 0;
-    while (m.publicState().phase === 'choice') {
-      seen = m.publicState().turn!.events.length;
-      step(m, () => false);
-    }
-    const { endsAt, turnId, events } = m.publicState().turn!;
+    while (m.publicState().phase === 'choice') step(m, () => false);
+    const { endsAt, turnId, events, seen, readyAt } = m.publicState().turn!;
     // The five seconds begin once the TV has shown the rest of the move.
-    expect(endsAt).toBe(m.clock + playbackMs(events.slice(seen)) + MATCH_RULES.handoffMs);
+    expect(readyAt).toBe(m.clock + playbackMs(events.slice(seen)));
+    expect(endsAt).toBe(readyAt! + MATCH_RULES.handoffMs);
+    expect(m.tick(readyAt!)).toBe(true);
+    expect(m.publicState().turn).toMatchObject({ turnId, readyAt: null, endsAt });
     expect(m.tick(endsAt! - 1)).toBe(false);
     expect(m.tick(endsAt!)).toBe(true);
     expect(m.publicState().turn?.turnId).not.toBe(turnId);
@@ -306,6 +310,7 @@ describe('saving', () => {
   it('a crash during the handoff gives back at most a second', () => {
     const { m } = started();
     while (m.publicState().phase !== 'handoff') step(m);
+    show(m);
     const from = m.checkpoint();
     const saved: MatchInput[] = [];
     m.onSave = (input) => saved.push(structuredClone(input));

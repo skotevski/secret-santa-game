@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { rmSync } from 'node:fs';
@@ -38,7 +38,8 @@ export class Greybox {
 
   async start(): Promise<void> {
     this.process = spawn('node', ['dist/server.js', '--greybox', '--port', String(this.port), '--address', '127.0.0.1'], {
-      env: { ...process.env, HOST_KEY, DATA_DIR: this.dataDir },
+      // The same dice every time. With this seed the first turn can reach the centre lever, and the sixth a star.
+      env: { ...process.env, HOST_KEY, DATA_DIR: this.dataDir, GAME_SEED: '1' },
       stdio: 'ignore',
     });
     await expect(async () => expect((await fetch(this.url)).ok).toBe(true)).toPass({ timeout: 15_000 });
@@ -193,3 +194,12 @@ export class Greybox {
     throw new Error(`nobody reached a ${stopAt} choice`);
   }
 }
+
+export const test = base.extend<{ game: Greybox }>({
+  game: async ({ browser }, use, info) => {
+    const game = new Greybox(browser, info);
+    await game.start();
+    await use(game);
+    await game.close();
+  },
+});

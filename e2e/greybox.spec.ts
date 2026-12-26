@@ -1,15 +1,6 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { exitsFrom, initialBoard, LEVERS } from '../src/shared/board';
-import { Greybox } from './greybox.helpers';
-
-const test = base.extend<{ game: Greybox }>({
-  game: async ({ browser }, use, info) => {
-    const game = new Greybox(browser, info);
-    await game.start();
-    await use(game);
-    await game.close();
-  },
-});
+import { test } from './greybox.helpers';
 
 const NAMES = ['Ana', 'Ben', 'Cy', 'Dot', 'Eli', 'Fay', 'Gus', 'Hal', 'Ivy', 'Jo'];
 
@@ -267,48 +258,46 @@ test('a crash at a fork and at a lever brings back the same question', async ({ 
   }
 });
 
-test('looking at the board on a phone is private until the active player shares it', async ({ game }) => {
-  const tv = await game.openTv();
-  await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
-  await game.toRoundOne();
-  const name = await game.active();
-  const other = game.phones.find((p) => p.name !== name)!.page;
-  const view = () => tv.getByTestId('board').getAttribute('viewBox');
-  const overview = (await view())!;
-  for (const page of [other, game.phone(name)]) {
-    await page.getByTestId('phone-board').locator('summary').click();
-    await page.getByTestId('zoom-in').click();
-    await page.getByTestId('find-star').click();
-    await page.getByTestId('phone-board-view').locator('[data-space=start]').first().dispatchEvent('pointerdown', { clientX: 5, clientY: 5, pointerId: 1 });
-    await expect(page.getByTestId('phone-board-view').locator('svg')).not.toHaveAttribute('viewBox', '0 0 1600 900');
-    expect(await view()).toBe(overview);
-  }
-  await expect(other.getByTestId('look-around')).toHaveCount(0);
-  const page = game.phone(name);
-  await page.getByTestId('look-around').click();
-  await expect(tv.getByTestId('looking')).toHaveText(`${name} is looking around`);
-  await expect.poll(view).not.toBe(overview);
-  await page.getByTestId('look-around').click();
-  await expect(tv.getByTestId('looking')).toBeHidden();
-  await expect.poll(view).toBe(overview);
+for (const kind of ['route', 'lever'] as const) {
+  const [about, first] = kind === 'route' ? ['The road decision', 'way-1'] : ['The lever decision', 'pull'];
 
-  // A phone that drops out while steering lets go of the TV.
-  await page.getByTestId('look-around').click();
-  await expect.poll(view).not.toBe(overview);
-  await page.goto('about:blank');
-  await expect.poll(view).toBe(overview);
-});
+  test(`a missing player's ${kind} decision waits, until the host lets a teammate answer that one`, async ({ game }) => {
+    const tv = await game.openTv();
+    await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
+    await game.toRoundOne();
+    const name = await game.playUntil(kind, LEVERS.platform);
+    const gone = game.phone(name);
+    const url = gone.url();
+    await gone.goto('about:blank');
+    await expect(tv.getByTestId('missing')).toContainText(`${about} will wait for ${name}. You can also let a teammate answer this one.`);
+    const question = `${kind}-choice`;
+    const mate = (await tv.getByTestId('let-teammate').textContent())!.replace(/^Let (.*) answer$/, '$1');
+    for (const p of game.phones) if (p.name !== name) await expect(p.page.getByTestId(question)).toHaveCount(0);
 
-test('a missing player\'s road choice waits for them, with no way round it', async ({ game }) => {
-  const tv = await game.openTv();
-  await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
-  await game.toRoundOne();
-  const name = await game.playUntil('route');
-  await game.phone(name).goto('about:blank');
-  await expect(tv.getByTestId('missing')).toContainText(`The game will wait for ${name} to choose.`);
-  await expect(tv.getByTestId('let-teammate')).toHaveCount(0);
-  for (const p of game.phones) if (p.name !== name) await expect(p.page.getByTestId('route-choice')).toHaveCount(0);
-});
+    // Coming back takes the decision back, even after the host allowed a teammate.
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId(question)).toContainText(`Decide for ${name}`);
+    await expect(tv.getByTestId('missing')).toContainText(`${mate} can answer this one for them now.`);
+    await gone.goto(url);
+    await expect(gone.getByTestId(question)).toBeVisible();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    await expect(tv.getByTestId('missing')).toBeHidden();
+
+    // Gone again: it takes a new permission, and only the teammate's phone asks.
+    await gone.goto('about:blank');
+    await expect(tv.getByTestId('let-teammate')).toBeVisible();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId(question)).toBeVisible();
+    for (const p of game.phones) if (p.name !== name && p.name !== mate) await expect(p.page.getByTestId(question)).toHaveCount(0);
+    await game.phone(mate).getByTestId(first).click();
+    await expect(game.phone(mate).getByTestId(question)).toHaveCount(0);
+    if (kind === 'lever') await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '1');
+    // Whatever comes next in this turn is the missing player's again.
+    await expect(tv.getByTestId('headline')).toHaveText(new RegExp(`^${name}(:| is done)|to roll$`), { timeout: 10_000 });
+    for (const p of game.phones) if (p.name !== name) for (const id of ['star-choice', 'lever-choice', 'route-choice']) await expect(p.page.getByTestId(id)).toHaveCount(0);
+  });
+}
 
 test('a teammate can answer a star choice once the host allows it', async ({ game }) => {
   const tv = await game.openTv();
@@ -557,7 +546,23 @@ for (const { tv: size, phone, players, trio } of [
     const puller = await game.playUntil('lever', LEVERS.platform);
     await tv.screenshot({ path: info.outputPath('tv-8-lever.png') });
     await game.phone(puller).screenshot({ path: info.outputPath('phone-8-lever.png') });
-    await expectReadable(game.phone(puller), ['pull', 'leave'], 13);
+    const comparison = ['lever-preview', 'far-A', 'far-B', 'pull', 'leave'];
+    await expectReadable(game.phone(puller), comparison, 13);
+
+    // The same comparison on a teammate's phone, with a line saying whose decision it is.
+    const url = game.phone(puller).url();
+    await game.phone(puller).goto('about:blank');
+    await expect(tv.getByTestId('let-teammate')).toBeVisible();
+    await tv.screenshot({ path: info.outputPath('tv-8-missing.png') });
+    await expectReadable(tv, ['board', 'headline', 'missing', 'let-teammate'], 16);
+    await expectAllScores(tv);
+    const mate = (await tv.getByTestId('let-teammate').textContent())!.match(/^Let (\w+)/)![1];
+    await tv.getByTestId('let-teammate').click();
+    await expect(game.phone(mate).getByTestId('lever-choice')).toContainText(`Decide for ${puller}`);
+    await game.phone(mate).screenshot({ path: info.outputPath('phone-8-teammate.png') });
+    await expectReadable(game.phone(mate), comparison, 13);
+    await game.phone(puller).goto(url);
+    await expect(game.phone(puller).getByTestId('lever-choice')).toBeVisible();
     await game.finishTurn(puller);
 
     if (await tv.getByTestId('finish-round').isVisible()) await tv.getByTestId('finish-round').click();

@@ -35,6 +35,7 @@ const GREYBOX_ERRORS: Record<string, string> = {
   player_is_back: 'They just reconnected, so they can do it themselves.',
   no_teammate: 'No teammate is connected to answer.',
   not_your_choice: 'That decision is not yours.',
+  still_moving: 'Watch the TV. The move is still being shown.',
   save_failed: 'The game could not save that, so nothing changed. Try again.',
   internal_error: 'Something went wrong on the game server. Try again.',
 };

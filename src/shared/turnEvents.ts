@@ -39,4 +39,8 @@ export function eventMs(event: TurnEvent): number {
   }
 }
 
-export const playbackMs = (events: readonly TurnEvent[]): number => events.reduce((ms, e) => ms + eventMs(e), 0);
+/** Extra time after the last event, so a screen that hears about it a little late still shows all of it. */
+export const SETTLE_MS = 250;
+
+/** How long a screen needs to show all of these, and nothing if there are none. */
+export const playbackMs = (events: readonly TurnEvent[]): number => (events.length ? events.reduce((ms, e) => ms + eventMs(e), SETTLE_MS) : 0);

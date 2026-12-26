@@ -61,7 +61,7 @@ export const LEVER_NAMES: Record<LeverId, { name: string; pull: string; effect: 
   platform: {
     name: 'platform lever',
     pull: 'Turn the platform',
-    effect: 'The centre turns a quarter clockwise and swaps its two exits. Pawns and stars on it ride along.',
+    effect: 'The centre turns a quarter and swaps its exits. Pawns and stars on it ride along.',
   },
   bridge: { name: 'bridge lever', pull: 'Reverse the bridge', effect: 'The west bridge runs the other way.' },
 };

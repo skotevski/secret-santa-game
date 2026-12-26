@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { afterPull, initialBoard, START, type BoardState, type SpaceId } from '../../../shared/board';
 import type { MatchPublicState } from '../../../shared/match';
-import { eventMs, type TurnEvent } from '../../../shared/turnEvents';
+import { eventMs, SETTLE_MS, type TurnEvent } from '../../../shared/turnEvents';
 
 /** What the board shows. It trails behind the match while a move is being played back. */
 export interface Scene {
@@ -35,13 +35,29 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
   }
 }
 
-interface Player {
-  turnId: number | null;
-  scene: Scene;
-  /** Events of this turn that have finished. */
-  played: number;
-  /** When the current event began. */
-  began: number;
+/** The scene when the turn began, worked back from how things are now. */
+export function sceneBefore(s: MatchPublicState): Scene {
+  const { events, from, pawn } = s.turn!;
+  const now = sceneOf(s);
+  const pulls = events.flatMap((e) => (e.type === 'lever' && e.pulled ? [e.lever] : []));
+  const sale = events.findIndex((e) => e.type === 'star' && e.result === 'bought');
+  const sold = events[sale];
+  const preview = events.findIndex((e) => e.type === 'preview');
+  let { star } = now;
+  if (sold?.type === 'star' && sold.result === 'bought') {
+    // A star is always bought where the pawn stands, and its successor is always showing by then.
+    const site = events.slice(0, sale).reduce((at, e) => (e.type === 'step' ? e.to : at), from);
+    star = { site, price: sold.price, next: preview >= 0 && preview < sale ? null : sold.site };
+  } else if (preview >= 0) star = { ...star, next: null };
+  return {
+    board: {
+      quarter: (now.board.quarter + 4 - (pulls.filter((l) => l === 'platform').length % 4)) % 4,
+      bridgeReversed: now.board.bridgeReversed !== (pulls.filter((l) => l === 'bridge').length % 2 === 1),
+      locked: now.board.locked.filter((l) => !pulls.includes(l)),
+    },
+    pawns: now.pawns.map((at, id) => (id === pawn ? from : at)),
+    star,
+  };
 }
 
 export interface Playback {
@@ -49,62 +65,88 @@ export interface Playback {
   /** The event on screen now, and how far through it is from 0 to 1. */
   event: TurnEvent | null;
   progress: number;
-  /** Something is still moving, so nobody should be asked anything yet. */
+  /** The move is still being shown, so nobody can be asked anything yet. */
   busy: boolean;
   /** Events of this turn that have finished. */
   done: TurnEvent[];
   /** Events still to come, including the one on screen. */
   pending: TurnEvent[];
+  /** When `event` gives way to the next one, on the server's clock. */
+  until: number;
 }
 
 /**
- * Plays the turn's events one after another. Display only: the match has already settled them. A fresh page, a
- * new turn and reduced motion go straight to how things are now.
+ * What to show at `clock`, on the server's clock. The timeline belongs to the match and ends at `readyAt`, so
+ * every screen is at the same point of it, including one that was just opened.
+ */
+export function playbackAt(s: MatchPublicState, clock: number): Playback {
+  const { turn } = s;
+  if (!turn || turn.readyAt === null) return { scene: sceneOf(s), event: null, progress: 0, busy: false, done: turn?.events ?? [], pending: [], until: Infinity };
+  const { events, seen, pawn } = turn;
+  let at = events.length - 1;
+  let until = turn.readyAt - SETTLE_MS;
+  for (; at > seen && clock < until - eventMs(events[at]); at--) until -= eventMs(events[at]);
+  const event = events[at];
+  const done = events.slice(0, at);
+  // The next star stays up for as long as everyone is told to look at it.
+  const scene = (event.type === 'preview' ? events.slice(0, at + 1) : done).reduce((x, e) => applyEvent(x, e, pawn), sceneBefore(s));
+  const progress = Math.min(1, Math.max(0, 1 - (until - clock) / eventMs(event)));
+  return { scene, event, progress, busy: true, done, pending: events.slice(at), until };
+}
+
+/** The server's clock as this device knows it. It can only be behind, by the time a message takes to arrive. */
+function useServerClock(s: MatchPublicState): () => number {
+  const offset = useRef<number | null>(null);
+  const heard = useRef<MatchPublicState | null>(null);
+  if (heard.current !== s) {
+    heard.current = s;
+    const late = performance.now() - s.serverNow;
+    // The quickest message is the best guide. A much later one means a clock was changed or the device slept.
+    if (offset.current === null || late < offset.current || late > offset.current + 500) offset.current = late;
+  }
+  return () => performance.now() - offset.current!;
+}
+
+/**
+ * Plays the turn's events one after another. Display only: the match has already settled them. Reduced motion
+ * shows the same events for the same time, each as a still picture.
  *
  * `frames` redraws on every frame. Without it, the caller only hears when each event begins.
  */
-export function usePlayback(s: MatchPublicState, { reduced, frames }: { reduced: boolean; frames: boolean }): Playback {
+export function usePlayback(s: MatchPublicState, { reduced = false, frames }: { reduced?: boolean; frames: boolean }): Playback {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const player = useRef<Player | null>(null);
-  const events = s.turn?.events ?? [];
-  const turnId = s.turn?.turnId ?? null;
-  const now = performance.now();
-
-  let p = player.current;
-  // A turn first heard of partway through isn't replayed, because its beginning is unknown.
-  if (!p || p.turnId !== turnId || reduced || p.played > events.length)
-    p = player.current = { turnId, scene: sceneOf(s), played: events.length, began: Infinity };
-  if (p.began === Infinity) p.began = now;
-  // Time that passed in the background is made up at once.
-  while (p.played < events.length && now - p.began >= eventMs(events[p.played])) {
-    p.began += eventMs(events[p.played]);
-    p.scene = applyEvent(p.scene, events[p.played], s.turn!.pawn);
-    p.played++;
-  }
-  const busy = p.played < events.length;
-  if (!busy) {
-    p.scene = sceneOf(s);
-    p.began = Infinity;
-  }
-  const { played, began } = p;
+  const clock = useServerClock(s);
+  const now = s.pausedAt ?? clock();
+  const play = playbackAt(s, now);
+  const { busy, until, pending } = play;
+  const running = busy && s.pausedAt === null;
+  const smooth = frames && !reduced;
 
   useEffect(() => {
-    if (!busy) return;
-    if (frames) {
+    if (!running) return;
+    if (smooth) {
       const id = requestAnimationFrame(redraw);
       return () => cancelAnimationFrame(id);
     }
-    const id = setTimeout(redraw, Math.max(0, began + eventMs(events[played]) - performance.now()));
+    // The last event stays up until the match says it is ready.
+    if (pending.length < 2) return;
+    const id = setTimeout(redraw, Math.max(0, until - now) + 1);
     return () => clearTimeout(id);
   });
 
-  const event = busy ? events[played] : null;
-  return {
-    scene: p.scene,
-    event,
-    progress: event ? Math.min(1, (now - began) / eventMs(event)) : 0,
-    busy,
-    done: events.slice(0, played),
-    pending: events.slice(played),
-  };
+  return reduced && busy ? { ...play, progress: 1 } : play;
+}
+
+/** A team's coins and stars as far as the board has shown why they changed. */
+export function shownTotals(s: MatchPublicState, { pending }: Playback, team: number): { coins: number; stars: number } {
+  let { coins, stars } = s.teams[team];
+  if (s.turn?.team !== team) return { coins, stars };
+  for (const e of pending) {
+    if (e.type === 'land') coins -= e.coins;
+    if (e.type === 'star' && e.result === 'bought') {
+      coins += e.price;
+      stars--;
+    }
+  }
+  return { coins, stars };
 }

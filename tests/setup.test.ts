@@ -39,7 +39,15 @@ class Table {
   host(command: object, commandId = `h${++ids}`) {
     return this.m.hostCommand({ commandId, command }, this.m.clock);
   }
+  /** Lets the screens finish showing the move so far. */
+  show(): this {
+    const readyAt = this.pub.turn?.readyAt;
+    if (readyAt) this.m.tick(readyAt);
+    return this;
+  }
+  /** A phone acts once the move has been shown. */
   phone(id: string, command: object, commandId = `c${++ids}`) {
+    this.show();
     return this.m.playerCommand(id, { commandId, command }, this.m.clock);
   }
   ok(...commands: object[]): this {
@@ -331,7 +339,7 @@ describe('missing players', () => {
     for (let seed = 1; seed < 60; seed++) {
       const t = Table.lobby(players, seed).toTurns({ length: 'reference', trio });
       for (let i = 0; i < 1500 && t.pub.phase !== 'finished'; i++) {
-        const { phase, turn, round, choice } = t.pub;
+        const { phase, turn, round, choice } = t.show().pub;
         if (choice?.kind === 'star' && want(t)) return t;
         if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
         else if (choice) t.phone(choice.playerId, { type: 'answer', choiceId: t.me(choice.playerId).choice!.id, option: towardsStar(t.pub) });
@@ -388,7 +396,7 @@ describe('Q368: permission covers one decision', () => {
   const twoStars = (players: number, trio: boolean, teamSize: number, seed: number): Table => {
     const t = Table.lobby(players, seed).toTurns({ length: 'reference', trio });
     while (t.pub.phase !== 'finished') {
-      const { phase, turn, round, choice } = t.pub;
+      const { phase, turn, round, choice } = t.show().pub;
       if (choice) {
         if (choice.kind === 'star' && teamOf(t.pub).length === teamSize) {
           const ahead = copy(t);
@@ -424,6 +432,7 @@ describe('Q368: permission covers one decision', () => {
     const mates = t.pub.teams[team].members.filter((id) => id !== playerId);
     const outsiders = t.pub.players.filter((p) => p.team !== team).map((p) => p.id);
     const nobodyMayAnswer = () => {
+      t.show();
       for (const id of [...mates, ...outsiders]) {
         expect(t.me(id)).toMatchObject({ choice: null, actions: [] });
         expect(t.phone(id, buy(t.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
@@ -491,6 +500,7 @@ describe('Q368: permission covers one decision', () => {
 
     // A restart between the two purchases grants nothing.
     expect(t.phone(mate, buy(first))).toEqual({ ok: true });
+    t.show();
     const between = restart().ok({ type: 'resume' });
     expect(between.phone(mate, buy(between.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
   });
@@ -499,7 +509,7 @@ describe('Q368: permission covers one decision', () => {
     const t = twoStars(3, false, 1, 25);
     const { playerId } = t.pub.choice!;
     for (let i = 0; i < 2; i++) {
-      t.drop(playerId);
+      t.show().drop(playerId);
       expect(t.host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toEqual({ ok: false, error: 'no_teammate' });
       expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
       for (const p of t.pub.players) if (p.id !== playerId) expect(t.phone(p.id, buy(t.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });

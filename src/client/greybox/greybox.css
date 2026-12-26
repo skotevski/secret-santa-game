@@ -235,11 +235,26 @@
 .gb-look-buttons .btn { flex: 1; min-width: 3em; white-space: nowrap; }
 .gb-picked { min-height: 3.6em; font-size: 0.92em; }
 
+/* The two sides of a lever, in the same order as the buttons below and with the same weight. */
+.gb-compare { width: 100%; border-collapse: collapse; margin: 0.5em 0 0.3em; background: var(--card); color: var(--ink); border: 3px solid var(--ink); font-size: 1.05em; table-layout: fixed; }
+.gb-compare th, .gb-compare td { padding: 0.25em 0.3em; border-top: 1px solid rgb(0 0 0 / 20%); text-align: center; font-variant-numeric: tabular-nums; }
+.gb-compare tbody th, .gb-compare thead td { text-align: left; font-weight: 600; width: 37%; white-space: nowrap; }
+.gb-compare tbody td { font-weight: 800; }
+.gb-compare .gb-compare-title th { text-align: center; font-weight: 800; background: rgb(0 0 0 / 7%); }
+.gb-for { margin: 0; font-weight: 700; }
+.gb-compare-note { margin: 0 0 0.6em; font-size: 0.85em; }
+.gb-either { grid-template-columns: 1fr 1fr; gap: 0.5em; }
+.gb-phone .gb-either .btn.huge { font-size: 1.2em; min-height: 3.4em; padding: 0.4em; }
+
 /* Small phones: the picture gives way so that both answers stay on screen. */
 @media (max-height: 640px) {
   .gb-shot svg { max-height: 27vh; }
+  /* The table says what the picture would, and the board is on the TV and further down this page. */
+  [data-testid='lever-choice'] .gb-shot { display: none; }
+  [data-testid='lever-choice'] .big { margin: 0; font-size: 1.35em; }
+  .gb-phone .gb-either .btn.huge { font-size: 1.05em; min-height: 3em; }
   [data-testid='lever-choice'] .muted { margin: 0.3em 0; font-size: 0.9em; }
-  [data-testid='lever-choice'] .gb-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5em; }
-  [data-testid='lever-choice'] .btn.huge { font-size: 1.15em; min-height: 3.2em; padding: 0.4em; }
+  .gb-compare { font-size: 0.95em; }
+  .gb-compare th, .gb-compare td { padding: 0.15em 0.3em; }
   .gb-way { min-height: 3.4em; padding: 0.35em 0.6em; }
 }

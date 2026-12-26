@@ -30,7 +30,7 @@ import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMa
 import { QUALITY_TEXT } from './PhoneCheck';
 import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
 import { Board } from './board/Board';
-import { sceneOf, type Playback } from './board/playback';
+import { sceneOf, shownTotals, type Playback } from './board/playback';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -685,13 +685,13 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
     <ol className={`gb-scores${s.teams.length > 4 ? ' many' : ''}`} data-testid="scores">
       {s.order.map((t) => {
         const x = s.teams[t];
-        const later = turn?.team === t ? unseen(play.pending) : { coins: 0, stars: 0 };
+        const { coins, stars } = shownTotals(s, play, t);
         return (
           <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
             <h3>
               <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
-              <span data-testid={`stars-${t}`}>★ {x.stars - later.stars}</span>
-              <span data-testid={`coins-${t}`}>{x.coins - later.coins} coins</span>
+              <span data-testid={`stars-${t}`}>★ {stars}</span>
+              <span data-testid={`coins-${t}`}>{coins} coins</span>
             </h3>
             <p>
               {x.controllers.map((id) => (
@@ -707,13 +707,6 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
     </ol>
   );
 }
-
-const unseen = (events: TurnEvent[]) =>
-  events.reduce(
-    ({ coins, stars }, e) =>
-      e.type === 'land' ? { coins: coins + e.coins, stars } : e.type === 'star' && e.result === 'bought' ? { coins: coins - e.price, stars: stars + 1 } : { coins, stars },
-    { coins: 0, stars: 0 },
-  );
 
 /** One line on what is happening right now. */
 function headline(s: MatchPublicState, { event }: Playback): string {
@@ -778,6 +771,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
     <section className="gb-missing" role="alert" data-testid="missing">
       {missing.map((id) => {
         const name = nameOf(s, id);
+        const about = s.choice && { star: 'The star decision', lever: 'The lever decision', route: 'The road decision' }[s.choice.kind];
         const team = s.teams.find((t) => t.members.includes(id))!;
         const mates = team.members.filter((m) => m !== id && isOnline(s, m)).map((m) => nameOf(s, m));
         const die = s.opening?.teams.flatMap((t) => t.dice).filter((d) => d.playerId === id && d.face !== null).length ?? 0;
@@ -787,13 +781,17 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
               <b>{name}'s phone is disconnected.</b>{' '}
               {s.phase !== 'choice'
                 ? 'The game will wait. Ask them to wake it, or roll for them.'
-                : !COVERABLE.includes(s.choice!.kind)
-                  ? `The game will wait for ${name} to choose.`
-                  : s.choice!.cover
-                  ? `${joinNames(mates) || 'A teammate'} can answer for them now.`
-                  : mates.length
-                    ? `The star decision will wait for ${name}. You can also let a teammate answer.`
-                    : `The star decision will wait for ${name}. No teammate is connected to answer.`}
+                : s.choice!.cover && mates.length
+                  ? `${mates.join(' or ')} can answer this one for them now.`
+                  : `${about} will wait for ${name}. ${
+                      !COVERABLE.includes(s.choice!.kind)
+                        ? ''
+                        : team.members.length === 1
+                          ? 'They play solo, so nobody can answer for them.'
+                          : mates.length
+                            ? 'You can also let a teammate answer this one.'
+                            : 'No teammate is connected to answer.'
+                    }`}
             </p>
             {s.phase === 'opening' && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'openingRollFor', playerId: id, die: die + 1 })} data-testid={`roll-for-${name}`}>

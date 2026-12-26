@@ -8,7 +8,7 @@ import { rollOpening } from '../src/engine/foundation/schedule';
 import { stream, type StreamState } from '../src/engine/foundation/streams';
 import { simulateGame } from '../src/engine/simulatedGames';
 import { distancesTo, exitsFrom, kindOf, LEVERS, SPACES, STAR_SITES, START, type SpaceId } from '../src/shared/board';
-import { MATCH_RULES } from '../src/shared/match';
+import { COVERABLE, MATCH_RULES } from '../src/shared/match';
 import type { TurnEvent } from '../src/shared/turnEvents';
 
 const require = createRequire(import.meta.url);
@@ -79,10 +79,17 @@ class Table {
   phone(id: string, command: object) {
     expect(this.try(id, command)).toEqual({ ok: true });
   }
+  /** Lets the screens finish showing the move so far. */
+  show() {
+    const readyAt = this.pub.turn?.readyAt;
+    if (readyAt) this.m.tick(readyAt);
+  }
   roll() {
+    this.show();
     this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId });
   }
   answer(option: string) {
+    this.show();
     this.phone(this.pub.choice!.playerId, { type: 'answer', choiceId: this.play.choice!.id, option });
   }
   /** The next obvious step. */
@@ -91,7 +98,10 @@ class Table {
     if (phase === 'scheduledGame') this.host({ type: 'finishRound', round });
     else if (phase === 'choice') this.answer(option);
     else if (phase === 'awaitRoll') this.roll();
-    else this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
+    else {
+      this.show();
+      this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
+    }
   }
 }
 
@@ -101,9 +111,11 @@ function valueFor(face: number, sides: number): number {
 }
 
 /** Puts the pawn that moves next on `at`, with the star on `star`, and makes the dice show `face`. */
-function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4 }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number }): Table {
-  const base = Table.open(players, { rounds: 20 });
+function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number }): Table {
+  const base = Table.open(players, { rounds: 20, trio });
   while (base.pub.round < round) base.step();
+  // `team` is a team size: wait for the turn of a team like that.
+  while (team && !(base.pub.phase === 'awaitRoll' && base.pub.teams[base.pub.turn!.team].members.length === team)) base.step();
   return base.with((play, s) => {
     const { pawn } = base.pub.turn!;
     play.race.pawns[pawn] = at;
@@ -188,6 +200,7 @@ describe('settling a move', () => {
     const t = setUp({ at: START, face: 5 });
     t.roll();
     expect(t.pub).toMatchObject({ phase: 'choice', choice: { kind: 'route', from: 'A', options: ['p16', 'p47'] }, turn: { stepsLeft: 3 } });
+    t.show();
     const before = t.m.checkpoint();
     const { id } = t.play.choice!;
     for (const option of ['p46', 'A', 'start', 'p17', 'buy', '', undefined])
@@ -356,20 +369,181 @@ describe('levers', () => {
   });
 });
 
-describe('missing players', () => {
-  it.each([
-    { kind: 'route', at: START, face: 5 },
-    { kind: 'lever', at: 'p16', face: 2 },
-  ] as const)('a $kind choice waits for its player: star permission does not stretch to it (Q371 is open)', ({ kind, at, face }) => {
-    const t = setUp({ at, face });
-    t.roll();
-    expect(t.pub.choice!.kind).toBe(kind);
-    const { playerId } = t.pub.choice!;
-    t.m.setPlayerConnected(playerId, false, t.m.clock);
-    expect(t.m.hostCommand({ commandId: 'x', command: { type: 'letTeammateAnswer', decisionId: t.m.decisionId } }, t.m.clock)).toEqual({ ok: false, error: 'must_wait' });
-    for (const p of t.pub.players) if (p.id !== playerId) expect(t.m.privateState(p.id)!.choice).toBeNull();
+describe('missing players at a road or lever (Q371)', () => {
+  const at = {
+    route: { name: 'a road', place: { at: START, face: 5 }, first: 'p47', second: 'p16' },
+    lever: { name: 'a lever', place: { at: 'p16', face: 2 }, first: 'pull', second: 'pass' },
+  } as const;
+  const rosters = [
+    { players: 4, trio: false },
+    { players: 7, trio: true },
+  ];
+  const cases = rosters.flatMap((r) => (['route', 'lever'] as const).map((kind) => ({ ...r, kind })));
+
+  /** The decision is on every screen, and its player has just dropped out. */
+  function missing(kind: 'route' | 'lever', { players = 4, trio = false, roll = (t: Table) => t.roll(), place = {} } = {}) {
+    // With a trio, take the turn of the team of three.
+    const t = setUp({ ...at[kind].place, players, trio, team: trio ? 3 : 2, ...place });
+    const missingId = t.mover;
+    roll(t);
+    t.show();
+    expect(t.pub.choice).toMatchObject({ kind, playerId: missingId, cover: false });
+    if (t.pub.players.find((p) => p.id === missingId)!.connected) t.m.setPlayerConnected(missingId, false, t.m.clock);
+    const { team } = t.pub.turn!;
+    const mates = t.pub.teams[team].members.filter((id) => id !== missingId);
+    const rivals = t.pub.players.filter((p) => p.team !== team).map((p) => p.id);
+    return { t, missingId, mates, rivals, choiceId: t.play.choice!.id };
+  }
+  const answer = (choiceId: string, option: string) => ({ type: 'answer', choiceId, option });
+  const allow = (t: Table) => ({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
+  const tryHost = (t: Table, command: object, commandId = `x${t.m.version}${Math.random()}`) => t.m.hostCommand({ commandId, command }, t.m.clock);
+
+  it.each(cases)('waits by default, then takes one answer from a teammate the host allowed ($kind, $players players)', ({ kind, ...roster }) => {
+    const { t, missingId, mates, rivals, choiceId } = missing(kind, roster);
+    const { first } = at[kind];
+    // Nobody gets in, and no amount of time changes that.
+    for (const id of [...mates, ...rivals]) expect(t.try(id, answer(choiceId, first))).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(tryHost(t, answer(choiceId, first))).toEqual({ ok: false, error: 'unknown_command' });
     expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
-    expect(t.pub.phase).toBe('choice');
+    expect(t.pub).toMatchObject({ phase: 'choice', waitingFor: [missingId] });
+
+    t.host(allow(t));
+    // The host decides who may answer, and still can't answer.
+    expect(tryHost(t, answer(choiceId, first))).toEqual({ ok: false, error: 'unknown_command' });
+    expect(tryHost(t, { ...allow(t), option: first })).toEqual({ ok: true });
+    expect(t.pub.choice).toMatchObject({ kind, cover: true });
+    for (const id of rivals) {
+      expect(t.m.privateState(id)!.choice).toBeNull();
+      expect(t.try(id, answer(choiceId, first))).toEqual({ ok: false, error: 'not_your_choice' });
+    }
+    for (const id of mates) expect(t.m.privateState(id)).toMatchObject({ choice: { id: choiceId, kind, playerId: missingId }, actions: ['answer'] });
+    expect(t.try(mates[0], answer(choiceId, 'nowhere'))).toEqual({ ok: false, error: 'invalid_option' });
+
+    const { turnId, pawn } = t.pub.turn!;
+    const { opening } = t.play;
+    expect(t.m.playerCommand(mates.at(-1)!, { commandId: 'mate', command: answer(choiceId, first) }, t.m.clock)).toEqual({ ok: true });
+    const event = kind === 'route' ? { type: 'route', to: first } : { type: 'lever', lever: 'platform', pulled: true };
+    expect(t.events).toContainEqual(event);
+    // The turn is still the missing player's, with their pawn, and the rotation hasn't moved.
+    expect(t.pub.turn).toMatchObject({ turnId, pawn, activePlayerId: missingId });
+    expect(t.play.opening).toEqual(opening);
+
+    // Repeats, stale answers and the other member of a trio change nothing.
+    const settled = t.m.checkpoint();
+    expect(t.m.playerCommand(mates.at(-1)!, { commandId: 'mate', command: answer(choiceId, first) }, t.m.clock)).toEqual({ ok: true, duplicate: true });
+    for (const id of mates) expect(t.try(id, answer(choiceId, at[kind].second))).toEqual({ ok: false, error: 'stale' });
+    expect(tryHost(t, { type: 'letTeammateAnswer', decisionId: `TEST/decision/1` })).toEqual({ ok: false, error: 'stale' });
+    expect(t.m.checkpoint()).toEqual(settled);
+  });
+
+  it.each(['route', 'lever'] as const)('the player who returns in time decides, and the permission is gone (%s)', (kind) => {
+    const { t, missingId, mates, choiceId } = missing(kind);
+    expect(t.pub.players.find((p) => p.id === missingId)!.connected).toBe(false);
+    t.host(allow(t));
+    t.m.setPlayerConnected(missingId, true, t.m.clock);
+    expect(t.pub.choice!.cover).toBe(false);
+    expect(t.m.privateState(mates[0])).toMatchObject({ choice: null, actions: [] });
+    expect(t.try(mates[0], answer(choiceId, at[kind].first))).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(tryHost(t, allow(t))).toEqual({ ok: false, error: 'player_is_back' });
+    // Dropping out again needs a new permission.
+    t.m.setPlayerConnected(missingId, false, t.m.clock);
+    expect(t.try(mates[0], answer(choiceId, at[kind].first))).toEqual({ ok: false, error: 'not_your_choice' });
+    t.m.setPlayerConnected(missingId, true, t.m.clock);
+    expect(t.try(missingId, answer(choiceId, at[kind].second))).toEqual({ ok: true });
+  });
+
+  it.each(['route', 'lever'] as const)('needs a teammate who is really there (%s)', (kind) => {
+    const { t, missingId, mates, choiceId } = missing(kind);
+    t.m.setPlayerConnected(mates[0], false, t.m.clock);
+    expect(tryHost(t, allow(t))).toEqual({ ok: false, error: 'no_teammate' });
+    t.m.setPlayerConnected(mates[0], true, t.m.clock);
+    t.host(allow(t));
+    // The teammate drops out after getting permission: the match waits, and either of them can still settle it.
+    t.m.setPlayerConnected(mates[0], false, t.m.clock);
+    expect(t.try(mates[0], answer(choiceId, at[kind].first))).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+    expect(t.pub.waitingFor).toEqual([missingId]);
+    t.m.setPlayerConnected(mates[0], true, t.m.clock);
+    expect(t.try(mates[0], answer(choiceId, at[kind].first))).toEqual({ ok: true });
+  });
+
+  it.each(['route', 'lever'] as const)('waits for a solo player, however long it takes (%s)', (kind) => {
+    const { t, missingId, mates, rivals, choiceId } = missing(kind, { players: 3, place: { team: 1 } });
+    expect(mates).toEqual([]);
+    expect(tryHost(t, allow(t))).toEqual({ ok: false, error: 'no_teammate' });
+    for (const id of rivals) expect(t.try(id, answer(choiceId, at[kind].first))).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+    t.m.setPlayerConnected(missingId, true, t.m.clock);
+    expect(t.try(missingId, answer(choiceId, at[kind].first))).toEqual({ ok: true });
+  });
+
+  it('asks again for every decision in the same roll, including after the host rolled for the player (Q367)', () => {
+    // Start, p46, fork A, p16, then the lever at p17.
+    const { t, missingId, mates } = missing('route', {
+      place: { at: START, face: 5 },
+      roll: (x) => {
+        const { turnId, activePlayerId } = x.pub.turn!;
+        x.m.setPlayerConnected(activePlayerId, false, x.m.clock);
+        x.host({ type: 'rollFor', turnId });
+      },
+    });
+    const road = allow(t);
+    t.host(road);
+    expect(t.try(mates[0], answer(t.play.choice!.id, 'p16'))).toEqual({ ok: true });
+    expect(t.pub).toMatchObject({ choice: { kind: 'lever', playerId: missingId, cover: false } });
+    const lever = t.play.choice!.id;
+    expect(t.try(mates[0], answer(lever, 'pull'))).toEqual({ ok: false, error: 'not_your_choice' });
+    expect(tryHost(t, road)).toEqual({ ok: false, error: 'stale' });
+    // Even with permission, nobody can answer before the TV has shown the pawn getting there.
+    t.host(allow(t));
+    expect(t.try(mates[0], answer(lever, 'pull'))).toEqual({ ok: false, error: 'still_moving' });
+    t.show();
+    expect(t.try(mates[0], answer(lever, 'pull'))).toEqual({ ok: true });
+    expect(t.pub).toMatchObject({ phase: 'handoff', board: { quarter: 1, locked: ['platform'] } });
+    // The turn then ends by itself, and the teammate still has their own turn next time.
+    t.show();
+    expect(t.m.tick(t.pub.endsAt!)).toBe(true);
+    expect(t.pub.turn!.activePlayerId).not.toBe(missingId);
+    while (t.pub.turn?.team !== t.pub.teams.findIndex((x) => x.members.includes(missingId))) t.step();
+    expect(t.pub.turn!.activePlayerId).toBe(mates[0]);
+  });
+
+  it.each(cases)('a crash keeps a permission for the same decision only, and the host still has to resume ($kind, $players players)', ({ kind, ...roster }) => {
+    const { t, missingId, mates, choiceId } = missing(kind, roster);
+    const { first } = at[kind];
+    const crash = (from: Table) => {
+      const back = new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(from.m.checkpoint())) }));
+      back.m.apply({ kind: 'recovered', now: back.m.clock });
+      back.m.setHostConnected(true, back.m.clock);
+      for (const p of back.pub.players) if (p.id !== missingId) back.m.setPlayerConnected(p.id, true, back.m.clock);
+      return back;
+    };
+    const before = crash(t);
+    expect(tryHost(before, allow(before))).toEqual({ ok: false, error: 'paused' });
+    before.host({ type: 'resume' });
+    expect(before.try(mates[0], answer(choiceId, first))).toEqual({ ok: false, error: 'not_your_choice' });
+    before.host(allow(before));
+    expect(before.try(mates[0], answer(choiceId, first))).toEqual({ ok: true });
+
+    t.host(allow(t));
+    const allowed = crash(t);
+    expect(allowed.pub).toMatchObject({ paused: true, choice: { kind, cover: true } });
+    expect(allowed.try(mates[0], answer(choiceId, first))).toEqual({ ok: false, error: 'paused' });
+    allowed.host({ type: 'resume' });
+    expect(allowed.try(mates[0], answer(choiceId, first))).toEqual({ ok: true });
+
+    t.phone(mates[0], answer(choiceId, first));
+    t.show();
+    const answered = crash(t);
+    answered.host({ type: 'resume' });
+    expect(answered.play).toEqual(t.play);
+    expect(answered.try(mates[0], answer(choiceId, first))).toMatchObject({ ok: false });
+    expect(answered.play.ledger).toEqual(before.play.ledger);
+    expect(answered.play.race).toEqual(allowed.play.race);
+  });
+
+  it('covers stars, levers and roads, and nothing that comes later without a decision', () => {
+    expect([...COVERABLE].sort()).toEqual(['lever', 'route', 'star']);
   });
 });
 
@@ -422,6 +596,10 @@ describe('recovery and secrets', () => {
     while (t.pub.phase !== 'finished') {
       const { choice } = t.pub;
       const option = choice?.kind === 'route' ? choice.options[n % choice.options.length] : choice?.options[Number(n % 3 === 0)];
+      // Once in the middle of showing the move, and once after it.
+      const early = t.restarted();
+      t.show();
+      expect(early.play).toEqual(t.play);
       const back = t.restarted();
       const see = (x: Table) => ({ ...x.pub, version: 0, me: x.pub.players.map((p) => x.m.privateState(p.id)) });
       expect(see(back)).toEqual(see(t));
@@ -452,10 +630,15 @@ describe('recovery and secrets', () => {
       const { choice } = t.pub;
       const option: string = choice?.kind === 'route' ? (choice.options.includes(LEVERS.bridge) ? LEVERS.bridge : towardsStar(t.pub)) : choice && (choice.options as string[]).includes(answers[0]) ? answers.shift()! : 'pass';
       const back = t.restarted();
+      t.show();
       expect(back.play).toEqual(t.play);
       back.step(option);
       t.step(option);
-      expect(back.play).toEqual(t.play);
+      // The restarted match didn't wait for its screens, so only its clock is behind.
+      back.show();
+      const { turn, ...rest } = t.play;
+      t.show();
+      expect(back.play).toEqual({ ...rest, turn: { ...turn, readyAt: null } });
       expect(back.m.checkpoint().streams).toEqual(t.m.checkpoint().streams);
       if (t.pub.turn?.turnId === turnId) events = t.events;
     }
@@ -491,7 +674,7 @@ describe('recovery and secrets', () => {
         expect(pub.turn?.events.slice(at + 1).some((e) => e.type === 'preview') ?? false).toBe(false);
         const keys = new Set<string>();
         JSON.stringify([pub, ...pub.players.map((p) => t.m.privateState(p.id))], (k, v) => (keys.add(k), v));
-        for (const secret of ['race', 'games', 'attendance', 'waiting', 'trails', 'revealed', 'seed', 'streams', 'activation', 'seen', 'todo']) expect(keys).not.toContain(secret);
+        for (const secret of ['race', 'games', 'attendance', 'waiting', 'trails', 'revealed', 'seed', 'streams', 'activation', 'todo']) expect(keys).not.toContain(secret);
       }
     }
     expect(Math.min(hidden, shown)).toBeGreaterThan(50);

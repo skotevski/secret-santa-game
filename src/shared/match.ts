@@ -8,7 +8,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-4',
+  version: 'greybox-5',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -120,10 +120,10 @@ export type MatchDecision =
   | { kind: 'route'; from: SpaceId; options: SpaceId[] };
 
 /**
- * Decisions the host may hand to a teammate while the player is missing. Q368 approved this for buying a star
- * only. For any other kind the match waits for the player (Q371 is open).
+ * Decisions the host may hand to a teammate while the player is missing: buying a star (Q368), levers and roads
+ * (Q371). For any other kind the match waits for the player, until a decision of its own says otherwise.
  */
-export const COVERABLE: readonly MatchDecision['kind'][] = ['star'];
+export const COVERABLE: readonly MatchDecision['kind'][] = ['star', 'lever', 'route'];
 
 export type MatchPlayerCommand =
   | { type: 'rename'; name: string }
@@ -154,7 +154,7 @@ export type MatchHostCommand =
   | { type: 'startRounds' }
   /** Q367: rolls for a disconnected player. */
   | { type: 'rollFor'; turnId: number }
-  /** Q368: lets a teammate answer this one decision while the player is disconnected. */
+  /** Q368 and Q371: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
@@ -242,6 +242,13 @@ export interface MatchPublicState {
     from: SpaceId;
     /** Everything that has happened this turn, in order. */
     events: TurnEvent[];
+    /** How many of them the screens had already shown before the last roll or answer. */
+    seen: number;
+    /**
+     * When the screens have finished showing `events`. Null means they have, so the match is ready for the next
+     * roll, answer or end of turn. Every screen plays the events back to end at this moment.
+     */
+    readyAt: number | null;
     /** When the turn passes on by itself, once nothing is left to do. */
     endsAt: number | null;
   } | null;
@@ -264,7 +271,7 @@ export interface MatchPrivateState {
   team: number | null;
   /** Pawns this player currently decides for. Empty until the opening rolls are done. */
   pawns: number[];
-  /** Commands the server would accept from this player right now. */
+  /** Commands the server would accept from this player right now. Empty while a move is still being shown. */
   actions: MatchPlayerCommand['type'][];
   /** This player's next opening die, counting from 1. */
   openingDie: number | null;

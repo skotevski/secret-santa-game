@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { kindOf, KINDS, LEVER_NAMES, leverAt, routeName, START, STOP_NAMES, type LookAhead, type SpaceId } from '../../../shared/board';
+import { kindOf, KINDS, LEVER_NAMES, leverAt, leverPreview, routeName, START, STOP_NAMES, type LookAhead, type SpaceId } from '../../../shared/board';
 import { FULL_CAMERA } from '../../../shared/camera';
 import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../../../shared/match';
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
-import { useCameraSender } from '../../phone/useCameraSender';
-import { nameOf } from '../parts';
+import { nameOf, TeamMark } from '../parts';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
 import { along, road, spot } from './layout';
-import { sceneOf } from './playback';
+import { sceneOf, type Scene } from './playback';
 import { routeOptions } from './TvBoard';
+import { useTvSteering } from './useTvSteering';
 
 /** What a choice asks, as buttons with everything needed to decide on this phone. */
 export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublicState; me: MatchPrivateState; choice: NonNullable<MatchPrivateState['choice']>; disabled: boolean; onAnswer: (option: string) => void }) {
@@ -42,16 +42,56 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
   if (choice.kind === 'lever') {
     const { x, y, w, h } = leverShot(choice.lever);
     const { name, pull, effect } = LEVER_NAMES[choice.lever];
+    const team = s.teams[me.team!];
+    const { ways, pawns } = leverPreview(scene.board, choice.lever, scene.star.site, team.pawns.map((p) => p.space));
+    const left = s.turn!.stepsLeft;
+    const steps = (n: number) => (n === 0 ? 'On the star' : `${n} ${n === 1 ? 'step' : 'steps'}`);
     return (
       <div data-testid="lever-choice">
-        <p className="big">{say(`Pull the ${name}?`)}</p>
+        {forMate && <p className="gb-for">Decide for {nameOf(s, choice.playerId)}</p>}
+        <p className="big">Pull the {name}?</p>
         <div className="gb-shot">
           <Board {...picture} lever={choice.lever} viewBox={`${x} ${y} ${w} ${h}`} />
         </div>
-        <p className="muted">{effect} It then locks for everyone until the next round.</p>
-        <div className="gb-buttons">
-          {button(pull, 'pull', 'pull', true)}
+        <p className="muted">{effect} Locks until the next round.</p>
+        <table className="gb-compare" data-testid="lever-preview">
+          <thead>
+            <tr>
+              <td />
+              <th scope="col">Leave it</th>
+              <th scope="col">Pull lever</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ways.map((way) => (
+              <tr key={way.name}>
+                <th scope="row">{way.name}</th>
+                <td>{way.now}</td>
+                <td>{way.pulled}</td>
+              </tr>
+            ))}
+            <tr className="gb-compare-title">
+              <th scope="colgroup" colSpan={3}>
+                Steps to the star
+              </th>
+            </tr>
+            {pawns.map((far, i) => (
+              <tr key={team.pawns[i].id} data-testid={`far-${pawnLetter(team.pawns[i].id)}`}>
+                <th scope="row">
+                  <TeamMark team={team} pawn={team.pawns[i].id} /> Pawn {pawnLetter(team.pawns[i].id)}
+                </th>
+                <td>{steps(far.now)}</td>
+                <td>{steps(far.pulled)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="gb-compare-note">
+          {left ? `Counted now, with ${left} ${left === 1 ? 'step' : 'steps'} left to walk.` : 'Counted now, with no steps left.'} The star and the board can still change.
+        </p>
+        <div className="gb-buttons gb-either">
           {button('Leave it', 'pass', 'leave', false)}
+          {button(pull, 'pull', 'pull', false)}
         </div>
       </div>
     );
@@ -99,17 +139,25 @@ export function describe({ from, spaces, lands, levers, stops }: LookAhead, s: M
 }
 
 /** The whole board for this phone only. The active player can also choose to move the TV's view with it. */
-export function PhoneBoard({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateState; getSocket: () => Socket | null }) {
+export function PhoneBoard(props: ExplorerProps) {
   const [open, setOpen] = useState(false);
   return (
     <details className="gb-card gb-look" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="phone-board">
       <summary>Look at the board</summary>
-      {open && <Explorer s={s} me={me} getSocket={getSocket} />}
+      {open && <Explorer {...props} />}
     </details>
   );
 }
 
-function Explorer({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateState; getSocket: () => Socket | null }) {
+interface ExplorerProps {
+  s: MatchPublicState;
+  me: MatchPrivateState;
+  /** The board as the TV shows it, so a phone never gives the end of a move away. */
+  scene: Scene;
+  getSocket: () => Socket | null;
+}
+
+function Explorer({ s, me, scene, getSocket }: ExplorerProps) {
   const { camera, setCamera, zoom, ref, handlers } = usePanZoom(FULL_CAMERA);
   const [onTv, setOnTv] = useState(false);
   const [picked, setPicked] = useState<SpaceId | null>(null);
@@ -118,9 +166,21 @@ function Explorer({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateS
   useEffect(() => {
     if (!myTurn) setOnTv(false);
   }, [myTurn]);
-  useCameraSender(getSocket, onTv && myTurn, camera);
+  const sharing = onTv && myTurn;
+  const fingers = useRef(new Set<number>());
+  const holding = useCallback(() => fingers.current.size > 0, []);
+  useTvSteering(getSocket, sharing, camera, holding);
+  useEffect(() => {
+    // On the window, so lifting a finger counts wherever it happens.
+    const lift = (e: PointerEvent) => void fingers.current.delete(e.pointerId);
+    window.addEventListener('pointerup', lift);
+    window.addEventListener('pointercancel', lift);
+    return () => {
+      window.removeEventListener('pointerup', lift);
+      window.removeEventListener('pointercancel', lift);
+    };
+  }, []);
 
-  const scene = sceneOf(s);
   const centre = (space: SpaceId) => {
     const at = spot(space, scene.board.quarter);
     setCamera((c) => centerCamera(c.w > 900 ? { ...c, w: 800, h: 450 } : c, at.x, at.y));
@@ -134,6 +194,7 @@ function Explorer({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateS
         style={{ touchAction: 'none' }}
         {...handlers}
         onPointerDown={(e) => {
+          fingers.current.add(e.pointerId);
           press.current = { x: e.clientX, y: e.clientY, space: (e.target as Element).closest('[data-space]')?.getAttribute('data-space') ?? null };
           handlers.onPointerDown(e);
         }}
@@ -155,7 +216,7 @@ function Explorer({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateS
             {lever && ` It has the ${LEVER_NAMES[lever].name}.`}
           </>
         ) : (
-          'Drag to move and pinch to zoom. Tap a space to see what it does. Only you see this.'
+          `Drag to move and pinch to zoom. Tap a space to see what it does. ${sharing ? 'The TV moves with you, and goes back to the game when you stop.' : 'Only you see this.'}`
         )}
       </p>
       <div className="gb-look-buttons">
@@ -165,11 +226,11 @@ function Explorer({ s, me, getSocket }: { s: MatchPublicState; me: MatchPrivateS
         <button className="btn small" onClick={() => zoom(ZOOM_STEP)} aria-label="Zoom in" data-testid="zoom-in">
           +
         </button>
-        <button className="btn small" onClick={() => centre(s.star!.site)} data-testid="find-star">
+        <button className="btn small" onClick={() => centre(scene.star.site)} data-testid="find-star">
           Star
         </button>
         {s.teams[me.team!].pawns.map((p) => (
-          <button key={p.id} className="btn small" onClick={() => centre(p.space)} data-testid={`find-${pawnLetter(p.id)}`}>
+          <button key={p.id} className="btn small" onClick={() => centre(scene.pawns[p.id])} data-testid={`find-${pawnLetter(p.id)}`}>
             Pawn {pawnLetter(p.id)}
           </button>
         ))}

@@ -17,6 +17,13 @@ vi.mock('qrcode', () => ({
   default: { toDataURL: () => new Promise((resolve) => setTimeout(() => resolve('data:,'), 250)) },
 }));
 
+// These tests play hundreds of turns in real time, so moves take no time to show unless a test asks for it.
+const pace = vi.hoisted(() => ({ real: false }));
+vi.mock('../src/shared/turnEvents', async (original) => {
+  const real = await original<typeof import('../src/shared/turnEvents')>();
+  return { ...real, playbackMs: (events: Parameters<typeof real.playbackMs>[0]) => (pace.real ? real.playbackMs(events) : 0) };
+});
+
 type Srv = Awaited<ReturnType<typeof startGameServer>>;
 type PlayerView = Extract<MatchSnapshot, { kind: 'player' }>;
 const servers: Srv[] = [];
@@ -25,6 +32,7 @@ const dirs: string[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  pace.real = false;
   sockets.splice(0).forEach((s) => s.close());
   await Promise.all(servers.splice(0).map((s) => s.close()));
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
@@ -228,6 +236,34 @@ describe('greybox match over the network', () => {
     expect(t.host.pub).toMatchObject({ phase: 'choice', paused: false });
     const back = await Client.open(t.srv, seat(t.tokens.get(playerId)));
     expect(back.me).toMatchObject({ choice, actions: ['answer'] });
+  }, 20_000);
+
+  it('tells every phone when a move has been shown, refuses to be hurried, and skips the rest of it after a crash', async () => {
+    const dataDir = tmp();
+    const t = await table(dataDir);
+    pace.real = true;
+    const { turnId, activePlayerId } = t.host.pub.turn!;
+    const phone = t.phones.get(activePlayerId)!;
+    const said: { ready: boolean; actions: string[]; at: number }[] = [];
+    phone.socket.on(EV.snapshot, (s: PlayerView) => s.public.turn && said.push({ ready: s.public.turn.readyAt === null, actions: s.me.actions, at: s.public.serverNow }));
+    expect(await phone.send({ type: 'roll', turnId })).toEqual({ ok: true });
+    await phone.sync();
+    const { readyAt, events } = phone.pub.turn!;
+    expect(events.length).toBeGreaterThan(1);
+    const next = phone.me.choice ? { type: 'answer', choiceId: phone.me.choice.id, option: phone.me.choice.options[0] } : { type: 'endTurn', turnId };
+    expect(await phone.send(next)).toEqual({ ok: false, error: 'still_moving' });
+    const crashed = crashCopy(dataDir);
+
+    // Nobody asks for this update and no screen has to report that it is done.
+    await vi.waitFor(() => expect(said.at(-1)).toMatchObject({ ready: true, actions: [next.type] }), { timeout: 8000 });
+    expect(said.at(-1)!.at).toBeGreaterThanOrEqual(readyAt!);
+    for (const s of said.slice(0, -1)) if (!s.ready) expect(s.actions).toEqual([]);
+    expect(await phone.send(next)).toEqual({ ok: true });
+
+    const after = await restart(crashed, t.tokens);
+    expect(after.host.pub).toMatchObject({ pauseReason: 'recovered', turn: { readyAt: null, events } });
+    expect(await after.host.send({ type: 'resume' })).toEqual({ ok: true });
+    expect(await after.phones.get(activePlayerId)!.send(next)).toEqual({ ok: true });
   }, 20_000);
 
   it('a repeated new-room request opens one room', async () => {

@@ -68,11 +68,9 @@ function useTaken(options: RouteOption[], event: TurnEvent | null) {
 }
 
 function useMoveSounds({ event, done }: Playback): void {
-  const heard = useRef<TurnEvent | null>(null);
+  const type = event?.type;
   useEffect(() => {
-    if (!event || event === heard.current) return;
-    heard.current = event;
-    if (event.type === 'step') sfx.hop();
-    if (event.type === 'roll') sfx.diceRoll();
-  }, [event, done.length]);
+    if (type === 'step') sfx.hop();
+    if (type === 'roll') sfx.diceRoll();
+  }, [type, done.length]);
 }

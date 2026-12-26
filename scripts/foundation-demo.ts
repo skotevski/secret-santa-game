@@ -88,8 +88,13 @@ async function demo(dataDir: string) {
   }
   await setUpMatch(tv, phones, { length: 'test' });
 
-  // Skip ahead to the first turn that reaches the star.
+  // Play to the first turn that reaches the star. Nobody can act until the TV has shown each move.
+  say('Playing at the speed of the TV until a pawn reaches the star. This takes about half a minute.');
+  const shown = async () => {
+    while ((await tv.view()).public.turn?.readyAt) await new Promise((resolve) => setTimeout(resolve, 50));
+  };
   for (;;) {
+    await shown();
     const { phase, round, turn, choice } = (await tv.view()).public;
     if (choice?.kind === 'star') break;
     if (phase === 'scheduledGame') await tv.send({ type: 'finishRound', round });
@@ -146,8 +151,11 @@ async function demo(dataDir: string) {
   say(`The purchase is sent twice more. Nothing changes: ${after}.`);
 
   // The walk may go on to a fork, a lever or the next star. Take the road, and pass on the rest.
-  for (let me = (await phone.view()).me; me.choice; me = (await phone.view()).me)
+  await shown();
+  for (let me = (await phone.view()).me; me.choice; me = (await phone.view()).me) {
     await phone.send({ type: 'answer', choiceId: me.choice.id, option: me.choice.options.at(-1) });
+    await shown();
+  }
   assert.deepEqual(await phone.send({ type: 'endTurn', turnId }, 'end'), { ok: true });
   assert.deepEqual(await phone.send({ type: 'endTurn', turnId }, 'end'), { ok: true, duplicate: true });
   s = (await tv.view()).public;

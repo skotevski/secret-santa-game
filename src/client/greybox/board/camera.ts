@@ -12,7 +12,7 @@ import type { Playback } from './playback';
 /** Fraction of the remaining distance the camera closes per second. */
 const FOLLOW_SPEED = 3.2;
 const MANUAL_SPEED = 7;
-/** How long the camera stays where a player left it before it goes back to following the game. */
+/** Q283: how long after a player last moved the camera it goes back to following the game. */
 const RESUME_MS = 1200;
 const FOLLOW_W = 860;
 
@@ -72,7 +72,7 @@ export interface TvCamera {
   looking: string | null;
 }
 
-/** Eases the TV towards `target`, unless the active player is steering it. */
+/** Eases the TV towards `target`, except while the active player is steering it and for a moment afterwards. */
 export function useTvCamera(getSocket: () => Socket | null, activePlayerId: PlayerId | null, target: CameraRect, reduced: boolean): TvCamera {
   const svg = useRef<SVGSVGElement | null>(null);
   const now = useRef<CameraRect>(target);
@@ -89,13 +89,9 @@ export function useTvCamera(getSocket: () => Socket | null, activePlayerId: Play
     if (!socket) return;
     const onCamera = (msg: CameraFeedMessage) => {
       if (msg.playerId !== activePlayerId) return;
-      if (msg.active && msg.view) {
-        manual.current = { view: msg.view, until: Infinity };
-        setLooking(msg.name);
-      } else if (manual.current) {
-        manual.current.until = performance.now() + RESUME_MS;
-        setLooking(null);
-      }
+      // The phone only sends a view when its player moves it. Letting go hands the camera back at once.
+      manual.current = msg.active && msg.view ? { view: msg.view, until: performance.now() + RESUME_MS } : null;
+      setLooking(manual.current && msg.name);
     };
     socket.on(EV.camera, onCamera);
     return () => void socket.off(EV.camera, onCamera);
@@ -106,7 +102,10 @@ export function useTvCamera(getSocket: () => Socket | null, activePlayerId: Play
     let id = requestAnimationFrame(function frame(time) {
       const dt = Math.min(0.1, Math.max(0, time - last) / 1000);
       last = time;
-      if (manual.current && time > manual.current.until) manual.current = null;
+      if (manual.current && time > manual.current.until) {
+        manual.current = null;
+        setLooking(null);
+      }
       const to = manual.current?.view ?? goal.current;
       const at = now.current;
       if (at !== to) {
