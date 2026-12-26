@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import { MATCH_RULES, pawnLetter, type MatchPlayerCommand, type MatchPrivateState, type MatchPublicState, type Quality } from '../../shared/match';
 import { kindOf, KINDS, START, type SpaceId } from '../../shared/board';
+import type { TurnEvent } from '../../shared/turnEvents';
 import type { CommandResult } from '../../shared/types';
 import { engine, PhoneMuteToggle, sfx } from '../audio';
 import { EndedScreen, StatusPill } from '../common';
@@ -11,9 +12,11 @@ import { ordinal, safeGet, safeSet, tokenKey } from '../PhoneApp';
 import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { Decision, PhoneBoard } from './board/PhoneBoard';
-import { shownTotals, usePlayback, type Playback } from './board/playback';
+import { shownItems, shownTotals, usePlayback, type Playback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
+import { Bags, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
+import { decisionWords, eventText, pawnName, rollText, threatText } from './words';
 
 export function GreyboxPhone({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
@@ -181,11 +184,15 @@ function Player({
   // over, the same for every phone, and takes no action before then.
   const play = usePlayback(s, { frames: false });
   const { busy: moving, done } = play;
-  const totals = team && shownTotals(s, play, me.team!);
+  const totals = team && shownTotals(play, me.team!);
   const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'handoff';
 
+  // The item this player is looking at before using it. It closes by itself once it can't be used.
+  const [using, setUsing] = useState<number | null>(null);
+  const open = me.usable.some((u) => u.uid === using) ? using : null;
+
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
+  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -214,10 +221,19 @@ function Player({
   );
 
   const body = (): ReactNode => {
+    if (me.sending && me.choice?.kind !== 'transfer') return <Sending s={s} me={me} disabled={disabled} act={act} />;
+    if (me.choice?.kind === 'transfer') {
+      const { choice } = me;
+      return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
+    }
+    if (open !== null && !moving) return <UseItem key={open} s={s} me={me} uid={open} disabled={disabled} act={act} onBack={() => setUsing(null)} />;
     if (moving && inTurn) {
       const mine = turn!.activePlayerId === me.playerId;
-      const rolled = done.length > 0 && turn!.roll !== null;
-      return <Waiting s={s} me={me} text={rolled ? `${mine ? 'You' : nameOf(s, turn!.activePlayerId)} rolled ${turn!.roll}.` : mine ? 'Rolling…' : `${nameOf(s, turn!.activePlayerId)} is playing.`} />;
+      const who = mine ? 'You' : nameOf(s, turn!.activePlayerId);
+      const roll = lastRoll(done);
+      const { event } = play;
+      const quiet = !event || ['roll', 'step', 'back', 'land', 'route', 'preview'].includes(event.type);
+      return <Waiting s={s} me={me} text={!quiet ? `${eventText(s, event)}.`.replace('!.', '!') : roll ? `${who} rolled ${rollText(roll)}.` : mine ? 'Rolling…' : `${who} is playing.`} />;
     }
     switch (s.phase) {
       case 'lobby':
@@ -293,27 +309,37 @@ function Player({
                 Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.
               </p>
               {big('Roll', { type: 'roll', turnId: turn!.turnId }, 'roll')}
+              <UsableItems me={me} disabled={disabled} onPick={setUsing} />
             </div>
           );
         return <Waiting s={s} me={me} text={turn!.activePlayerId === me.playerId ? 'Your turn is waiting.' : `${nameOf(s, turn!.activePlayerId)} is about to roll.`} />;
       case 'choice': {
         const { choice } = me;
         if (!choice) {
-          const about = { star: 'whether to buy the star', lever: 'whether to pull the lever', route: 'which way to go' }[s.choice!.kind];
-          return <Waiting s={s} me={me} text={`${nameOf(s, s.choice!.playerId)} is deciding ${about}.`} />;
+          const now = s.choice!;
+          if (now.kind === 'defend') return <Waiting s={s} me={me} text={threatText(s, now.threat)} />;
+          return <Waiting s={s} me={me} text={`${nameOf(s, now.playerId)} is ${decisionWords(now).doing}${now.kind === 'route' && now.detour !== null ? ` for ${pawnName(s, now.pawn)}` : ''}.`} />;
         }
+        if (choice.kind === 'walk')
+          return (
+            <div data-testid="walk-choice">
+              <p className="big">You rolled {rollText(lastRoll(turn!.events)!)}</p>
+              {big(`Walk ${turn!.stepsLeft} ${turn!.stepsLeft === 1 ? 'step' : 'steps'}`, { type: 'answer', choiceId: choice.id, option: 'walk' }, 'walk')}
+              {me.usable.length ? <UsableItems me={me} disabled={disabled} onPick={setUsing} /> : <p className="muted">Your other pawn carries an item that would work now. It can be passed over below.</p>}
+            </div>
+          );
         return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
       }
       case 'handoff':
         if (can('endTurn'))
           return (
             <>
-              <p className="big">You rolled {turn!.roll}</p>
-              <p className="muted">You're now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.</p>
+              <p className="big">Your move is done</p>
+              <p className="muted">Pawn {pawnLetter(turn!.pawn)} is now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.</p>
               {big(`End turn${secs !== null ? ` (${Math.min(secs, MATCH_RULES.handoffMs / 1000)})` : ''}`, { type: 'endTurn', turnId: turn!.turnId }, 'end-turn')}
             </>
           );
-        return <Waiting s={s} me={me} text={`${nameOf(s, turn!.activePlayerId)} rolled ${turn!.roll}.`} />;
+        return <Waiting s={s} me={me} text={`${nameOf(s, turn!.activePlayerId)} is done.`} />;
       case 'scheduledGame':
         return <Waiting s={s} me={me} text={gameText(s, me)} />;
       case 'finished': {
@@ -379,7 +405,9 @@ function Player({
       {s.round > 0 && s.phase !== 'finished' && (
         <>
           <PhoneBoard s={s} me={me} scene={play.scene} getSocket={getSocket} />
+          <Bags s={s} me={me} disabled={disabled} act={act} />
           <MyTeam s={s} me={me} play={play} />
+          <Shops s={s} />
           <details className="gb-card">
             <summary>How to play</summary>
             <HowToPlay s={s} />
@@ -389,6 +417,8 @@ function Player({
     </div>
   );
 }
+
+const lastRoll = (events: TurnEvent[]) => events.flatMap((e) => (e.type === 'roll' ? [e] : [])).at(-1);
 
 /** Where a pawn is, in words that match the board's legend. */
 const spaceName = (space: SpaceId) => (space === START ? 'Start' : `${/^[aeiou]/i.test(KINDS[kindOf(space)].name) ? 'an' : 'a'} ${KINDS[kindOf(space)].name} space`);
@@ -435,10 +465,13 @@ function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; p
       </p>
       <ol className="gb-mini-order">
         {s.order.map((t) => {
-          const { coins, stars } = shownTotals(s, play, t);
+          const { coins, stars } = shownTotals(play, t);
           return (
             <li key={t} className={s.turn?.team === t ? 'active' : ''}>
               <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {stars} · {coins} coins</span>
+              <small>
+                {s.teams[t].pawns.map((p) => `${pawnLetter(p.id)}: ${shownItems(s, play, p.id)}`).join(' · ')} items
+              </small>
               {s.teams[t].controllers.some((id) => !isOnline(s, id)) && <span className="dot off" title="A phone is disconnected" />}
             </li>
           );

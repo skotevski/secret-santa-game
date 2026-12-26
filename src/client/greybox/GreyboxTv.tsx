@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import {
-  COVERABLE,
+  canCover,
   drawProblem,
   GREYBOX_EV,
   MATCH_RULES,
@@ -16,7 +16,8 @@ import {
   type MatchPublicState,
   type MotionResult,
 } from '../../shared/match';
-import { KINDS, LEVER_NAMES, routeName } from '../../shared/board';
+import { LEVER_NAMES, STOP_NAMES } from '../../shared/board';
+import { ITEM_RULES } from '../../shared/items';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { HostInfo } from '../../shared/types';
 import { AudioControls, engine, music, useWheelAudio } from '../audio';
@@ -30,7 +31,9 @@ import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMa
 import { QUALITY_TEXT } from './PhoneCheck';
 import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
 import { Board } from './board/Board';
-import { sceneOf, shownTotals, type Playback } from './board/playback';
+import { sceneOf, shownItems, shownTotals, type Playback } from './board/playback';
+import { TvMoments } from './TvMoments';
+import { decisionWords, eventText, itemName, pawnEffects, pawnName } from './words';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -85,6 +88,11 @@ export function GreyboxTv() {
         {s.round > 0 && (
           <span className="gb-round" data-testid="round">
             Round {s.round} of {s.totalRounds}
+          </span>
+        )}
+        {s.scenario && (
+          <span className="gb-simulated" data-testid="scenario">
+            Test scenario: {s.scenario}
           </span>
         )}
         <span className="gb-gap" />
@@ -629,6 +637,7 @@ function Playing(view: View) {
   return (
     <main className="gb-play">
       <TvBoard s={s} play={play} reduced={reduced} getSocket={getSocket} />
+      <TvMoments s={s} play={play} secs={s.paused ? null : secs} />
       <aside className="gb-side">
         <section className="gb-card gb-race" data-testid="race">
           <p className="gb-price">
@@ -693,7 +702,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
     <ol className={`gb-scores${s.teams.length > 4 ? ' many' : ''}`} data-testid="scores">
       {s.order.map((t) => {
         const x = s.teams[t];
-        const { coins, stars } = shownTotals(s, play, t);
+        const { coins, stars } = shownTotals(play, t);
         return (
           <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
             <h3>
@@ -709,6 +718,24 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
                 </span>
               ))}
             </p>
+            <p className="gb-carry">
+              {x.pawns.map((p) => {
+                const n = shownItems(s, play, p.id);
+                return (
+                  <span key={p.id} data-testid={`carry-${p.id}`} data-items={n}>
+                    <TeamMark team={x} pawn={p.id} />
+                    <span className="gb-slots" role="img" aria-label={`${n} of ${ITEM_RULES.bagSize} items`}>
+                      {Array.from({ length: ITEM_RULES.bagSize }, (_, i) => (
+                        <i key={i} className={i < n ? 'full' : ''} />
+                      ))}
+                    </span>
+                    {p.bonus !== 0 && <b className="gb-tag">{p.bonus > 0 ? `+${p.bonus}` : `−${-p.bonus}`}</b>}
+                    {p.tripwire && <b className="gb-tag">Trip</b>}
+                    {p.detour !== null && <b className="gb-tag">Detour</b>}
+                  </span>
+                );
+              })}
+            </p>
           </li>
         );
       })}
@@ -719,32 +746,25 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
 /** One line on what is happening right now. */
 function headline(s: MatchPublicState, { event }: Playback): string {
   const who = nameOf(s, s.turn!.activePlayerId);
-  const team = s.teams[s.turn!.team].name;
-  switch (event?.type) {
-    case 'roll':
-    case 'step':
-      return `${who} rolled ${s.turn!.roll}`;
-    case 'route':
-      return `${who} takes ${routeName(event.to)}`;
-    case 'land':
-      return event.coins > 0 ? `${team} gains ${event.coins} coins` : event.kind === 'red' ? `${team} loses ${-event.coins} coins` : `${KINDS[event.kind].name} space: nothing happens yet`;
-    case 'lever':
-      return event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
-    case 'preview':
-      return 'Look where the next star will be!';
-    case 'star':
-      if (event.result === 'bought') return `${team} buys a star for ${event.price} coins!`;
-      return event.result === 'short' ? `Not enough coins: the star costs ${event.price}` : `${who} passes on the star`;
-  }
+  if (event) return eventText(s, event);
   if (s.phase === 'awaitRoll') return `${who} to roll`;
   if (s.phase === 'handoff') return `${who} is done`;
-  switch (s.choice?.kind) {
+  const { choice } = s;
+  switch (choice?.kind) {
     case 'star':
-      return `${who}: buy the star for ${s.choice.price} coins?`;
+      return `${who}: buy the star for ${choice.price} coins?`;
     case 'lever':
-      return `${who}: pull the ${LEVER_NAMES[s.choice.lever].name}?`;
+      return `${who}: pull the ${LEVER_NAMES[choice.lever].name}?`;
     case 'route':
-      return `${who}: which way?`;
+      return choice.detour === null ? `${who}: which way?` : `Detour! ${nameOf(s, choice.playerId)} picks the way for ${pawnName(s, choice.pawn)}`;
+    case 'walk':
+      return `${who} rolled ${s.turn!.roll}: use an item, or walk?`;
+    case 'shop':
+      return `${who} is at the ${STOP_NAMES[choice.shop].toLowerCase()}`;
+    case 'item':
+      return `${who} picks a free item`;
+    case 'defend':
+      return `${itemName(choice.threat.item)}: will ${s.teams[choice.threat.team].name} defend?`;
   }
   return '';
 }
@@ -779,7 +799,8 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
     <section className="gb-missing" role="alert" data-testid="missing">
       {missing.map((id) => {
         const name = nameOf(s, id);
-        const about = s.choice && { star: 'The star decision', lever: 'The lever decision', route: 'The road decision' }[s.choice.kind];
+        // A bag that is full holds the team up until its own controller answers, or the sender takes the item back.
+        const sending = s.phase === 'handoff' || (s.choice ? !s.choice.playerIds.includes(id) : s.phase === 'awaitRoll' && id !== s.turn!.activePlayerId);
         const team = s.teams.find((t) => t.members.includes(id))!;
         const mates = team.members.filter((m) => m !== id && isOnline(s, m)).map((m) => nameOf(s, m));
         const die = s.opening?.teams.flatMap((t) => t.dice).filter((d) => d.playerId === id && d.face !== null).length ?? 0;
@@ -787,12 +808,14 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
           <div key={id}>
             <p>
               <b>{name}'s phone is disconnected.</b>{' '}
-              {s.phase !== 'choice'
+              {sending
+                ? 'A teammate is passing them an item and their bag is full. The game will wait until they answer, or the teammate takes the item back.'
+                : s.phase !== 'choice'
                 ? 'The game will wait. Ask them to wake it, or roll for them.'
                 : s.choice!.cover && mates.length
                   ? `${mates.join(' or ')} can answer this one for them now.`
-                  : `${about} will wait for ${name}. ${
-                      !COVERABLE.includes(s.choice!.kind)
+                  : `${decisionWords(s.choice!).the} will wait for ${name}. ${
+                      !canCover(s.choice!)
                         ? ''
                         : team.members.length === 1
                           ? 'They play solo, so nobody can answer for them.'
@@ -806,12 +829,12 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
                 Roll for {name}
               </button>
             )}
-            {s.phase === 'awaitRoll' && (
+            {s.phase === 'awaitRoll' && !sending && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'rollFor', turnId: s.turn!.turnId })} data-testid={`roll-for-${name}`}>
                 Roll for {name}
               </button>
             )}
-            {s.phase === 'choice' && COVERABLE.includes(s.choice!.kind) && !s.choice!.cover && mates.length > 0 && (
+            {s.phase === 'choice' && !sending && canCover(s.choice!) && !s.choice!.cover && mates.length > 0 && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', decisionId: decisionId! })} data-testid="let-teammate">
                 Let {mates.join(' or ')} answer
               </button>
@@ -827,7 +850,7 @@ function PausedCard({ s, run, disabled }: View) {
   const recovered = s.pauseReason === 'recovered';
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
-    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? { star: ', deciding on the star', lever: ', deciding on a lever', route: ', choosing a road' }[s.choice.kind] : ''}`
+    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : ''}`
     : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">

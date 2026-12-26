@@ -96,6 +96,14 @@ export function moveAt(opening: Opening, turn: number): Move {
   return { ...role(opening, opening.order[(turn - 1) % width], round - 1), turn, round };
 }
 
+/** The first move after `turn` that fits, or undefined if the match ends before one. */
+export function nextMove(opening: Opening, rounds: number, turn: number, fits: (move: Move) => boolean): Move | undefined {
+  for (let t = turn + 1; t <= rounds * opening.order.length; t++) {
+    const move = moveAt(opening, t);
+    if (fits(move)) return move;
+  }
+}
+
 /**
  * Who may decide for each of a team's pawns right now (Q250). The next seat to move a pawn manages it, so
  * control passes on as soon as a team's turn is over, even if no moves remain.

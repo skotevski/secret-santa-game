@@ -41,7 +41,7 @@ export const KINDS: Record<SpaceKind, KindInfo> = {
   red: { name: 'Red', text: 'Your team loses 3 coins, or 6 in the last six rounds. You never go below zero.', later: false },
   lucky: { name: 'Lucky', text: 'Something good will happen here.', later: true },
   unlucky: { name: 'Unlucky', text: 'Something bad will happen here.', later: true },
-  item: { name: 'Item', text: 'You will pick a free item here.', later: true },
+  item: { name: 'Item', text: 'Pick a free item. Only your team sees what you can choose from.', later: false },
   event: { name: 'Event', text: 'This will change something nearby.', later: true },
   duel: { name: 'Duel', text: 'You will challenge a rival here.', later: true },
   chance: { name: 'Chance', text: 'Two teams will have to trade something.', later: true },

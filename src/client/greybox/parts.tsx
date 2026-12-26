@@ -36,6 +36,15 @@ const GREYBOX_ERRORS: Record<string, string> = {
   no_teammate: 'No teammate is connected to answer.',
   not_your_choice: 'That decision is not yours.',
   still_moving: 'Watch the TV. The move is still being shown.',
+  item_waiting: 'An item is waiting for room in a full bag. That comes first.',
+  item_window_closed: 'You can use one item each turn, before your pawn walks.',
+  not_now: 'That can’t be done right now.',
+  invalid_target: 'That no longer works. Look again.',
+  not_held: 'That item is no longer there.',
+  not_your_bag: 'Your teammate decides about that bag now.',
+  bag_full: 'That bag is full.',
+  sold_out: 'That is sold out.',
+  cannot_afford: 'Your team can’t pay for that.',
   save_failed: 'The game could not save that, so nothing changed. Try again.',
   internal_error: 'Something went wrong on the game server. Try again.',
 };
@@ -98,6 +107,7 @@ export const introCards = (s: MatchPublicState) => [
   { title: 'Win with stars', text: `The team with the most stars after ${s.totalRounds || s.settings.rounds} rounds wins. Coins break ties.` },
   { title: 'One star at a time', text: `Reach the star and you can buy it. It costs ${s.star?.price ?? 15} coins. Then it moves somewhere new and costs 2 more.` },
   { title: 'Pick your road', text: 'Roll, then choose which way to go at each fork. Land on blue to gain 3 coins, or on red to lose 3. Orange levers change the roads for everyone.' },
+  { title: 'Buy and use items', text: 'Walk past a shop to buy items, or land on an Item space for a free one. Each pawn carries three. Use one each turn, before or after you roll.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

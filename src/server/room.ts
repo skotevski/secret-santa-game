@@ -61,6 +61,8 @@ export interface RoomManagerOptions {
   rules?: Partial<Rules>;
   /** Run the greybox match (`MatchEngine`) instead of the original game. */
   greybox?: boolean;
+  /** Open every greybox match as this test scenario. Never set for ordinary play. */
+  scenario?: string;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -184,7 +186,7 @@ export class RoomManager {
     this.seatSockets.clear();
     if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
     this.engine = this.opts.greybox
-      ? new MatchEngine({ roomCode: code, seed: seed! })
+      ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario })
       : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
     const openedBy = overrides.commandId ? [...this.openedBy, overrides.commandId].slice(-REMEMBERED_ROOM_REQUESTS) : this.openedBy;
@@ -195,6 +197,7 @@ export class RoomManager {
       debug: !!this.opts.debug,
       rules: ruleOverrides,
       matchVersion: this.opts.greybox ? MATCH_RULES.version : undefined,
+      scenario: this.opts.scenario,
       openedBy,
       createdAt,
     });
@@ -309,6 +312,11 @@ export class RoomManager {
         console.log(`Skipping restore of room ${loaded.header.roomCode}: it was saved by a different version of the game. Its journal is kept.`);
         return false;
       }
+      // A test never carries on as an ordinary match, or the other way round.
+      if (loaded.header.scenario !== this.opts.scenario) {
+        console.log(`Skipping restore of room ${loaded.header.roomCode}: it was opened ${loaded.header.scenario ? `as the test scenario "${loaded.header.scenario}"` : 'as an ordinary match'}. Its journal is kept.`);
+        return false;
+      }
       if (this.opts.greybox) this.replayMatch(loaded.header, loaded.entries as MatchJournalEntry[]);
       else this.replay(loaded.header, loaded.entries);
     } catch (err) {
@@ -400,6 +408,7 @@ export class RoomManager {
     const engine = new MatchEngine({
       roomCode: header.roomCode,
       seed: header.seed!,
+      scenario: header.scenario,
       state: checkpoint?.kind === 'checkpoint' ? checkpoint.state : undefined,
     });
     const tokens = new Map<string, PlayerId>();

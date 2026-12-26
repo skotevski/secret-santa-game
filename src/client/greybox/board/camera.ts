@@ -46,14 +46,23 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
   if (!busy || !event) {
     if (choice?.kind === 'route') return routeShot(choice.from, options, quarter);
     if (choice?.kind === 'lever') return leverShot(choice.lever);
-    return choice?.kind === 'star' ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
+    return choice?.kind === 'star' || choice?.kind === 'shop' ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
   }
   // Following is movement in itself, so someone who asked for less gets the overview.
   if (reduced) return FULL_CAMERA;
   switch (event.type) {
     case 'lever':
       return event.pulled ? leverShot(event.lever) : around(spot(scene.pawns[pawn], quarter), FOLLOW_W);
+    // These can be about any pawn or team, anywhere on the board.
     case 'preview':
+    case 'signal':
+    case 'warp':
+    case 'use':
+    case 'block':
+    case 'snatch':
+    case 'coins':
+    case 'stars':
+    case 'contest':
       return FULL_CAMERA;
     case 'star':
       // First the sale, then the whole board to show where the star went.
@@ -61,6 +70,8 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
       break;
     case 'step':
       return around(along(road(scene.pawns[pawn], event.to, quarter), progress), FOLLOW_W);
+    case 'back':
+      return around(along(road(event.to, scene.pawns[pawn], quarter), 1 - progress), FOLLOW_W);
   }
   return around(spot(scene.pawns[pawn], quarter), FOLLOW_W);
 }

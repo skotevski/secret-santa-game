@@ -35,6 +35,8 @@ export interface JournalHeader {
   rules?: Partial<Rules>;
   /** Greybox match rooms only: the `MATCH_RULES.version` that wrote the entries. Absent for the original game. */
   matchVersion?: string;
+  /** The test scenario the room was opened with. Absent for ordinary play. */
+  scenario?: string;
   /** Command ids of recent new-room requests, ending with the one that opened this room. Absent in older saves. */
   openedBy?: string[];
   createdAt: number;

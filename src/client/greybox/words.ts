@@ -1,0 +1,137 @@
+import { KINDS, LEVER_NAMES, routeName, STOP_NAMES } from '../../shared/board';
+import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ItemType } from '../../shared/items';
+import { pawnLetter, type MatchDecision, type MatchPublicState, type MatchThreat } from '../../shared/match';
+import type { TurnEvent } from '../../shared/turnEvents';
+import { nameOf } from './parts';
+
+/** What the TV and the phones say about items, shops and decisions, so both use the same words. */
+
+export const TYPE_TEXT: Record<ItemType, string> = { active: 'You use it', passive: 'Works by itself', reactive: 'For the right moment' };
+
+export const itemName = (id: ItemId | null): string => (id === null ? 'an item' : ITEMS[id].name);
+export const pawnName = (s: MatchPublicState, pawn: number): string => `${s.teams[pawn >> 1].name}’s pawn ${pawnLetter(pawn)}`;
+export const coinsText = (n: number): string => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+
+/** Each kind of decision: as a subject, and as what someone is doing. */
+const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> = {
+  star: { the: 'The star decision', doing: 'deciding on the star' },
+  lever: { the: 'The lever decision', doing: 'deciding on a lever' },
+  route: { the: 'The road decision', doing: 'choosing a road' },
+  walk: { the: 'Their move', doing: 'about to walk, and may use an item first' },
+  shop: { the: 'The shop visit', doing: 'at the shop' },
+  item: { the: 'The free item', doing: 'picking a free item' },
+  defend: { the: 'The defence', doing: 'deciding whether to defend' },
+};
+export const decisionWords = (d: MatchDecision) => DECISIONS[d.kind];
+
+/** "3", or "3 + 2 = 5" when something changed it. */
+export function rollText({ face, bonus, capped, total }: Extract<TurnEvent, { type: 'roll' }>): string {
+  if (!bonus && !capped) return String(total);
+  const sum = bonus ? `${face} ${bonus < 0 ? '−' : '+'} ${Math.abs(bonus)}` : String(face);
+  return `${sum} = ${total}${capped ? ' (Tripwire: 3 at most)' : face + bonus < 1 ? ' (always at least 1)' : ''}`;
+}
+
+/** What an attack would do, said to whoever watches. */
+export function threatText(s: MatchPublicState, { item, by, team, pawn, loss, coins }: MatchThreat): string {
+  const target = pawn === null ? s.teams[team].name : pawnName(s, pawn);
+  const who = by === null ? 'A trapped lever' : s.teams[by].name;
+  switch (item) {
+    case ITEM.deadWeight:
+      return `${who} wants to take 2 off the next roll of ${target}.`;
+    case ITEM.tripwire:
+      return `${who} wants to limit the next roll of ${target} to 3.`;
+    case ITEM.detour:
+      return `${who} wants to choose the road at the next fork of ${target}.`;
+    case ITEM.gust:
+      return `${who} wants to push ${target} 2 to 6 steps back.`;
+    case ITEM.switcheroo:
+      return `${who} wants to swap places with ${target}.`;
+    case ITEM.bagSnatch:
+      return `${who} wants a random item from ${target}.`;
+    case ITEM.sabotage:
+      return `${who} is about to cost ${target} ${coinsText(coins)}.`;
+    default:
+      return loss === 'star' ? `${target} is about to lose a star to ${itemName(item)}.` : `${who} is about to take ${coinsText(coins)} from ${target}.`;
+  }
+}
+
+/** One line for an event, for the big screen. */
+export function eventText(s: MatchPublicState, event: TurnEvent): string {
+  const who = nameOf(s, s.turn!.activePlayerId);
+  const team = s.teams[s.turn!.team].name;
+  switch (event.type) {
+    case 'roll':
+      return event.item === null ? `${who} rolled ${rollText(event)}` : `${itemName(event.item)} makes it ${rollText(event)}`;
+    case 'step':
+      return `${who} rolled ${s.turn!.roll}`;
+    case 'back':
+      return `${who} walks backwards`;
+    case 'route':
+      return `${who} takes ${routeName(event.to)}`;
+    case 'land':
+      if (event.item !== null) return event.item === ITEM.payday ? `Payday! ${team} gains ${event.coins} coins` : `Rain Boots: ${team} loses nothing`;
+      if (event.coins) return event.coins > 0 ? `${team} gains ${event.coins} coins` : `${team} loses ${-event.coins} coins`;
+      if (event.kind === 'red') return `${team} has no coins to lose`;
+      return event.kind === 'item' ? 'Item space: a free item!' : `${KINDS[event.kind].name} space: nothing happens yet`;
+    case 'lever':
+      return event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
+    case 'preview':
+      return 'Look where the next star will be!';
+    case 'star':
+      switch (event.result) {
+        case 'bought':
+          return `${team} buys a star for ${event.price} coins${event.fake ? ' with a Counterfeit Coin' : ''}!`;
+        case 'caught':
+          return `${team} is caught with a Counterfeit Coin!`;
+        case 'short':
+          return `Not enough coins: the star costs ${event.price}`;
+        case 'passed':
+          return `${who} passes on the star`;
+      }
+      break;
+    case 'shop':
+      return event.open ? `${who} stops at the ${STOP_NAMES[event.shop].toLowerCase()}` : `${team} can buy nothing at the ${STOP_NAMES[event.shop].toLowerCase()}`;
+    case 'buy':
+      return `${team} buys ${itemName(event.item)} for ${coinsText(event.price)}`;
+    case 'gain':
+      return `${team} picks up ${itemName(event.item)}`;
+    case 'use':
+      return `${who} uses ${itemName(event.item)}${event.pawn !== null ? ` on ${pawnName(s, event.pawn)}` : event.team !== null ? ` on ${s.teams[event.team].name}` : ''}`;
+    case 'block':
+      return `${s.teams[event.team].name} blocks it with ${itemName(event.item)}!`;
+    case 'trap':
+      return `The ${LEVER_NAMES[event.lever].name} was trapped!`;
+    case 'coins': {
+      const [first, second] = event.changes;
+      const n = Math.abs(first.coins);
+      if (second) return `${s.teams[second.team].name} takes ${coinsText(n)} from ${s.teams[first.team].name}`;
+      if (event.why === ITEM.timeCapsule) return first.coins > 0 ? `Time Capsule: ${s.teams[first.team].name} gets ${n} coins back` : `${s.teams[first.team].name} puts ${n} coins away for ${ITEM_RULES.capsuleRounds} rounds`;
+      return `${s.teams[first.team].name} ${event.why === ITEM.heist ? 'pays' : 'loses'} ${coinsText(n)}`;
+    }
+    case 'stars': {
+      const winner = event.changes.find((c) => c.stars > 0)!;
+      const loser = event.changes.find((c) => c.stars < 0);
+      return loser ? `${s.teams[winner.team].name} takes a star from ${s.teams[loser.team].name}!` : `The bank gives ${s.teams[winner.team].name} a star`;
+    }
+    case 'contest':
+      if (event.item === ITEM.heist) return event.won ? 'The Heist gets through' : `${s.teams[event.rival].name} stops the Heist`;
+      return `${s.teams[event.won ? event.team : event.rival].name} wins the Star Challenge`;
+    case 'snatch':
+      return `${s.teams[event.to >> 1].name} takes ${itemName(event.item)} from ${pawnName(s, event.from)}`;
+    case 'warp':
+      return event.item === ITEM.gust ? `${pawnName(s, event.moves[0].pawn)} is blown ${event.path.length} ${event.path.length === 1 ? 'step' : 'steps'} back` : event.item === ITEM.portal ? `${who} jumps through the Portal` : 'They swap places';
+    case 'signal':
+      return 'The star moves!';
+  }
+  return '';
+}
+
+/** What is waiting for a pawn, in a few words each. Everyone may see these. */
+export function pawnEffects(s: MatchPublicState, pawn: number): string[] {
+  const { bonus, tripwire, detour } = s.teams[pawn >> 1].pawns[pawn & 1];
+  return [
+    ...(bonus ? [`${bonus > 0 ? '+' : '−'}${Math.abs(bonus)} next roll`] : []),
+    ...(tripwire ? ['Tripwire: next roll 3 at most'] : []),
+    ...(detour !== null ? [`Detour: ${s.teams[detour].name} picks the next road`] : []),
+  ];
+}

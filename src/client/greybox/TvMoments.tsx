@@ -1,0 +1,84 @@
+import { STOP_NAMES } from '../../shared/board';
+import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/items';
+import type { MatchPublicState } from '../../shared/match';
+import type { TurnEvent } from '../../shared/turnEvents';
+import type { Playback } from './board/playback';
+import { joinNames, nameOf } from './parts';
+import { eventText, itemName, threatText } from './words';
+
+/** What the TV shows over the board while someone shops, uses an item or is under attack. */
+export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playback; secs: number | null }) {
+  const { event, busy } = play;
+  if (busy && event) {
+    if (event.type === 'shop' && event.open) return <ShopPanel s={s} shop={event.shop} />;
+    const item = shownItem(event);
+    if (item === undefined) return null;
+    return (
+      <section className={`gb-card gb-moment ${event.type}`} data-testid="moment" data-event={event.type}>
+        {event.type === 'contest' && <p className="gb-simulated">Simulated result. No game was played.</p>}
+        <h2>{eventText(s, event)}</h2>
+        {item !== null && ['use', 'buy', 'gain', 'snatch'].includes(event.type) && <p>{ITEMS[item].text}</p>}
+      </section>
+    );
+  }
+  if (s.choice?.kind === 'shop') return <ShopPanel s={s} shop={s.choice.shop} />;
+  if (s.choice?.kind === 'defend') {
+    const { threat, playerIds } = s.choice;
+    return (
+      <section className="gb-card gb-moment defend" data-testid="defending">
+        {secs !== null && <b className="gb-secs">{Math.min(secs, ITEM_RULES.defendMs / 1000)}</b>}
+        <h2>{threatText(s, threat)}</h2>
+        <p>
+          {joinNames(playerIds.map((id) => nameOf(s, id)))} can use {itemName(threat.stoppedBy)}, if they have one.
+        </p>
+      </section>
+    );
+  }
+  return null;
+}
+
+/** The item an event is about, null for one that stays secret, or undefined if it needs no card of its own. */
+function shownItem(event: TurnEvent): ItemId | null | undefined {
+  switch (event.type) {
+    case 'buy':
+    case 'gain':
+    case 'use':
+    case 'block':
+    case 'snatch':
+    case 'contest':
+      return event.item;
+    case 'coins':
+    case 'stars':
+      return event.why;
+    case 'trap':
+      return ITEM.sabotage;
+    default:
+      return undefined;
+  }
+}
+
+function ShopPanel({ s, shop }: { s: MatchPublicState; shop: keyof typeof SHOP_THEMES }) {
+  const { items } = s.shops.find((x) => x.shop === shop)!;
+  return (
+    <section className="gb-card gb-shop" data-testid="tv-shop" data-shop={shop}>
+      <h2>
+        {STOP_NAMES[shop]} <small>{SHOP_THEMES[shop]}</small>
+      </h2>
+      <ul>
+        {items.map(({ item, left }) => (
+          <li key={item} className={left === 0 ? 'out' : ''}>
+            <span>
+              <b>{itemName(item)}</b>
+              <small>{ITEMS[item].text}</small>
+            </span>
+            <span className="gb-cost">
+              {ITEMS[item].price}
+              <small>{left === null ? 'plenty' : left ? `${left} left` : 'sold out'}</small>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p>{s.newStock ? `New items in round ${s.newStock}.` : 'No more new items this match.'}</p>
+    </section>
+  );
+}

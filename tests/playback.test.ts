@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { towardsStar } from '../scripts/steer';
-import { playbackAt, sceneBefore, sceneOf, shownTotals, type Scene } from '../src/client/greybox/board/playback';
+import { playbackAt, sceneOf, shownTotals, type Scene } from '../src/client/greybox/board/playback';
 import { MatchEngine } from '../src/engine/match';
+import { choiceId } from '../src/engine/play';
 import type { MatchState } from '../src/engine/match';
 import { MATCH_RULES, type MatchPublicState } from '../src/shared/match';
 import { eventMs, playbackMs, SETTLE_MS } from '../src/shared/turnEvents';
@@ -32,7 +33,7 @@ const move = (m: MatchEngine, option?: string) => {
   const s = m.publicState();
   const { turn, choice, phase, round } = s;
   if (phase === 'scheduledGame') return host(m, { type: 'finishRound', round });
-  if (choice) return phone(m, choice.playerId, { type: 'answer', choiceId: m.checkpoint().play!.choice!.id, option: option ?? (choice.kind === 'star' ? 'buy' : choice.kind === 'lever' ? 'pull' : towardsStar(s)) });
+  if (choice) return phone(m, choice.playerId, { type: 'answer', choiceId: choiceId(m.checkpoint().play!), option: option ?? (choice.kind === 'star' ? 'buy' : choice.kind === 'lever' ? 'pull' : towardsStar(s)) });
   return phone(m, turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
 };
 const show = (m: MatchEngine) => {
@@ -100,7 +101,8 @@ describe('nothing can be done until the move has been shown', () => {
         }
         most = Math.max(most, stops);
         const { readyAt, endsAt } = m.publicState().turn!;
-        expect(endsAt).toBe(readyAt! + MATCH_RULES.handoffMs);
+        // Leaving a free item shows nothing, so the five seconds start at once.
+        expect(endsAt).toBe((readyAt ?? m.clock) + MATCH_RULES.handoffMs);
         show(m);
         expect(m.tick(endsAt! - 1)).toBe(false);
         expect(m.tick(endsAt!)).toBe(true);
@@ -188,11 +190,11 @@ describe('what the screens show', () => {
         if (s.turn && start) {
           const { events, readyAt } = s.turn;
           const sorted = (x: Scene) => ({ ...x, board: { ...x.board, locked: [...x.board.locked].sort() } });
-          expect(sorted(sceneBefore(s))).toEqual(sorted(start));
+          expect(sorted(s.turn.before)).toEqual(sorted(start));
           if (readyAt) {
             const end = playbackAt(s, readyAt);
             expect(end).toMatchObject({ busy: true, progress: 1, event: events.at(-1) });
-            expect(shownTotals({ ...s, turn: { ...s.turn, readyAt: null } }, playbackAt({ ...s, turn: { ...s.turn, readyAt: null } }, 0), s.turn.team)).toEqual({ coins: s.teams[s.turn.team].coins, stars: s.teams[s.turn.team].stars });
+            expect(shownTotals(playbackAt({ ...s, turn: { ...s.turn, readyAt: null } }, 0), s.turn.team)).toEqual({ coins: s.teams[s.turn.team].coins, stars: s.teams[s.turn.team].stars });
           }
           for (const e of events) {
             if (e.type === 'star' && e.result === 'bought') met.sale++;
@@ -210,10 +212,10 @@ describe('what the screens show', () => {
   it('gives every event its full time, in order, and a late or refreshed screen joins at the same point', () => {
     const m = showing('handoff');
     const s = m.publicState();
-    const { events, readyAt, seen, pawn, from } = s.turn!;
+    const { events, readyAt, seen, pawn, before } = s.turn!;
     expect(seen).toBe(0);
     let at = m.clock;
-    let space = from;
+    let space = before.pawns[pawn];
     for (const event of events) {
       expect(playbackAt(s, at)).toMatchObject({ event, progress: 0, busy: true });
       const middle = playbackAt(s, at + eventMs(event) / 2);
@@ -233,7 +235,7 @@ describe('what the screens show', () => {
     const m = showing('choice');
     show(m);
     const { events } = m.publicState().turn!;
-    move(m, m.publicState().choice!.options[0]);
+    move(m, towardsStar(m.publicState()));
     const s = m.publicState();
     expect(s.turn!.seen).toBe(events.length);
     expect(playbackAt(s, m.clock - 50).done).toEqual(events);
