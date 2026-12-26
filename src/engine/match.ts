@@ -258,6 +258,7 @@ export class MatchEngine {
         stars: play?.stars[i] ?? 0,
         pawns: [2 * i, 2 * i + 1].map((id) => ({ id, space: play?.pawns[id] ?? 0 })),
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
+        pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
       draw: draw && {
         nextTeam: nextDrawTeam(draw.sizes, draw.picks),

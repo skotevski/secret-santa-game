@@ -13,10 +13,10 @@ import { BoardTab } from './phone/BoardTab';
 import { ItemsTab } from './phone/ItemsTab';
 import { PhoneTabs, type PhoneTab } from './phone/PhoneTabs';
 
-const tokenKey = (room: string) => `seat:${room}`;
+export const tokenKey = (room: string) => `seat:${room}`;
 
 /** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11-13 -> "11th"/"12th"/"13th", … */
-function ordinal(n: number): string {
+export function ordinal(n: number): string {
   const mod100 = n % 100;
   if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
   switch (n % 10) {
@@ -31,14 +31,14 @@ function ordinal(n: number): string {
   }
 }
 
-function safeGet(key: string): string | null {
+export function safeGet(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
-function safeSet(key: string, value: string | null) {
+export function safeSet(key: string, value: string | null) {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);

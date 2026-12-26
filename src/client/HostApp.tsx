@@ -16,7 +16,7 @@ import { useEasedCamera } from './board/useCameraFeed';
 
 const HOST_KEY_STORAGE = 'hostKey';
 
-function readHostKey(): string {
+export function readHostKey(): string {
   const url = new URL(window.location.href);
   const fromUrl = url.searchParams.get('key');
   if (fromUrl) {

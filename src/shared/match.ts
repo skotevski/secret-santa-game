@@ -158,6 +158,8 @@ export interface MatchPublicTeam {
   pawns: { id: number; space: number }[];
   /** Members in the order they take turns. Empty until the opening rolls are done. */
   controllers: PlayerId[];
+  /** Pawns in the order they move, starting in round 1. Empty until the opening rolls are done. */
+  pawnOrder: number[];
 }
 
 export interface MatchPublicState {
