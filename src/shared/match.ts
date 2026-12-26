@@ -1,3 +1,5 @@
+import type { BoardState, LeverId, SpaceId } from './board';
+import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
 
 /**
@@ -6,7 +8,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-3',
+  version: 'greybox-4',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -16,23 +18,19 @@ export const MATCH_RULES = {
   starPriceRise: 2,
   blueCoins: 3,
   redCoins: 3,
+  /** Blue and Red count double in this many rounds at the end. */
+  doubledRounds: 6,
   dieSides: 6,
-  /** Q294: the turn passes on by itself this long after nothing is left to do. Never answers a choice. */
+  /**
+   * Q294: the turn passes on by itself this long after nothing is left to do, counted from when the pawn has
+   * finished moving on screen. Never answers a choice.
+   */
   handoffMs: 5_000,
   /** How long the turn order stays up before round 1 starts by itself. The host can start sooner. */
   orderMs: 20_000,
+  /** How long the result of a scheduled game stays up before the next round starts by itself. */
+  gameResultMs: 12_000,
   maxNameLength: 16,
-};
-
-/** Temporary 12-space loop so a turn has somewhere to go. Stage 3 replaces it with the 84-space board. */
-export const TEMP_TRACK = {
-  spaces: 12,
-  blue: [3, 6, 9] as number[],
-  red: [1, 5, 10] as number[],
-  /** Every space except Start. */
-  starSites: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as number[],
-  /** The opening star is more than six steps from Start. */
-  openingStarSites: [7, 8, 9, 10, 11] as number[],
 };
 
 /** Fixed marks that go with the team colours, so teams never depend on colour alone (Q317, Q364). */
@@ -106,9 +104,26 @@ export type MatchPhase =
   | 'awaitRoll'
   | 'choice'
   | 'handoff'
+  /** The result of the game that ends a round. */
   | 'scheduledGame'
   | 'finished';
 export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered';
+
+/**
+ * A decision the match is waiting for. `options` are the only answers it accepts: `buy` or `pass`, `pull` or
+ * `pass`, or the space to step to.
+ */
+export type MatchDecision =
+  | { kind: 'star'; price: number; options: ('buy' | 'pass')[] }
+  | { kind: 'lever'; lever: LeverId; options: ('pull' | 'pass')[] }
+  /** `from` is the fork the pawn is standing on. */
+  | { kind: 'route'; from: SpaceId; options: SpaceId[] };
+
+/**
+ * Decisions the host may hand to a teammate while the player is missing. Q368 approved this for buying a star
+ * only. For any other kind the match waits for the player (Q371 is open).
+ */
+export const COVERABLE: readonly MatchDecision['kind'][] = ['star'];
 
 export type MatchPlayerCommand =
   | { type: 'rename'; name: string }
@@ -144,7 +159,7 @@ export type MatchHostCommand =
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
-  /** Closes the round without a prize until scheduled games exist. */
+  /** Moves on from the result of the round's scheduled game without waiting. */
   | { type: 'finishRound'; round: number };
 
 export interface MatchPublicTeam {
@@ -157,11 +172,25 @@ export interface MatchPublicTeam {
   members: PlayerId[];
   coins: number;
   stars: number;
-  pawns: { id: number; space: number }[];
+  pawns: { id: number; space: SpaceId }[];
   /** Members in the order they take turns. Empty until the opening rolls are done. */
   controllers: PlayerId[];
   /** Pawns in the order they move, starting in round 1. Empty until the opening rolls are done. */
   pawnOrder: number[];
+}
+
+export interface MatchPublicGame {
+  round: number;
+  /** Everyone played, rather than one player from each team. */
+  everyone: boolean;
+  finale: boolean;
+  players: PlayerId[];
+  winners: PlayerId[];
+  /** Teams that were paid, and how much each. A team is paid once however many of its players won. */
+  teams: number[];
+  coins: number;
+  /** The result was made up because no minigame exists yet. */
+  simulated: boolean;
 }
 
 export interface MatchPublicState {
@@ -197,7 +226,11 @@ export interface MatchPublicState {
   order: number[];
   round: number;
   totalRounds: number;
-  star: { space: number; price: number } | null;
+  /** Whether Blue and Red count double this round. */
+  doubled: boolean;
+  board: BoardState | null;
+  /** `next` is the queued site, and stays null until a pawn comes close enough to reveal it. */
+  star: { site: SpaceId; price: number; next: SpaceId | null } | null;
   turn: {
     turnId: number;
     team: number;
@@ -205,16 +238,21 @@ export interface MatchPublicState {
     activePlayerId: PlayerId;
     roll: number | null;
     stepsLeft: number;
-    path: number[];
+    /** Where the pawn stood when the turn began. */
+    from: SpaceId;
+    /** Everything that has happened this turn, in order. */
+    events: TurnEvent[];
     /** When the turn passes on by itself, once nothing is left to do. */
     endsAt: number | null;
   } | null;
-  /** When the current screen moves on by itself: the turn order, or a finished turn. */
+  /** When the current screen moves on by itself: the turn order, a finished turn or a game's result. */
   endsAt: number | null;
   /** Who takes the turn after this one, so they can be warned (Q289, Q325). */
   nextPlayerId: PlayerId | null;
   /** What the room is waiting for. Only `playerId` can answer, unless the host let a teammate `cover`. */
-  choice: { kind: 'star'; playerId: PlayerId; price: number; cover: boolean } | null;
+  choice: (MatchDecision & { playerId: PlayerId; pawn: number; cover: boolean }) | null;
+  /** The scheduled game that ended this round, while its result is up. */
+  game: MatchPublicGame | null;
   /** Everyone the match can't continue without right now. Alert the host if one of them is disconnected. */
   waitingFor: PlayerId[];
   log: string[];
@@ -231,7 +269,7 @@ export interface MatchPrivateState {
   /** This player's next opening die, counting from 1. */
   openingDie: number | null;
   /** `playerId` is whose decision it is, which can be a missing teammate's. */
-  choice: { id: string; kind: 'star'; playerId: PlayerId; pawn: number; price: number; options: string[] } | null;
+  choice: (MatchDecision & { id: string; playerId: PlayerId; pawn: number }) | null;
 }
 
 export type MatchSnapshot =

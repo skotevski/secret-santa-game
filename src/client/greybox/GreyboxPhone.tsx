@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import { MATCH_RULES, pawnLetter, type MatchPlayerCommand, type MatchPrivateState, type MatchPublicState, type Quality } from '../../shared/match';
+import { kindOf, KINDS, START, type SpaceId } from '../../shared/board';
 import type { CommandResult } from '../../shared/types';
 import { engine, PhoneMuteToggle, sfx } from '../audio';
 import { EndedScreen, StatusPill } from '../common';
 import type { ConnStatus } from '../connection';
+import { useReducedMotion } from '../board/useBoardAnimation';
 import { useCountdown } from '../countdown';
 import { ordinal, safeGet, safeSet, tokenKey } from '../PhoneApp';
 import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
+import { Decision, PhoneBoard } from './board/PhoneBoard';
+import { usePlayback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 
@@ -174,9 +178,12 @@ function Player({
   const mates = team ? team.members.filter((id) => id !== me.playerId && id !== hidden).map((id) => nameOf(s, id)) : [];
   const { turn } = s;
   const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
+  // The TV is still showing the move, so its next question would come too soon.
+  const { busy: moving, done } = usePlayback(s, { reduced: useReducedMotion(), frames: false });
+  const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'handoff';
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
+  const needed = moving ? null : can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -205,6 +212,11 @@ function Player({
   );
 
   const body = (): ReactNode => {
+    if (moving && inTurn) {
+      const mine = turn!.activePlayerId === me.playerId;
+      const rolled = done.length > 0 && turn!.roll !== null;
+      return <Waiting s={s} me={me} text={rolled ? `${mine ? 'You' : nameOf(s, turn!.activePlayerId)} rolled ${turn!.roll}.` : mine ? 'Rolling…' : `${nameOf(s, turn!.activePlayerId)} is playing.`} />;
+    }
     switch (s.phase) {
       case 'lobby':
         return (
@@ -276,7 +288,7 @@ function Player({
             <div data-testid="your-turn">
               <p className="your-turn-title">Your turn!</p>
               <p className="muted">
-                Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(turn!.path[0])}.
+                Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.
               </p>
               {big('Roll', { type: 'roll', turnId: turn!.turnId }, 'roll')}
             </div>
@@ -284,33 +296,24 @@ function Player({
         return <Waiting s={s} me={me} text={turn!.activePlayerId === me.playerId ? 'Your turn is waiting.' : `${nameOf(s, turn!.activePlayerId)} is about to roll.`} />;
       case 'choice': {
         const { choice } = me;
-        if (!choice) return <Waiting s={s} me={me} text={`${nameOf(s, s.choice!.playerId)} is deciding whether to buy the star.`} />;
-        const forMate = choice.playerId !== me.playerId;
-        return (
-          <div data-testid="star-choice">
-            <p className="big">{forMate ? `Decide for ${nameOf(s, choice.playerId)}: buy the star?` : 'Buy the star?'}</p>
-            <p className="muted">
-              Your team has {team!.coins} coins. You'd have {team!.coins - choice.price} left.
-            </p>
-            <div className="gb-buttons">
-              {big(`Buy for ${choice.price}`, { type: 'answer', choiceId: choice.id, option: 'buy' }, 'buy')}
-              {big('Pass', { type: 'answer', choiceId: choice.id, option: 'pass' }, 'pass', false)}
-            </div>
-          </div>
-        );
+        if (!choice) {
+          const about = { star: 'whether to buy the star', lever: 'whether to pull the lever', route: 'which way to go' }[s.choice!.kind];
+          return <Waiting s={s} me={me} text={`${nameOf(s, s.choice!.playerId)} is deciding ${about}.`} />;
+        }
+        return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
       }
       case 'handoff':
         if (can('endTurn'))
           return (
             <>
               <p className="big">You rolled {turn!.roll}</p>
-              <p className="muted">You're now on {spaceName(turn!.path.at(-1)!)}.</p>
-              {big(`End turn${secs !== null ? ` (${secs})` : ''}`, { type: 'endTurn', turnId: turn!.turnId }, 'end-turn')}
+              <p className="muted">You're now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.</p>
+              {big(`End turn${secs !== null ? ` (${Math.min(secs, MATCH_RULES.handoffMs / 1000)})` : ''}`, { type: 'endTurn', turnId: turn!.turnId }, 'end-turn')}
             </>
           );
         return <Waiting s={s} me={me} text={`${nameOf(s, turn!.activePlayerId)} rolled ${turn!.roll}.`} />;
       case 'scheduledGame':
-        return <Waiting s={s} me={me} text={`Round ${s.round} is done. The host starts the next one.`} />;
+        return <Waiting s={s} me={me} text={gameText(s, me)} />;
       case 'finished': {
         const place = 1 + s.teams.filter((x) => x.stars > team!.stars || (x.stars === team!.stars && x.coins > team!.coins)).length;
         return (
@@ -373,6 +376,7 @@ function Player({
       )}
       {s.round > 0 && s.phase !== 'finished' && (
         <>
+          <PhoneBoard s={s} me={me} getSocket={getSocket} />
           <MyTeam s={s} me={me} />
           <details className="gb-card">
             <summary>How to play</summary>
@@ -384,7 +388,14 @@ function Player({
   );
 }
 
-const spaceName = (space: number) => (space === 0 ? 'Start' : `space ${space}`);
+/** Where a pawn is, in words that match the board's legend. */
+const spaceName = (space: SpaceId) => (space === START ? 'Start' : `${/^[aeiou]/i.test(KINDS[kindOf(space)].name) ? 'an' : 'a'} ${KINDS[kindOf(space)].name} space`);
+
+function gameText(s: MatchPublicState, me: MatchPrivateState): string {
+  const game = s.game!;
+  const won = game.teams.includes(me.team!);
+  return won ? `Your team won ${game.coins} coins! (Simulated game)` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the simulated game.`;
+}
 
 function Waiting({ s, me, text }: { s: MatchPublicState; me: MatchPrivateState; text: string }) {
   const next = s.nextPlayerId === me.playerId;
@@ -417,7 +428,7 @@ function MyTeam({ s, me }: { s: MatchPublicState; me: MatchPrivateState }) {
         ))}
       </ul>
       <p>
-        Star: {spaceName(s.star!.space)}, {s.star!.price} coins.
+        ★ The star costs {s.star!.price} coins{s.star!.next ? '. The next one is showing.' : '.'}
       </p>
       <ol className="gb-mini-order">
         {s.order.map((t) => (

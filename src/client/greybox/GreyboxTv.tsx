@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { Socket } from 'socket.io-client';
 import {
+  COVERABLE,
   drawProblem,
   GREYBOX_EV,
   MATCH_RULES,
@@ -14,6 +16,8 @@ import {
   type MatchPublicState,
   type MotionResult,
 } from '../../shared/match';
+import { KINDS, LEVER_NAMES, routeName } from '../../shared/board';
+import type { TurnEvent } from '../../shared/turnEvents';
 import type { HostInfo } from '../../shared/types';
 import { AudioControls, engine, music, useWheelAudio } from '../audio';
 import { EndedScreen, StatusPill } from '../common';
@@ -24,7 +28,9 @@ import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useHealth, useMatchConnection } from './parts';
 import { QUALITY_TEXT } from './PhoneCheck';
-import { TrackBoard } from './TrackBoard';
+import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
+import { Board } from './board/Board';
+import { sceneOf, type Playback } from './board/playback';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -34,6 +40,7 @@ interface View {
   disabled: boolean;
   /** The pending decision, if any. */
   decisionId: string | null;
+  getSocket: () => Socket | null;
 }
 
 export function GreyboxTv() {
@@ -64,7 +71,7 @@ export function GreyboxTv() {
     return res.ok;
   };
   const disabled = busy || status !== 'connected';
-  const view = { s, run, disabled, decisionId: host.decisionId };
+  const view = { s, run, disabled, decisionId: host.decisionId, getSocket };
   const active = s.phase !== 'lobby' && s.phase !== 'finished';
   const unlock = () => {
     engine.unlock();
@@ -486,7 +493,7 @@ function Intro({ s, run, disabled }: View) {
   return (
     <main className="gb-intro">
       <section className="gb-card">
-        <TrackBoard s={s} />
+        <Board scene={sceneOf(s)} teams={s.teams} doubled={s.doubled} active={null} />
       </section>
       <section className="gb-intro-cards">
         {introCards(s).map((c) => (
@@ -603,55 +610,50 @@ function Order({ s, run, disabled }: View) {
 // ---------- board turns ----------
 
 function Playing(view: View) {
-  const { s, run, disabled } = view;
-  const secs = useCountdown(s.turn?.endsAt ?? null, s.serverNow, s.pausedAt);
+  const { s, run, disabled, getSocket } = view;
+  const { play, reduced } = useTvBoard(s);
+  const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
   const { turn } = s;
   const team = turn && s.teams[turn.team];
-  const who = nameOf(s, turn?.activePlayerId);
   const next = s.nextPlayerId;
+  const steps = stepsLeftIn(play.done);
+  const { star } = play.scene;
   return (
     <main className="gb-play">
-      <section className="gb-card gb-board-card">
-        <TrackBoard s={s} />
-      </section>
-      <ol className="gb-scores" data-testid="scores">
-        {s.order.map((t) => {
-          const x = s.teams[t];
-          return (
-            <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
-              <h3>
-                <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
-                <span data-testid={`stars-${t}`}>★ {x.stars}</span>
-                <span data-testid={`coins-${t}`}>{x.coins} coins</span>
-              </h3>
-              <p>
-                {x.controllers.map((id) => (
-                  <span key={id} className={`gb-member${turn?.activePlayerId === id ? ' active' : ''}`}>
-                    <span className={`dot ${isOnline(s, id) ? 'on' : 'off'}`} />
-                    {nameOf(s, id)}
-                  </span>
-                ))}
-              </p>
-            </li>
-          );
-        })}
-      </ol>
-      <MissingAlert {...view} />
+      <TvBoard s={s} play={play} reduced={reduced} getSocket={getSocket} />
+      <aside className="gb-side">
+        <section className="gb-card gb-race" data-testid="race">
+          <p className="gb-price">
+            <span aria-hidden="true">★</span> <b data-testid="price">{star.price}</b> coins
+          </p>
+          {s.doubled && (
+            <p className="gb-double" data-testid="doubled">
+              Blue and Red count double
+            </p>
+          )}
+        </section>
+        <Scores s={s} play={play} />
+      </aside>
+      {!play.busy && <MissingAlert {...view} />}
+      {!play.busy && s.game && <GameResult s={s} />}
       <footer className="gb-bar-bottom">
         {turn && team ? (
           <>
             <TeamMark team={team} pawn={turn.pawn} />
-            <p>
+            <p className="gb-now">
               <b className="gb-headline" data-testid="headline">
-                {s.phase === 'awaitRoll' && `${who} to roll`}
-                {s.phase === 'choice' && `${who}: buy the star for ${s.choice!.price} coins?`}
-                {s.phase === 'handoff' && `${who} is done`}
+                {headline(s, play)}
               </b>
               <span>
                 {team.name}, pawn {pawnLetter(turn.pawn)}
-                {secs !== null && !s.paused && ` · next turn in ${secs}`}
+                {!play.busy && s.phase === 'handoff' && secs !== null && !s.paused && ` · next turn in ${Math.min(secs, MATCH_RULES.handoffMs / 1000)}`}
               </span>
             </p>
+            {!!steps && (
+              <p className="gb-steps" data-testid="steps-left">
+                <b>{steps}</b> {steps === 1 ? 'step' : 'steps'} left
+              </p>
+            )}
             {next && (
               <p className="gb-next" data-testid="next-player">
                 Next: <b>{nameOf(s, next)}</b>
@@ -661,22 +663,107 @@ function Playing(view: View) {
           </>
         ) : (
           <>
-            <p>
+            <p className="gb-now">
               <b className="gb-headline">Round {s.round} is done</b>
-              <span>A minigame will go here in a later stage. No prize for now.</span>
+              <span>{secs !== null && !s.paused && `${s.round === s.totalRounds ? 'The final standings come up' : `Round ${s.round + 1} starts`} in ${secs} seconds.`}</span>
             </p>
+            <span className="gb-gap" />
             <button className="btn primary" disabled={disabled} onClick={() => run({ type: 'finishRound', round: s.round })} data-testid="finish-round">
               {s.round === s.totalRounds ? 'See the final standings' : `Start round ${s.round + 1}`}
             </button>
           </>
         )}
-        <ul className="gb-log" data-testid="log">
-          {s.log.slice(-3).map((line, i) => (
-            <li key={`${s.version}-${i}`}>{line}</li>
-          ))}
-        </ul>
       </footer>
     </main>
+  );
+}
+
+/** Teams in turn order. A total only changes once the board has shown why. */
+function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
+  const { turn } = s;
+  return (
+    <ol className={`gb-scores${s.teams.length > 4 ? ' many' : ''}`} data-testid="scores">
+      {s.order.map((t) => {
+        const x = s.teams[t];
+        const later = turn?.team === t ? unseen(play.pending) : { coins: 0, stars: 0 };
+        return (
+          <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
+            <h3>
+              <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
+              <span data-testid={`stars-${t}`}>★ {x.stars - later.stars}</span>
+              <span data-testid={`coins-${t}`}>{x.coins - later.coins} coins</span>
+            </h3>
+            <p>
+              {x.controllers.map((id) => (
+                <span key={id} className={`gb-member${turn?.activePlayerId === id ? ' active' : ''}`}>
+                  <span className={`dot ${isOnline(s, id) ? 'on' : 'off'}`} />
+                  {nameOf(s, id)}
+                </span>
+              ))}
+            </p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+const unseen = (events: TurnEvent[]) =>
+  events.reduce(
+    ({ coins, stars }, e) =>
+      e.type === 'land' ? { coins: coins + e.coins, stars } : e.type === 'star' && e.result === 'bought' ? { coins: coins - e.price, stars: stars + 1 } : { coins, stars },
+    { coins: 0, stars: 0 },
+  );
+
+/** One line on what is happening right now. */
+function headline(s: MatchPublicState, { event }: Playback): string {
+  const who = nameOf(s, s.turn!.activePlayerId);
+  const team = s.teams[s.turn!.team].name;
+  switch (event?.type) {
+    case 'roll':
+    case 'step':
+      return `${who} rolled ${s.turn!.roll}`;
+    case 'route':
+      return `${who} takes ${routeName(event.to)}`;
+    case 'land':
+      return event.coins > 0 ? `${team} gains ${event.coins} coins` : event.kind === 'red' ? `${team} loses ${-event.coins} coins` : `${KINDS[event.kind].name} space: nothing happens yet`;
+    case 'lever':
+      return event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
+    case 'preview':
+      return 'Look where the next star will be!';
+    case 'star':
+      if (event.result === 'bought') return `${team} buys a star for ${event.price} coins!`;
+      return event.result === 'short' ? `Not enough coins: the star costs ${event.price}` : `${who} passes on the star`;
+  }
+  if (s.phase === 'awaitRoll') return `${who} to roll`;
+  if (s.phase === 'handoff') return `${who} is done`;
+  switch (s.choice?.kind) {
+    case 'star':
+      return `${who}: buy the star for ${s.choice.price} coins?`;
+    case 'lever':
+      return `${who}: pull the ${LEVER_NAMES[s.choice.lever].name}?`;
+    case 'route':
+      return `${who}: which way?`;
+  }
+  return '';
+}
+
+/** The game that ended the round. Its result is made up until minigames exist, and says so. */
+function GameResult({ s }: { s: MatchPublicState }) {
+  const game = s.game!;
+  return (
+    <section className="gb-card gb-game" data-testid="game-result">
+      <p className="gb-simulated">Simulated result. No minigame was played.</p>
+      <h2>{game.finale ? 'Final game' : `Round ${game.round} game`}</h2>
+      <p>{game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`}</p>
+      <ul>
+        {game.teams.map((t) => (
+          <li key={t}>
+            <TeamMark team={s.teams[t]} /> <b>{s.teams[t].name}</b> +{game.coins} coins
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -700,7 +787,9 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
               <b>{name}'s phone is disconnected.</b>{' '}
               {s.phase !== 'choice'
                 ? 'The game will wait. Ask them to wake it, or roll for them.'
-                : s.choice!.cover
+                : !COVERABLE.includes(s.choice!.kind)
+                  ? `The game will wait for ${name} to choose.`
+                  : s.choice!.cover
                   ? `${joinNames(mates) || 'A teammate'} can answer for them now.`
                   : mates.length
                     ? `The star decision will wait for ${name}. You can also let a teammate answer.`
@@ -716,7 +805,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
                 Roll for {name}
               </button>
             )}
-            {s.phase === 'choice' && !s.choice!.cover && mates.length > 0 && (
+            {s.phase === 'choice' && COVERABLE.includes(s.choice!.kind) && !s.choice!.cover && mates.length > 0 && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', decisionId: decisionId! })} data-testid="let-teammate">
                 Let {mates.join(' or ')} answer
               </button>
@@ -732,7 +821,7 @@ function PausedCard({ s, run, disabled }: View) {
   const recovered = s.pauseReason === 'recovered';
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
-    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? ', deciding on the star' : ''}`
+    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? { star: ', deciding on the star', lever: ', deciding on a lever', route: ', choosing a road' }[s.choice.kind] : ''}`
     : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">

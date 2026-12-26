@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { rollOpening } from '../src/engine/foundation/schedule';
 import { MATCH_RULES, nextDrawTeam, roundsFor, teamSizes, type GreyboxSettings } from '../src/shared/match';
+import { towardsStar } from '../scripts/steer';
 
 /** Every approved roster, including both arrangements at seven and nine. */
 const ROSTERS = [
@@ -320,7 +321,7 @@ describe('missing players', () => {
     expect(t.host({ type: 'rollFor', turnId: turnId + 1 })).toEqual({ ok: false, error: 'stale' });
     t.ok({ type: 'rollFor', turnId });
     present.phone(activePlayerId, { type: 'roll', turnId });
-    expect(t.pub.turn!.path).toEqual(present.pub.turn!.path);
+    expect(t.pub.turn!.events).toEqual(present.pub.turn!.events);
     expect(t.pub.teams).toEqual(present.pub.teams);
     expect(t.host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
   });
@@ -329,11 +330,11 @@ describe('missing players', () => {
   const atStar = (players: number, want: (t: Table) => boolean = () => true, trio = false): Table => {
     for (let seed = 1; seed < 60; seed++) {
       const t = Table.lobby(players, seed).toTurns({ length: 'reference', trio });
-      for (let i = 0; i < 150 && t.pub.phase !== 'finished'; i++) {
+      for (let i = 0; i < 1500 && t.pub.phase !== 'finished'; i++) {
         const { phase, turn, round, choice } = t.pub;
-        if (choice && want(t)) return t;
+        if (choice?.kind === 'star' && want(t)) return t;
         if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
-        else if (choice) t.phone(choice.playerId, { type: 'answer', choiceId: t.me(choice.playerId).choice!.id, option: 'pass' });
+        else if (choice) t.phone(choice.playerId, { type: 'answer', choiceId: t.me(choice.playerId).choice!.id, option: towardsStar(t.pub) });
         else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
       }
     }
@@ -389,28 +390,30 @@ describe('Q368: permission covers one decision', () => {
     while (t.pub.phase !== 'finished') {
       const { phase, turn, round, choice } = t.pub;
       if (choice) {
-        const ahead = copy(t);
-        ahead.phone(choice.playerId, buy(t.choiceId));
-        if (ahead.pub.choice && teamOf(t.pub).length === teamSize) return t;
-        t.phone(choice.playerId, { type: 'answer', choiceId: t.choiceId, option: 'pass' });
+        if (choice.kind === 'star' && teamOf(t.pub).length === teamSize) {
+          const ahead = copy(t);
+          ahead.phone(choice.playerId, buy(t.choiceId));
+          if (ahead.pub.choice?.kind === 'star') return t;
+        }
+        t.phone(choice.playerId, { type: 'answer', choiceId: t.choiceId, option: towardsStar(t.pub) });
       } else if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
       else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
     }
     throw new Error('no turn reached two stars');
   };
-  // It is rare, so these are seeds where it happens.
+  // It is rare, so this is a seed where it happens: t6 sells and the next star is one step on.
   const cases = [
-    { name: 'pair, as the reviewer reproduced it', players: 4, trio: false, size: 2, seed: 3 },
-    { name: 'pair of ten', players: 10, trio: false, size: 2, seed: 3 },
-    { name: 'trio of seven', players: 7, trio: true, size: 3, seed: 30 },
-    { name: 'trio of nine', players: 9, trio: true, size: 3, seed: 18 },
+    { name: 'pair of four', players: 4, trio: false, size: 2, seed: 25 },
+    { name: 'pair of ten', players: 10, trio: false, size: 2, seed: 25 },
+    { name: 'trio of seven', players: 7, trio: true, size: 3, seed: 25 },
+    { name: 'trio of nine', players: 9, trio: true, size: 3, seed: 25 },
   ];
 
-  it('finds the reported turn', () => {
-    const t = twoStars(4, false, 2, 3);
-    expect([t.choiceId, t.pub.choice!.price]).toEqual(['69/star/1', 15]);
+  it('finds a turn with two purchases', () => {
+    const t = twoStars(4, false, 2, 25);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/14', 15]);
     t.phone(t.pub.choice!.playerId, buy(t.choiceId));
-    expect([t.choiceId, t.pub.choice!.price]).toEqual(['69/star/2', 17]);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/15', 17]);
   });
 
   it.each(cases)('a second purchase needs fresh permission ($name)', ({ players, trio, size, seed }) => {
@@ -493,7 +496,7 @@ describe('Q368: permission covers one decision', () => {
   });
 
   it('waits for a solo player at both purchases', () => {
-    const t = twoStars(3, false, 1, 3);
+    const t = twoStars(3, false, 1, 25);
     const { playerId } = t.pub.choice!;
     for (let i = 0; i < 2; i++) {
       t.drop(playerId);

@@ -13,9 +13,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io, type Socket } from 'socket.io-client';
 import { startGameServer } from '../src/server/app';
-import type { MatchPrivateState, MatchPublicState } from '../src/shared/match';
+import type { MatchDecision, MatchPrivateState, MatchPublicState } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
 import { setUpMatch } from './setup-match';
+import { towardsStar } from './steer';
 
 const HOST_KEY = 'demo-host';
 const ROOM = 'DEMO';
@@ -90,11 +91,13 @@ async function demo(dataDir: string) {
   // Skip ahead to the first turn that reaches the star.
   for (;;) {
     const { phase, round, turn, choice } = (await tv.view()).public;
-    if (choice) break;
+    if (choice?.kind === 'star') break;
     if (phase === 'scheduledGame') await tv.send({ type: 'finishRound', round });
     else {
       const phone = phones.get(turn!.activePlayerId)!;
-      await phone.send({ type: (await phone.view()).me.actions[0], turnId: turn!.turnId });
+      const { me } = await phone.view();
+      if (me.choice) await phone.send({ type: 'answer', choiceId: me.choice.id, option: towardsStar((await tv.view()).public) });
+      else await phone.send({ type: me.actions[0], turnId: turn!.turnId });
     }
   }
 
@@ -103,7 +106,7 @@ async function demo(dataDir: string) {
   const nameOf = (id: string) => s.players.find((p) => p.id === id)!.name;
   const label = s.teams[team].name;
   const { coins, stars } = s.teams[team];
-  const price = s.choice!.price;
+  const { price } = s.choice as Extract<MatchDecision, { kind: 'star' }>;
   const mate = s.teams[team].controllers.find((id) => id !== activePlayerId)!;
   const show = () => `${label} has ${s.teams[team].coins} coins and ${s.teams[team].stars} star(s)`;
 
@@ -142,9 +145,9 @@ async function demo(dataDir: string) {
   assert.equal(show(), after);
   say(`The purchase is sent twice more. Nothing changes: ${after}.`);
 
-  // A longer walk could reach the next star at its higher price. Pass if so.
+  // The walk may go on to a fork, a lever or the next star. Take the road, and pass on the rest.
   for (let me = (await phone.view()).me; me.choice; me = (await phone.view()).me)
-    await phone.send({ type: 'answer', choiceId: me.choice.id, option: 'pass' });
+    await phone.send({ type: 'answer', choiceId: me.choice.id, option: me.choice.options.at(-1) });
   assert.deepEqual(await phone.send({ type: 'endTurn', turnId }, 'end'), { ok: true });
   assert.deepEqual(await phone.send({ type: 'endTurn', turnId }, 'end'), { ok: true, duplicate: true });
   s = (await tv.view()).public;
