@@ -6,7 +6,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-2',
+  version: 'greybox-3',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -112,7 +112,8 @@ export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered';
 
 export type MatchPlayerCommand =
   | { type: 'rename'; name: string }
-  | { type: 'renameTeam'; name: string }
+  /** `drawId` keeps a late rename from an undone draw off the player's new team. */
+  | { type: 'renameTeam'; drawId: string; name: string }
   | { type: 'ready' }
   /** `die` counts this player's own opening dice from 1. Solo players have two. */
   | { type: 'openingRoll'; die: number }
@@ -123,12 +124,13 @@ export type MatchPlayerCommand =
 export type MatchHostCommand =
   | { type: 'setMatch'; settings: Partial<GreyboxSettings> }
   | { type: 'removePlayer'; playerId: PlayerId }
-  | { type: 'startDraw' }
+  /** Commands about a draw name the one they mean (`MatchPublicState.drawId`), so a late one can't touch another. */
+  | { type: 'startDraw'; drawId: string }
   /** `spin` counts from 1, so a repeated press never spins twice. */
-  | { type: 'spin'; spin: number }
+  | { type: 'spin'; drawId: string; spin: number }
   /** Undoes the whole draw so people can join or leave. The next draw is a new random one. */
-  | { type: 'cancelDraw' }
-  | { type: 'startIntro' }
+  | { type: 'cancelDraw'; drawId: string }
+  | { type: 'startIntro'; drawId: string }
   /** Starts the opening rolls without waiting for everyone to be ready. */
   | { type: 'startOpening' }
   /** Q369: reveals the die a disconnected player would have rolled. */
@@ -137,8 +139,8 @@ export type MatchHostCommand =
   | { type: 'startRounds' }
   /** Q367: rolls for a disconnected player. */
   | { type: 'rollFor'; turnId: number }
-  /** Q368: lets a teammate answer while the player is disconnected. */
-  | { type: 'letTeammateAnswer'; turnId: number }
+  /** Q368: lets a teammate answer this one decision while the player is disconnected. */
+  | { type: 'letTeammateAnswer'; decisionId: string }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
@@ -176,6 +178,8 @@ export interface MatchPublicState {
   settings: GreyboxSettings & { rounds: number; sizes: number[] };
   /** Empty in the lobby. */
   teams: MatchPublicTeam[];
+  /** The draw in progress. In the lobby, the one that would start next. Never used twice, in any room. */
+  drawId: string;
   draw: {
     /** The team the next spin fills, or null once everyone has a team. */
     nextTeam: number | null;
@@ -231,7 +235,8 @@ export interface MatchPrivateState {
 }
 
 export type MatchSnapshot =
-  | { kind: 'host'; public: MatchPublicState; host: HostInfo }
+  /** `decisionId` names the pending decision, so the host can hand over that one only. It can't be used to answer. */
+  | { kind: 'host'; public: MatchPublicState; host: HostInfo & { decisionId: string | null } }
   | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState }
   | { kind: 'guest'; public: MatchPublicState };
 

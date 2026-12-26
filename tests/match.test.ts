@@ -26,9 +26,10 @@ function started({ players = 4, trio = false, rounds = 10, seed = 1 } = {}) {
 function formTeams(m: MatchEngine, { rounds = 10, trio = false } = {}) {
   const ok = (command: object) => expect(host(m, command)).toEqual({ ok: true });
   ok({ type: 'setMatch', settings: { trio, length: 'custom', customRounds: rounds } });
-  ok({ type: 'startDraw' });
-  while (m.publicState().draw!.nextTeam !== null) ok({ type: 'spin', spin: m.publicState().draw!.spins + 1 });
-  ok({ type: 'startIntro' });
+  const { drawId } = m.publicState();
+  ok({ type: 'startDraw', drawId });
+  while (m.publicState().draw!.nextTeam !== null) ok({ type: 'spin', drawId, spin: m.publicState().draw!.spins + 1 });
+  ok({ type: 'startIntro', drawId });
 }
 
 /** From the introduction to the first turn, with everyone playing their part. */
@@ -203,7 +204,7 @@ describe('repeated and invalid actions', () => {
       for (let i = 0; i < players; i++) m.addPlayer(`P${i}`, 1, `t${i}`);
       return m;
     };
-    expect(host(lobby(2), { type: 'startDraw' })).toEqual({ ok: false, error: 'not_enough_players' });
+    expect(host(lobby(2), { type: 'startDraw', drawId: 'T/draw/1' })).toEqual({ ok: false, error: 'not_enough_players' });
     expect(host(lobby(8), { type: 'setMatch', settings: { trio: true } })).toEqual({ ok: false, error: 'trio_not_available' });
     for (const customRounds of [0, 101, 2.5, '10']) expect(host(lobby(4), { type: 'setMatch', settings: { customRounds } })).toEqual({ ok: false, error: 'invalid_settings' });
     expect(lobby(10).addPlayer('Late', 1, 't')).toEqual({ ok: false, error: 'room_full' });

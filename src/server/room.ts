@@ -644,7 +644,7 @@ export class RoomManager {
   private snapshotFor(session: Session): Snapshot | MatchSnapshot | null {
     const pub = this.engine.publicState();
     const view = () => {
-      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl } };
+      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId }) } };
       if (session.role === 'player') {
         const me = this.engine.privateState(session.playerId);
         return me ? { kind: 'player', public: pub, me } : null;

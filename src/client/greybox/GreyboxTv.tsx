@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   drawProblem,
   GREYBOX_EV,
@@ -26,11 +26,14 @@ import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMa
 import { QUALITY_TEXT } from './PhoneCheck';
 import { TrackBoard } from './TrackBoard';
 
-type Run = (command: MatchHostCommand | { type: 'newRoom' }) => void;
+/** Resolves to whether the server accepted it. */
+type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
 interface View {
   s: MatchPublicState;
   run: Run;
   disabled: boolean;
+  /** The pending decision, if any. */
+  decisionId: string | null;
 }
 
 export function GreyboxTv() {
@@ -58,9 +61,10 @@ export function GreyboxTv() {
     const res = await send(command);
     setBusy(false);
     setError(res.ok ? null : matchError(res.error));
+    return res.ok;
   };
   const disabled = busy || status !== 'connected';
-  const view = { s, run, disabled };
+  const view = { s, run, disabled, decisionId: host.decisionId };
   const active = s.phase !== 'lobby' && s.phase !== 'finished';
   const unlock = () => {
     engine.unlock();
@@ -196,7 +200,54 @@ function CheckSummary({ s, health }: { s: MatchPublicState; health: HealthReport
   );
 }
 
-function Lobby({ s, run, disabled, host, health, check }: View & { host: HostInfo; health: HealthReport; check: () => void }) {
+/** Why the text in the custom length box can't be used, or null. */
+function customProblem(text: string): string | null {
+  const max = MATCH_RULES.maxRounds;
+  // The box is also empty while it holds something that isn't a number.
+  if (!text) return `Enter a number from 1 to ${max}.`;
+  if (Number(text) <= 0) return 'The shortest match is 1 round.';
+  if (Number(text) > max) return `The longest match is ${max} rounds.`;
+  return /^\d+$/.test(text) ? null : `Use a whole number from 1 to ${max}.`;
+}
+
+/**
+ * The custom length box. It shows the server's value until the host types, then a draft that stays until the
+ * server has saved it. The draw can't start while there is a draft, so the match always gets what is shown.
+ */
+function useCustomRounds({ s, run, disabled }: View) {
+  const { length, customRounds } = s.settings;
+  const [draft, setDraft] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
+  /** Last draft sent, so each is sent once however often the screen updates. */
+  const sent = useRef<string | null>(null);
+  const change = (text: string | null) => {
+    sent.current = null;
+    setRefused(false);
+    setDraft(text);
+  };
+  const problem = draft === null ? null : customProblem(draft);
+  useEffect(() => {
+    if (draft === null || problem) return;
+    if (length === 'custom' && customRounds === Number(draft)) return change(null);
+    // One at a time: anything typed meanwhile goes out when this is answered.
+    if (disabled || sent.current === draft) return;
+    sent.current = draft;
+    void run({ type: 'setMatch', settings: { length: 'custom', customRounds: Number(draft) } }).then((ok) => {
+      if (!ok && sent.current === draft) setRefused(true);
+    });
+  }, [draft, problem, length, customRounds, disabled]);
+  return {
+    text: draft ?? String(customRounds),
+    editing: draft !== null,
+    problem: problem ?? (refused ? 'That length was not saved. Change it, or choose another.' : null),
+    change,
+  };
+}
+type CustomRounds = ReturnType<typeof useCustomRounds>;
+
+function Lobby({ host, health, check, ...view }: View & { host: HostInfo; health: HealthReport; check: () => void }) {
+  const { s, run, disabled } = view;
+  const custom = useCustomRounds(view);
   const problem = drawProblem(s.players);
   return (
     <main className="gb-lobby">
@@ -236,7 +287,7 @@ function Lobby({ s, run, disabled, host, health, check }: View & { host: HostInf
       </section>
       <section className="gb-card gb-settings">
         <h2>Match</h2>
-        <Settings s={s} run={run} disabled={disabled} />
+        <Settings {...view} custom={custom} />
       </section>
       <footer className="gb-bar-bottom">
         <p data-testid="match-summary">
@@ -250,9 +301,10 @@ function Lobby({ s, run, disabled, host, health, check }: View & { host: HostInf
           ) : (
             matchError('not_enough_players')
           )}
+          {custom.editing && <span className="gb-warn"> {custom.problem ? 'Fix the custom length to start.' : 'Saving the custom length…'}</span>}
           {problem === 'players_disconnected' && <span className="gb-warn"> {matchError(problem)}</span>}
         </p>
-        <button className="btn primary" disabled={disabled || !!problem} onClick={() => run({ type: 'startDraw' })} data-testid="start-draw">
+        <button className="btn primary" disabled={disabled || !!problem || custom.editing} onClick={() => run({ type: 'startDraw', drawId: s.drawId })} data-testid="start-draw">
           Start the team draw
         </button>
       </footer>
@@ -260,11 +312,10 @@ function Lobby({ s, run, disabled, host, health, check }: View & { host: HostInf
   );
 }
 
-function Settings({ s, run, disabled }: View) {
+function Settings({ s, run, disabled, custom }: View & { custom: CustomRounds }) {
   const { settings, players } = s;
   const teams = settings.sizes.length;
   const rounds = (length: MatchLength) => roundsFor({ ...settings, length }, teams);
-  const [custom, setCustom] = useState(String(settings.customRounds));
   const lengths: [MatchLength, string, string][] = [
     ['standard', `${rounds('standard')} rounds`, 'Recommended. Aims for about 90 minutes.'],
     ['slower', `${rounds('slower')} rounds`, 'For a group that takes its time.'],
@@ -272,10 +323,11 @@ function Settings({ s, run, disabled }: View) {
     ['reference', '40 rounds', 'The length used in our simulations.'],
     ['custom', 'Choose', ''],
   ];
-  const saveCustom = (text: string) => {
-    setCustom(text);
-    const customRounds = Number(text);
-    if (Number.isInteger(customRounds) && customRounds >= 1 && customRounds <= MATCH_RULES.maxRounds) run({ type: 'setMatch', settings: { length: 'custom', customRounds } });
+  // While the host is typing a custom length, that is their choice even though it isn't saved yet.
+  const chosen = custom.editing ? 'custom' : settings.length;
+  const choose = (length: MatchLength) => {
+    custom.change(null);
+    void run({ type: 'setMatch', settings: { length } });
   };
   return (
     <>
@@ -290,19 +342,40 @@ function Settings({ s, run, disabled }: View) {
           ))}
         </fieldset>
       )}
-      <fieldset disabled={disabled}>
+      {/* Only the choices wait for a save. Disabling the box as well would drop keys typed quickly. */}
+      <fieldset>
         <legend>Length</legend>
         {lengths.map(([length, label, note]) => (
           <label key={length} className="gb-option">
-            <input type="radio" name="length" checked={settings.length === length} onChange={() => run({ type: 'setMatch', settings: { length } })} data-testid={`length-${length}`} />
+            <input type="radio" name="length" disabled={disabled} checked={chosen === length} onChange={() => choose(length)} data-testid={`length-${length}`} />
             <b>{label}</b>
             {length === 'custom' ? (
-              <input type="number" min={1} max={MATCH_RULES.maxRounds} value={custom} onChange={(e) => saveCustom(e.target.value)} aria-label="Number of rounds" data-testid="custom-rounds" />
+              <>
+                <input
+                  type="number"
+                  min={1}
+                  max={MATCH_RULES.maxRounds}
+                  value={custom.text}
+                  onChange={(e) => custom.change(e.target.value)}
+                  aria-label="Number of rounds"
+                  aria-invalid={!!custom.problem}
+                  aria-describedby="custom-range custom-problem"
+                  data-testid="custom-rounds"
+                />
+                <span className="muted" id="custom-range" data-testid="custom-range">
+                  From 1 to {MATCH_RULES.maxRounds}
+                </span>
+              </>
             ) : (
               <span className="muted">{note}</span>
             )}
           </label>
         ))}
+        {custom.problem && (
+          <p className="gb-warn" role="alert" id="custom-problem" data-testid="custom-problem">
+            {custom.problem}
+          </p>
+        )}
       </fieldset>
       <p className="muted">Times are estimates. No group has tested them yet.</p>
     </>
@@ -378,7 +451,7 @@ function Draw({ s, run, disabled }: View) {
             <button className="btn" onClick={() => setConfirming(false)}>
               Keep these teams
             </button>
-            <button className="btn danger" disabled={disabled} onClick={() => run({ type: 'cancelDraw' })} data-testid="cancel-draw-yes">
+            <button className="btn danger" disabled={disabled} onClick={() => run({ type: 'cancelDraw', drawId: s.drawId })} data-testid="cancel-draw-yes">
               Undo the draw
             </button>
           </>
@@ -391,11 +464,11 @@ function Draw({ s, run, disabled }: View) {
               Someone joining or leaving?
             </button>
             {next ? (
-              <button className="btn primary" disabled={disabled || !!spin} onClick={() => run({ type: 'spin', spin: draw.spins + 1 })} data-testid="spin">
+              <button className="btn primary" disabled={disabled || !!spin} onClick={() => run({ type: 'spin', drawId: s.drawId, spin: draw.spins + 1 })} data-testid="spin">
                 Spin for {next.name}
               </button>
             ) : (
-              <button className="btn primary" disabled={disabled || !done} onClick={() => run({ type: 'startIntro' })} data-testid="start-intro">
+              <button className="btn primary" disabled={disabled || !done} onClick={() => run({ type: 'startIntro', drawId: s.drawId })} data-testid="start-intro">
                 Continue
               </button>
             )}
@@ -460,7 +533,8 @@ function OpeningTeams({ s }: { s: MatchPublicState }) {
   );
 }
 
-function Opening({ s, run, disabled }: View) {
+function Opening(view: View) {
+  const { s } = view;
   const left = s.waitingFor.map((id) => nameOf(s, id));
   return (
     <main className="gb-opening">
@@ -473,7 +547,7 @@ function Opening({ s, run, disabled }: View) {
         </p>
       </section>
       <OpeningTeams s={s} />
-      <MissingAlert s={s} run={run} disabled={disabled} />
+      <MissingAlert {...view} />
       <footer className="gb-bar-bottom">
         <p data-testid="opening-waiting">Waiting for {joinNames(left)} to roll.</p>
       </footer>
@@ -528,7 +602,8 @@ function Order({ s, run, disabled }: View) {
 
 // ---------- board turns ----------
 
-function Playing({ s, run, disabled }: View) {
+function Playing(view: View) {
+  const { s, run, disabled } = view;
   const secs = useCountdown(s.turn?.endsAt ?? null, s.serverNow, s.pausedAt);
   const { turn } = s;
   const team = turn && s.teams[turn.team];
@@ -561,7 +636,7 @@ function Playing({ s, run, disabled }: View) {
           );
         })}
       </ol>
-      <MissingAlert s={s} run={run} disabled={disabled} />
+      <MissingAlert {...view} />
       <footer className="gb-bar-bottom">
         {turn && team ? (
           <>
@@ -609,7 +684,7 @@ function Playing({ s, run, disabled }: View) {
  * Tells the host who the match is stuck on, and what they can do about it (Q326). Doing nothing is the way to
  * wait. Nothing here ever happens by itself.
  */
-function MissingAlert({ s, run, disabled }: View) {
+function MissingAlert({ s, run, disabled, decisionId }: View) {
   const missing = s.waitingFor.filter((id) => !isOnline(s, id));
   if (!missing.length || s.paused) return null;
   return (
@@ -642,7 +717,7 @@ function MissingAlert({ s, run, disabled }: View) {
               </button>
             )}
             {s.phase === 'choice' && !s.choice!.cover && mates.length > 0 && (
-              <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', turnId: s.turn!.turnId })} data-testid="let-teammate">
+              <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', decisionId: decisionId! })} data-testid="let-teammate">
                 Let {mates.join(' or ')} answer
               </button>
             )}

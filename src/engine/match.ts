@@ -36,10 +36,17 @@ export type MatchInput =
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
 interface Choice {
   id: string;
+  /** Counts every decision of the match from 1. */
+  number: number;
   kind: 'star';
   seat: number;
   pawn: number;
   price: number;
+  /**
+   * The host has let a teammate answer this decision while its player is missing (Q368). It lives and ends
+   * with the decision, so permission for one can never carry over to the next.
+   */
+  cover: boolean;
 }
 
 /** The team wheel, from locking the roster until the match ends. */
@@ -68,9 +75,10 @@ interface Play {
   pawns: number[];
   /** `next` is hidden until the current star sells. */
   star: { space: number; next: number; price: number; activation: number };
-  /** `cover`: the host has let a teammate answer while this turn's player is missing (Q368). */
-  turn: { turnId: number; roll: number | null; stepsLeft: number; path: number[]; landed: boolean; cover: boolean };
+  turn: { turnId: number; roll: number | null; stepsLeft: number; path: number[]; landed: boolean };
   choice: Choice | null;
+  /** Decisions offered so far. */
+  decisions: number;
 }
 
 /** The whole match as plain data, including hidden draws. Saved as checkpoints and never sent to a client. */
@@ -101,7 +109,7 @@ export interface MatchState {
 
 type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
 
-/** Older ids can be forgotten: a turn or choice command that old is refused as stale anyway. */
+/** Older ids can be forgotten: a draw, turn or choice command that old names one that is over, so it is stale. */
 const REMEMBERED_COMMANDS = 64;
 const MAX_COMMAND_ID = 64;
 const MAX_COMMAND_LENGTH = 500;
@@ -260,6 +268,7 @@ export class MatchEngine {
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
+      drawId: drawId(s),
       draw: draw && {
         nextTeam: nextDrawTeam(draw.sizes, draw.picks),
         spins: draw.picks.length,
@@ -290,12 +299,17 @@ export class MatchEngine {
             kind: play.choice.kind,
             playerId: play.seats[play.choice.seat - 1],
             price: play.choice.price,
-            cover: play.turn.cover,
+            cover: play.choice.cover,
           }
         : null,
       waitingFor: waitingFor(s),
       log: [...s.log],
     };
+  }
+
+  /** Names the pending decision for the host. Unlike the choice's own id, it can't be used to answer. */
+  get decisionId(): string | null {
+    return decisionId(this.state);
   }
 
   privateState(playerId: PlayerId): MatchPrivateState | null {
@@ -355,7 +369,7 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       if (player.connected === input.connected) return { ok: true, unchanged: true };
       player.connected = input.connected;
       // Back in time to decide for themselves, so nobody covers for them any more.
-      if (input.connected && s.play && s.play.seats[currentMove(s.play).seat - 1] === player.id) s.play.turn.cover = false;
+      if (input.connected && s.play?.choice && s.play.seats[s.play.choice.seat - 1] === player.id) s.play.choice.cover = false;
       return { ok: true };
     }
     case 'recovered':
@@ -404,6 +418,8 @@ function once(
 }
 
 function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
+  // Checked here for every command, so a new one can't forget it. The lobby is never paused.
+  if (cmd.type !== 'pause' && cmd.type !== 'resume') rule(!pauseReason(s), 'paused');
   switch (cmd.type) {
     case 'setMatch':
       return setMatch(s, cmd.settings);
@@ -416,6 +432,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     }
     case 'startDraw': {
       lobbyOnly(s);
+      rule(cmd.drawId === drawId(s), 'stale');
       const problem = drawProblem(s.players);
       rule(!problem, problem ?? '');
       const sizes = teamSizes(s.players.length, s.settings.trio);
@@ -424,36 +441,31 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       return;
     }
     case 'spin':
-      rule(!pauseReason(s), 'paused');
       rule(s.phase === 'draw' && s.draw, 'wrong_phase');
-      rule(cmd.spin === s.draw.picks.length + 1, 'stale');
+      rule(cmd.drawId === drawId(s) && cmd.spin === s.draw.picks.length + 1, 'stale');
       return spin(s, s.draw);
     case 'cancelDraw':
-      rule(!pauseReason(s), 'paused');
       rule(s.phase === 'draw', 'wrong_phase');
+      rule(cmd.drawId === drawId(s), 'stale');
       s.draw = null;
       s.phase = 'lobby';
       return;
     case 'startIntro':
-      rule(!pauseReason(s), 'paused');
       rule(s.phase === 'draw' && s.draw, 'wrong_phase');
+      rule(cmd.drawId === drawId(s), 'stale');
       rule(nextDrawTeam(s.draw.sizes, s.draw.picks) === null, 'draw_unfinished');
       return startIntro(s, s.draw);
     case 'startOpening':
-      rule(!pauseReason(s), 'paused');
       rule(s.phase === 'intro', 'wrong_phase');
       s.phase = 'opening';
       return;
     case 'openingRollFor':
-      rule(!pauseReason(s), 'paused');
       requireMissing(s, cmd.playerId);
       return openingRoll(s, cmd.playerId, cmd.die);
     case 'startRounds':
-      rule(!pauseReason(s), 'paused');
       rule(s.phase === 'order', 'wrong_phase');
       return beginTurn(s, s.play!, 1);
     case 'rollFor': {
-      rule(!pauseReason(s), 'paused');
       const { play } = s;
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
       rule(cmd.turnId === play.turn.turnId, 'stale');
@@ -463,14 +475,13 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       return roll(s, play, playerId);
     }
     case 'letTeammateAnswer': {
-      rule(!pauseReason(s), 'paused');
       const { play } = s;
-      rule(play?.choice && cmd.turnId === play.turn.turnId, 'stale');
+      rule(play?.choice && cmd.decisionId === decisionId(s), 'stale');
       const playerId = play.seats[play.choice.seat - 1];
       requireMissing(s, playerId);
       const mates = membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId);
       rule(mates.some((id) => isConnected(s, id)), 'no_teammate');
-      play.turn.cover = true;
+      play.choice.cover = true;
       note(s, `A teammate can answer for ${nameOf(s, playerId)}`);
       return;
     }
@@ -485,7 +496,6 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       s.recovered = false;
       return syncPause(s);
     case 'finishRound': {
-      rule(!pauseReason(s), 'paused');
       const { play } = s;
       rule(play && s.phase === 'scheduledGame', 'wrong_phase');
       rule(cmd.round === play.ledger.round, 'stale');
@@ -510,6 +520,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   if (cmd.type === 'renameTeam') {
     const team = teamOf(s, playerId);
     rule(canRenameTeam(s) && s.draw && team !== null, 'wrong_phase');
+    rule(cmd.drawId === drawId(s), 'stale');
     s.draw.names[team] = goodName(cmd.name, s.draw.names.filter((_, i) => i !== team).map((name) => ({ name })));
     return;
   }
@@ -597,8 +608,9 @@ function startIntro(s: MatchState, draw: Draw): void {
     stars: opening.teams.map(() => 0),
     pawns: opening.teams.flatMap(() => [0, 0]),
     star: { space, next: nextSite(s, [space]), price: MATCH_RULES.starPrice, activation: 1 },
-    turn: { turnId: 1, roll: null, stepsLeft: 0, path: [], landed: false, cover: false },
+    turn: { turnId: 1, roll: null, stepsLeft: 0, path: [], landed: false },
     choice: null,
+    decisions: 0,
   };
   s.phase = 'intro';
 }
@@ -625,7 +637,7 @@ function roll(s: MatchState, play: Play, playerId: PlayerId): void {
 }
 
 function beginTurn(s: MatchState, play: Play, turnId: number): void {
-  play.turn = { turnId, roll: null, stepsLeft: 0, path: [], landed: false, cover: false };
+  play.turn = { turnId, roll: null, stepsLeft: 0, path: [], landed: false };
   s.endsAt = null;
   play.ledger.turn = turnId;
   const { pawn } = currentMove(play);
@@ -677,7 +689,7 @@ function offerStar(s: MatchState, play: Play): boolean {
     note(s, `${s.draw!.names[team]} could not afford the star (${star.price} coins)`);
     return false;
   }
-  play.choice = { id: `${turn}/star/${star.activation}`, kind: 'star', seat, pawn, price: star.price };
+  play.choice = { id: `${turn}/star/${star.activation}`, number: ++play.decisions, kind: 'star', seat, pawn, price: star.price, cover: false };
   s.phase = 'choice';
   return true;
 }
@@ -713,6 +725,11 @@ function currentMove(play: Play): Move {
 function teamOf(s: MatchState, playerId: PlayerId): number | null {
   return s.draw?.picks.find((p) => p.playerId === playerId)?.team ?? null;
 }
+
+/** Includes the room, so a command from a closed room can't match either. */
+const drawId = (s: MatchState) => `${s.roomCode}/draw/${s.draw?.number ?? s.draws + 1}`;
+
+const decisionId = (s: MatchState) => (s.play?.choice ? `${s.roomCode}/decision/${s.play.choice.number}` : null);
 
 const membersOf = (draw: Draw, team: number) => draw.picks.filter((p) => p.team === team).map((p) => p.playerId);
 
@@ -750,7 +767,7 @@ function upNext(s: MatchState, play: Play): PlayerId | null {
 function mayAnswer(s: MatchState, play: Play, playerId: PlayerId): boolean {
   const chooser = play.seats[play.choice!.seat - 1];
   if (chooser === playerId) return true;
-  return play.turn.cover && !isConnected(s, chooser) && teamOf(s, chooser) === teamOf(s, playerId);
+  return play.choice!.cover && !isConnected(s, chooser) && teamOf(s, chooser) === teamOf(s, playerId);
 }
 
 function waitingFor(s: MatchState): PlayerId[] {

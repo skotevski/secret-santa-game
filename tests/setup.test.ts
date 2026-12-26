@@ -45,16 +45,30 @@ class Table {
     for (const c of commands) expect(this.host(c)).toEqual({ ok: true });
     return this;
   }
+  /** The pending choice's own id, which only those who may answer receive. */
+  get choiceId() {
+    return this.m.checkpoint().play?.choice?.id ?? null;
+  }
+  /** A command about the current draw, or in the lobby the next one. */
+  draw(command: { type: string; [k: string]: unknown }, commandId?: string) {
+    return this.host({ drawId: this.pub.drawId, ...command }, commandId);
+  }
   toDraw(settings: Partial<GreyboxSettings> = {}): this {
-    return this.ok({ type: 'setMatch', settings }, { type: 'startDraw' });
+    this.ok({ type: 'setMatch', settings });
+    expect(this.draw({ type: 'startDraw' })).toEqual({ ok: true });
+    return this;
   }
   spin(): this {
-    return this.ok({ type: 'spin', spin: this.pub.draw!.spins + 1 });
+    expect(this.draw({ type: 'spin', spin: this.pub.draw!.spins + 1 })).toEqual({ ok: true });
+    return this;
+  }
+  finishDraw(): this {
+    while (this.pub.draw!.nextTeam !== null) this.spin();
+    expect(this.draw({ type: 'startIntro' })).toEqual({ ok: true });
+    return this;
   }
   toIntro(settings: Partial<GreyboxSettings> = {}): this {
-    this.toDraw(settings);
-    while (this.pub.draw!.nextTeam !== null) this.spin();
-    return this.ok({ type: 'startIntro' });
+    return this.toDraw(settings).finishDraw();
   }
   toOpening(settings: Partial<GreyboxSettings> = {}): this {
     return this.toIntro(settings).ok({ type: 'startOpening' });
@@ -117,15 +131,14 @@ describe('lobby', () => {
     expect(t.host({ type: 'removePlayer', playerId: 'p1' })).toEqual({ ok: false, error: 'draw_started' });
     expect(t.m.addPlayer('Late', 1, 'x')).toEqual({ ok: false, error: 'draw_started' });
     t.ok({ type: 'setMatch', settings: { length: 'test' } });
-    while (t.pub.draw!.nextTeam !== null) t.spin();
-    t.ok({ type: 'startIntro' });
+    t.finishDraw();
     expect(t.pub.totalRounds).toBe(10);
     expect(t.host({ type: 'setMatch', settings: { length: 'slower' } })).toEqual({ ok: false, error: 'settings_locked' });
-    expect(t.host({ type: 'cancelDraw' })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.draw({ type: 'cancelDraw' })).toEqual({ ok: false, error: 'wrong_phase' });
   });
 
   it('will not draw teams while a phone is missing', () => {
-    expect(Table.lobby(4).drop('p2').host({ type: 'startDraw' })).toEqual({ ok: false, error: 'players_disconnected' });
+    expect(Table.lobby(4).drop('p2').draw({ type: 'startDraw' })).toEqual({ ok: false, error: 'players_disconnected' });
   });
 });
 
@@ -136,7 +149,7 @@ describe('team wheel', () => {
       const t = Table.lobby(players, seed).toDraw({ trio });
       const filled: number[] = [];
       for (let i = 1; i <= players; i++) {
-        expect(t.host({ type: 'startIntro' })).toEqual({ ok: false, error: 'draw_unfinished' });
+        expect(t.draw({ type: 'startIntro' })).toEqual({ ok: false, error: 'draw_unfinished' });
         filled.push(t.pub.draw!.nextTeam!);
         t.spin();
         expect(t.pub.draw!.last).toMatchObject({ team: filled.at(-1) });
@@ -144,7 +157,7 @@ describe('team wheel', () => {
       }
       expect(t.pub.teams.map((team) => team.members.length)).toEqual(sizes);
       expect(t.pub.teams.flatMap((team) => team.members).sort()).toEqual(t.pub.players.map((p) => p.id).sort());
-      expect(t.host({ type: 'spin', spin: players + 1 })).toEqual({ ok: false, error: 'everyone_assigned' });
+      expect(t.draw({ type: 'spin', spin: players + 1 })).toEqual({ ok: false, error: 'everyone_assigned' });
       // Every team gets its first player, then its second. Only then does a trio get its third.
       expect(filled).toEqual([0, 1, 2].flatMap((n) => sizes.flatMap((size, team) => (size > n ? [team] : []))));
       if (trio) expect(filled.at(-1)).toBe(sizes.length - 1);
@@ -164,11 +177,11 @@ describe('team wheel', () => {
 
   it('a repeated spin never picks twice, and a cancelled draw starts fresh', () => {
     const t = Table.lobby(4).toDraw();
-    expect(t.host({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true });
-    expect(t.host({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true, duplicate: true });
-    expect(t.host({ type: 'spin', spin: 1 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.draw({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true });
+    expect(t.draw({ type: 'spin', spin: 1 }, 's')).toEqual({ ok: true, duplicate: true });
+    expect(t.draw({ type: 'spin', spin: 1 })).toEqual({ ok: false, error: 'stale' });
     const first = t.pub.draw!.last!.spinId;
-    t.ok({ type: 'cancelDraw' });
+    expect(t.draw({ type: 'cancelDraw' })).toEqual({ ok: true });
     expect(t.pub).toMatchObject({ phase: 'lobby', draw: null, teams: [] });
     t.toDraw().spin();
     expect(t.pub.draw!.last!.spinId).not.toBe(first);
@@ -178,9 +191,9 @@ describe('team wheel', () => {
     const t = Table.lobby(4).toDraw().spin();
     const { playerId } = t.pub.draw!.last!;
     const waiting = t.pub.players.find((p) => p.team === null)!.id;
-    expect(t.phone(waiting, { type: 'renameTeam', name: 'X' })).toEqual({ ok: false, error: 'wrong_phase' });
-    expect(t.phone(playerId, { type: 'renameTeam', name: 'blue' })).toEqual({ ok: false, error: 'name_taken' });
-    expect(t.phone(playerId, { type: 'renameTeam', name: 'Lava Llamas' })).toEqual({ ok: true });
+    expect(t.phone(waiting, { type: 'renameTeam', drawId: t.pub.drawId, name: 'X' })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.phone(playerId, { type: 'renameTeam', drawId: t.pub.drawId, name: 'blue' })).toEqual({ ok: false, error: 'name_taken' });
+    expect(t.phone(playerId, { type: 'renameTeam', drawId: t.pub.drawId, name: 'Lava Llamas' })).toEqual({ ok: true });
     expect(t.pub.teams).toMatchObject([
       { name: 'Lava Llamas', color: '#e5484d', shape: 'circle' },
       { name: 'Blue', color: '#3e63dd', shape: 'triangle' },
@@ -330,16 +343,16 @@ describe('missing players', () => {
   it.each([{ players: 4, trio: false }, { players: 7, trio: true }])('Q368: a teammate answers only after the host allows it ($players players)', ({ players, trio }) => {
     const t = atStar(players, (x) => x.pub.teams[x.pub.turn!.team].members.length === (trio ? 3 : 2), trio);
     const { playerId } = t.pub.choice!;
-    const { turnId, team } = t.pub.turn!;
+    const { team } = t.pub.turn!;
     const mates = t.pub.teams[team].members.filter((id) => id !== playerId);
     const rival = t.pub.players.find((p) => p.team !== team)!.id;
     const { choice } = t.me(playerId);
     const buy = { type: 'answer', choiceId: choice!.id, option: 'buy' };
-    expect(t.host({ type: 'letTeammateAnswer', turnId })).toEqual({ ok: false, error: 'player_is_back' });
+    expect(t.host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toEqual({ ok: false, error: 'player_is_back' });
     t.drop(playerId);
     expect(t.phone(mates[0], buy)).toEqual({ ok: false, error: 'not_your_choice' });
     expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
-    t.ok({ type: 'letTeammateAnswer', turnId });
+    t.ok({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
     for (const id of mates) expect(t.me(id)).toMatchObject({ choice: { ...choice, playerId }, actions: ['answer'] });
     expect(t.phone(rival, buy)).toEqual({ ok: false, error: 'not_your_choice' });
 
@@ -348,7 +361,7 @@ describe('missing players', () => {
     expect(t.me(mates[0]).choice).toBeNull();
     expect(t.phone(mates[0], buy)).toEqual({ ok: false, error: 'not_your_choice' });
 
-    t.drop(playerId).ok({ type: 'letTeammateAnswer', turnId });
+    t.drop(playerId).ok({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
     const { stars } = t.pub.teams[team];
     expect(t.phone(mates.at(-1)!, buy)).toEqual({ ok: true });
     expect(t.pub.teams[team].stars).toBe(stars + 1);
@@ -358,8 +371,211 @@ describe('missing players', () => {
   it('Q368: a solo player has no teammate, so the match waits', () => {
     const t = atStar(3, (x) => x.pub.teams[x.pub.turn!.team].members.length === 1);
     t.drop(t.pub.choice!.playerId);
-    expect(t.host({ type: 'letTeammateAnswer', turnId: t.pub.turn!.turnId })).toEqual({ ok: false, error: 'no_teammate' });
+    expect(t.host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toEqual({ ok: false, error: 'no_teammate' });
     expect(t.pub.phase).toBe('choice');
+  });
+});
+
+describe('Q368: permission covers one decision', () => {
+  type Pub = Table['pub'];
+  const buy = (choiceId: string | null) => ({ type: 'answer', choiceId, option: 'buy' });
+  /** Carries on from a copy, so trying something out changes nothing. */
+  const copy = (t: Table) => new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: t.m.checkpoint() }));
+  const teamOf = ({ teams, turn }: Pub) => teams[turn!.team].members;
+
+  /** Plays on, passing on every star, to a purchase that leads straight to a second one in the same turn. */
+  const twoStars = (players: number, trio: boolean, teamSize: number, seed: number): Table => {
+    const t = Table.lobby(players, seed).toTurns({ length: 'reference', trio });
+    while (t.pub.phase !== 'finished') {
+      const { phase, turn, round, choice } = t.pub;
+      if (choice) {
+        const ahead = copy(t);
+        ahead.phone(choice.playerId, buy(t.choiceId));
+        if (ahead.pub.choice && teamOf(t.pub).length === teamSize) return t;
+        t.phone(choice.playerId, { type: 'answer', choiceId: t.choiceId, option: 'pass' });
+      } else if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
+      else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+    }
+    throw new Error('no turn reached two stars');
+  };
+  // It is rare, so these are seeds where it happens.
+  const cases = [
+    { name: 'pair, as the reviewer reproduced it', players: 4, trio: false, size: 2, seed: 3 },
+    { name: 'pair of ten', players: 10, trio: false, size: 2, seed: 3 },
+    { name: 'trio of seven', players: 7, trio: true, size: 3, seed: 30 },
+    { name: 'trio of nine', players: 9, trio: true, size: 3, seed: 18 },
+  ];
+
+  it('finds the reported turn', () => {
+    const t = twoStars(4, false, 2, 3);
+    expect([t.choiceId, t.pub.choice!.price]).toEqual(['69/star/1', 15]);
+    t.phone(t.pub.choice!.playerId, buy(t.choiceId));
+    expect([t.choiceId, t.pub.choice!.price]).toEqual(['69/star/2', 17]);
+  });
+
+  it.each(cases)('a second purchase needs fresh permission ($name)', ({ players, trio, size, seed }) => {
+    const t = twoStars(players, trio, size, seed);
+    const { playerId } = t.pub.choice!;
+    const first = t.choiceId;
+    const { team } = t.pub.turn!;
+    const mates = t.pub.teams[team].members.filter((id) => id !== playerId);
+    const outsiders = t.pub.players.filter((p) => p.team !== team).map((p) => p.id);
+    const nobodyMayAnswer = () => {
+      for (const id of [...mates, ...outsiders]) {
+        expect(t.me(id)).toMatchObject({ choice: null, actions: [] });
+        expect(t.phone(id, buy(t.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
+      }
+    };
+    t.drop(playerId);
+    nobodyMayAnswer();
+    const allow = { type: 'letTeammateAnswer', decisionId: t.m.decisionId };
+    expect(t.host(allow, 'allow')).toEqual({ ok: true });
+    for (const id of outsiders) expect(t.me(id).choice).toBeNull();
+    expect(t.phone(mates[0], buy(first), 'buy-1')).toEqual({ ok: true });
+
+    const second = t.choiceId;
+    expect(second).not.toBe(first);
+    expect(t.pub.choice).toMatchObject({ playerId, cover: false });
+    nobodyMayAnswer();
+    // Nothing left over from the first decision opens the second.
+    const before = t.m.checkpoint();
+    expect(t.host(allow, 'allow')).toEqual({ ok: true, duplicate: true });
+    expect(t.host(allow)).toEqual({ ok: false, error: 'stale' });
+    expect(t.phone(mates[0], buy(first), 'buy-1')).toEqual({ ok: true, duplicate: true });
+    for (const id of mates) expect(t.phone(id, buy(first))).toEqual({ ok: false, error: 'stale' });
+    expect(t.host({ type: 'letTeammateAnswer', decisionId: second })).toEqual({ ok: false, error: 'stale' });
+    expect(t.m.checkpoint()).toEqual(before);
+
+    t.ok({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
+    expect(t.phone(mates.at(-1)!, buy(second))).toEqual({ ok: true });
+    expect(t.pub.teams[team].stars).toBe(2);
+    expect(t.pub.choice).toBeNull();
+  });
+
+  it.each(cases)('survives a restart for the same decision only, and the player can take it back ($name)', ({ players, trio, size, seed }) => {
+    const t = twoStars(players, trio, size, seed);
+    const { playerId } = t.pub.choice!;
+    const first = t.choiceId;
+    const [mate] = teamOf(t.pub).filter((id) => id !== playerId);
+    t.drop(playerId).ok({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
+
+    /** Restarts with everyone but the missing player coming back. */
+    const restart = () => {
+      const again = copy(t);
+      again.m.apply({ kind: 'recovered', now: again.m.clock });
+      again.m.setHostConnected(true, again.m.clock);
+      for (const p of again.pub.players) if (p.id !== playerId) again.m.setPlayerConnected(p.id, true, again.m.clock);
+      return again;
+    };
+    const carried = restart();
+    expect(carried.pub).toMatchObject({ pauseReason: 'recovered', choice: { playerId, cover: true } });
+    expect(carried.phone(mate, buy(first))).toEqual({ ok: false, error: 'paused' });
+    carried.ok({ type: 'resume' });
+    expect(carried.phone(mate, buy(first))).toEqual({ ok: true });
+    expect(carried.pub.choice).toMatchObject({ playerId, cover: false });
+    expect(carried.phone(mate, buy(carried.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
+
+    const returned = restart();
+    returned.m.setPlayerConnected(playerId, true, returned.m.clock);
+    returned.ok({ type: 'resume' });
+    expect(returned.me(mate).choice).toBeNull();
+    expect(returned.phone(mate, buy(first))).toEqual({ ok: false, error: 'not_your_choice' });
+    // Dropping out again doesn't bring the old permission back.
+    returned.drop(playerId);
+    expect(returned.phone(mate, buy(first))).toEqual({ ok: false, error: 'not_your_choice' });
+    returned.m.setPlayerConnected(playerId, true, returned.m.clock);
+    expect(returned.phone(playerId, buy(first))).toEqual({ ok: true });
+
+    // A restart between the two purchases grants nothing.
+    expect(t.phone(mate, buy(first))).toEqual({ ok: true });
+    const between = restart().ok({ type: 'resume' });
+    expect(between.phone(mate, buy(between.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
+  });
+
+  it('waits for a solo player at both purchases', () => {
+    const t = twoStars(3, false, 1, 3);
+    const { playerId } = t.pub.choice!;
+    for (let i = 0; i < 2; i++) {
+      t.drop(playerId);
+      expect(t.host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toEqual({ ok: false, error: 'no_teammate' });
+      expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+      for (const p of t.pub.players) if (p.id !== playerId) expect(t.phone(p.id, buy(t.choiceId))).toEqual({ ok: false, error: 'not_your_choice' });
+      t.m.setPlayerConnected(playerId, true, t.m.clock);
+      expect(t.phone(playerId, buy(t.choiceId))).toEqual({ ok: true });
+    }
+  });
+});
+
+describe('commands left over from an earlier draw', () => {
+  /** Enough other commands for the server to forget every earlier one from the host. */
+  const forget = (t: Table) => {
+    for (let i = 0; i < 70; i++) t.ok({ type: 'setMatch', settings: { length: i % 2 ? 'test' : 'standard' } });
+  };
+
+  it('cannot touch a new draw, even after the server has forgotten them', () => {
+    const t = Table.lobby(4);
+    const drawId = t.pub.drawId;
+    const old = {
+      start: { type: 'startDraw', drawId },
+      spin: { type: 'spin', drawId, spin: 1 },
+      cancel: { type: 'cancelDraw', drawId },
+      intro: { type: 'startIntro', drawId },
+    };
+    expect(t.host(old.start, 'start')).toEqual({ ok: true });
+    expect(t.pub.drawId).toBe(drawId);
+    expect(t.host(old.spin, 'spin')).toEqual({ ok: true });
+    expect(t.host(old.spin, 'spin')).toEqual({ ok: true, duplicate: true });
+    expect(t.host(old.cancel, 'cancel')).toEqual({ ok: true });
+    forget(t);
+    expect(t.m.checkpoint().accepted.host.some((c) => ['start', 'spin', 'cancel'].includes(c.id))).toBe(false);
+
+    // Undoing a draw is final: a late start can't open the next one.
+    expect(t.pub.drawId).not.toBe(drawId);
+    expect(t.host(old.start, 'start')).toEqual({ ok: false, error: 'stale' });
+    expect(t.pub.phase).toBe('lobby');
+
+    t.toDraw();
+    const before = t.m.checkpoint();
+    for (const [id, command] of Object.entries(old).slice(1)) expect(t.host(command, id)).toEqual({ ok: false, error: 'stale' });
+    expect(t.host({ type: 'spin', spin: 1 })).toEqual({ ok: false, error: 'stale' });
+    expect(t.m.checkpoint()).toEqual(before);
+    while (t.pub.draw!.nextTeam !== null) t.spin();
+    expect(t.host(old.intro, 'intro')).toEqual({ ok: false, error: 'stale' });
+    expect(t.host(old.cancel, 'cancel')).toEqual({ ok: false, error: 'stale' });
+    expect(t.draw({ type: 'startIntro' })).toEqual({ ok: true });
+  });
+
+  it('cannot rename a player\'s new team', () => {
+    const t = Table.lobby(4).toDraw();
+    const old = { type: 'renameTeam', drawId: t.pub.drawId, name: 'Old name' };
+    while (t.pub.draw!.nextTeam !== null) t.spin();
+    expect(t.phone('p1', old)).toEqual({ ok: true });
+    expect(t.draw({ type: 'cancelDraw' })).toEqual({ ok: true });
+    t.toDraw();
+    while (t.pub.draw!.nextTeam !== null) t.spin();
+    expect(t.phone('p1', old)).toEqual({ ok: false, error: 'stale' });
+    expect(t.phone('p1', { ...old, drawId: t.pub.drawId })).toEqual({ ok: true });
+  });
+
+  it('keeps the draw, its spins and the random sequence through a restart', () => {
+    const t = Table.lobby(4).toDraw().spin();
+    const cancelled = t.pub.drawId;
+    expect(t.draw({ type: 'cancelDraw' })).toEqual({ ok: true });
+    // The next draw's identity is settled while still in the lobby.
+    expect(t.restarted().pub.drawId).toBe(t.pub.drawId);
+    t.toDraw().spin().spin();
+    const back = t.restarted().ok({ type: 'resume' });
+    expect(back.pub).toMatchObject({ drawId: t.pub.drawId, draw: t.pub.draw });
+    expect(back.m.checkpoint().streams).toEqual(t.m.checkpoint().streams);
+    expect(back.host({ type: 'spin', drawId: cancelled, spin: 3 })).toEqual({ ok: false, error: 'stale' });
+    expect(back.draw({ type: 'spin', spin: 2 })).toEqual({ ok: false, error: 'stale' });
+    for (const x of [t, back]) x.spin().spin();
+    expect(back.pub.teams).toEqual(t.pub.teams);
+  });
+
+  it('cannot match a draw in another room', () => {
+    const next = new Table(new MatchEngine({ roomCode: 'NEXT', seed: 1 }));
+    expect(next.pub.drawId).not.toBe(Table.lobby(4).pub.drawId);
   });
 });
 
@@ -379,6 +595,45 @@ describe('recovery during setup', () => {
     },
   );
 
+  it.each([4, 7])('settings cannot change during a paused draw, and the saved ones stay exactly as they were (%i players)', (players) => {
+    const settings = { trio: players === 7, length: 'custom', customRounds: 23 } as const;
+    const t = Table.lobby(players).toDraw(settings).spin();
+    const back = t.restarted();
+    const before = back.m.checkpoint();
+    expect(back.pub).toMatchObject({ phase: 'draw', pauseReason: 'recovered', settings: { ...settings, rounds: 23 } });
+    // Every host command that isn't about the pause itself, and every phone command.
+    for (const command of [
+      { type: 'setMatch', settings: { length: 'test' } },
+      { type: 'setMatch', settings: { customRounds: 50 } },
+      { type: 'setMatch', settings: {} },
+      { type: 'removePlayer', playerId: 'p1' },
+      { type: 'startDraw', drawId: back.pub.drawId },
+      { type: 'spin', drawId: back.pub.drawId, spin: 2 },
+      { type: 'cancelDraw', drawId: back.pub.drawId },
+      { type: 'startIntro', drawId: back.pub.drawId },
+      { type: 'startOpening' },
+      { type: 'startRounds' },
+    ])
+      expect(back.host(command)).toEqual({ ok: false, error: 'paused' });
+    const { playerId } = t.pub.draw!.last!;
+    expect(back.phone(playerId, { type: 'renameTeam', drawId: back.pub.drawId, name: 'X' })).toEqual({ ok: false, error: 'paused' });
+    expect(back.m.checkpoint()).toEqual(before);
+
+    // Phones may still come and go. Continuing brings back only what this phase allows.
+    back.drop('p2').m.setPlayerConnected('p2', true, back.m.clock);
+    back.ok({ type: 'resume' });
+    expect(back.pub.settings).toEqual(t.pub.settings);
+    expect(back.host({ type: 'setMatch', settings: { trio: !settings.trio } })).toEqual({ ok: false, error: 'draw_started' });
+    back.ok({ type: 'setMatch', settings: { length: 'test' } });
+    expect(back.pub.settings).toMatchObject({ trio: settings.trio, rounds: 10 });
+
+    back.ok({ type: 'pause' });
+    expect(back.host({ type: 'setMatch', settings: { length: 'slower' } })).toEqual({ ok: false, error: 'paused' });
+    back.ok({ type: 'resume' }).finishDraw();
+    expect(back.pub.totalRounds).toBe(10);
+    expect(back.host({ type: 'setMatch', settings: { length: 'slower' } })).toEqual({ ok: false, error: 'settings_locked' });
+  });
+
   it('waits for the host after a restart in every phase but the lobby, keeping what was settled', () => {
     const lobby = Table.lobby(4).ok({ type: 'setMatch', settings: { length: 'test' } }).restarted();
     expect(lobby.pub).toMatchObject({ phase: 'lobby', paused: false, settings: { length: 'test' } });
@@ -386,7 +641,7 @@ describe('recovery during setup', () => {
     const draw = Table.lobby(4).toDraw().spin().spin();
     const back = draw.restarted();
     expect(back.pub).toMatchObject({ phase: 'draw', pauseReason: 'recovered', draw: draw.pub.draw, teams: draw.pub.teams });
-    expect(back.host({ type: 'spin', spin: 3 })).toEqual({ ok: false, error: 'paused' });
+    expect(back.draw({ type: 'spin', spin: 3 })).toEqual({ ok: false, error: 'paused' });
     back.ok({ type: 'resume' }).spin();
     draw.spin();
     expect(back.pub.teams).toEqual(draw.pub.teams);

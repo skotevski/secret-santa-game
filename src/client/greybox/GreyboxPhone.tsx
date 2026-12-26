@@ -224,7 +224,7 @@ function Player({
             {team && (
               <>
                 <p className="muted">{mates.length ? `With ${joinNames(mates)}.` : team.size > 1 ? 'Your teammate is still on the wheel.' : 'You play solo and control both pawns.'}</p>
-                {can('renameTeam') && <Rename label="Rename our team" current={team.name} disabled={disabled} onSave={(name) => save({ type: 'renameTeam', name })} testId="rename-team" />}
+                {can('renameTeam') && <Rename label="Rename our team" current={team.name} disabled={disabled} onSave={(name) => save({ type: 'renameTeam', drawId: s.drawId, name })} testId="rename-team" />}
               </>
             )}
           </>

@@ -400,6 +400,21 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
   expect(left(await back.sync())).toBeGreaterThan(beforeCrash - 700);
 }, 15_000);
 
+it('names the pending decision to the host only', async () => {
+  const t = await table(tmp());
+  await untilChoice(t);
+  const { host, phones } = t;
+  const { playerId } = (await host.sync()).pub.choice!;
+  const { decisionId } = (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host;
+  expect(decisionId).toBe('GREY/decision/1');
+  for (const phone of phones.values()) expect(JSON.stringify(await phone.view())).not.toContain(decisionId);
+  // It identifies the decision without letting anyone answer it.
+  expect(await phones.get(playerId)!.send({ type: 'answer', choiceId: decisionId, option: 'buy' })).toEqual({ ok: false, error: 'stale' });
+  phones.get(playerId)!.socket.close();
+  await vi.waitFor(async () => expect((await host.sync()).pub.players.find((p) => p.id === playerId)!.connected).toBe(false));
+  expect(await host.send({ type: 'letTeammateAnswer', decisionId })).toEqual({ ok: true });
+});
+
 describe('joining and connection health', () => {
   /** A lobby with no phones yet. `joinAs` returns the seat's token. */
   const lobby = async (dataDir: string) => {
@@ -431,8 +446,9 @@ describe('joining and connection health', () => {
   it('a phone that reconnects during the draw keeps its seat, and a stranger can only watch', async () => {
     const { srv, host } = await lobby(tmp());
     const seats = [await joinAs(srv, 'A'), await joinAs(srv, 'B'), await joinAs(srv, 'C')];
-    await host.send({ type: 'startDraw' });
-    await host.send({ type: 'spin', spin: 1 });
+    const { drawId } = (await host.sync()).pub;
+    expect(await host.send({ type: 'startDraw', drawId })).toEqual({ ok: true });
+    expect(await host.send({ type: 'spin', drawId, spin: 1 })).toEqual({ ok: true });
     seats[0].c.socket.close();
     const back = await Client.open(srv, seat(seats[0].token));
     expect(back.me.playerId).toBe('p1');

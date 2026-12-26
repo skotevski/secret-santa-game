@@ -270,6 +270,101 @@ test('a match with a solo player reaches the standings, survives a TV refresh, a
   for (const p of game.phones) await expect(p.page.getByText('This room has closed')).toBeVisible();
 });
 
+test('a custom length must be valid and saved before the draw, and a preset always gets the host unstuck', async ({ game }) => {
+  const tv = await game.openTv();
+  await game.join(['Ana', 'Ben', 'Cy', 'Dot']);
+  const input = tv.getByTestId('custom-rounds');
+  const problem = tv.getByTestId('custom-problem');
+  const start = tv.getByTestId('start-draw');
+  const summary = tv.getByTestId('match-summary');
+  await expect(tv.getByTestId('custom-range')).toHaveText('From 1 to 100');
+
+  await input.fill('25');
+  await expect(summary).toContainText('25 rounds');
+  await expect(start).toBeEnabled();
+
+  for (const [text, message] of [
+    ['', 'Enter a number from 1 to 100.'],
+    ['0', 'The shortest match is 1 round.'],
+    ['-5', 'The shortest match is 1 round.'],
+    ['2.5', 'Use a whole number from 1 to 100.'],
+    ['101', 'The longest match is 100 rounds.'],
+    ['99999999999999999999999', 'The longest match is 100 rounds.'],
+  ]) {
+    await input.fill(text);
+    await expect(problem).toHaveText(message);
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(tv.getByTestId('length-custom')).toBeChecked();
+    await expect(start).toBeDisabled();
+    // The summary stays with what the server has, and says the box isn't part of it.
+    await expect(summary).toContainText('25 rounds');
+    await expect(summary).toContainText('Fix the custom length');
+  }
+  await expectReadable(tv, ['custom-problem', 'start-draw', 'match-summary'], 13);
+
+  // Correcting it is enough.
+  await input.fill('100');
+  await expect(summary).toHaveText('4 players: 2 pairs · 100 rounds');
+  await expect(problem).toHaveCount(0);
+  await expect(start).toBeEnabled();
+
+  // So is any preset, including the one already saved.
+  await input.fill('500');
+  await expect(start).toBeDisabled();
+  await tv.getByTestId('length-test').click();
+  await expect(summary).toHaveText('4 players: 2 pairs · 10 rounds');
+  await input.fill('');
+  await expect(tv.getByTestId('length-custom')).toBeChecked();
+  await expect(start).toBeDisabled();
+  await tv.getByTestId('length-test').click();
+  await expect(tv.getByTestId('length-test')).toBeChecked();
+  await expect(input).toHaveValue('100');
+  await expect(start).toBeEnabled();
+  await tv.getByTestId('length-custom').click();
+  await expect(summary).toContainText('100 rounds');
+
+  // Typing fast, one key at a time, loses nothing and keeps the cursor in the box.
+  await input.click();
+  await input.press('ControlOrMeta+a');
+  await tv.keyboard.type('37');
+  await tv.keyboard.press('Backspace');
+  await tv.keyboard.type('6');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('36');
+  await expect(summary).toHaveText('4 players: 2 pairs · 36 rounds');
+
+  await tv.reload();
+  await expect(input).toHaveValue('36');
+  await expect(start).toBeEnabled();
+  await start.click();
+  await expect(tv.locator('.gb-draw footer')).toContainText('36 rounds.');
+});
+
+test('a custom length the game could not save blocks the draw until the host changes it', async ({ game }) => {
+  const tv = await game.openTv();
+  await game.join(['Ana', 'Ben', 'Cy']);
+  const start = tv.getByTestId('start-draw');
+  await expect(start).toBeEnabled();
+  // Answer the next settings change with a refusal, as a full disk would. Nothing reaches the server.
+  await tv.evaluate(() => {
+    const { socket } = (window as unknown as { __game: { socket: { timeout: (ms: number) => { emit: (...a: unknown[]) => void } } } }).__game;
+    const real = socket.timeout.bind(socket);
+    socket.timeout = () => ({
+      emit: (...args: unknown[]) => {
+        socket.timeout = real;
+        (args.at(-1) as (e: unknown, r: object) => void)(null, { ok: false, error: 'save_failed' });
+      },
+    });
+  });
+  await tv.getByTestId('custom-rounds').fill('30');
+  await expect(tv.getByTestId('custom-problem')).toContainText('not saved');
+  await expect(start).toBeDisabled();
+  await expect(tv.getByTestId('match-summary')).toContainText('58 rounds');
+  await tv.getByTestId('custom-rounds').fill('31');
+  await expect(tv.getByTestId('match-summary')).toHaveText('3 players: 1 pair and 1 solo player · 31 rounds');
+  await expect(start).toBeEnabled();
+});
+
 test('connection check, motion result and removing a player', async ({ game }) => {
   const tv = await game.openTv();
   await game.join(['Ana', 'Ben', 'Cy']);
