@@ -262,6 +262,31 @@ describe('saving', () => {
     host(m, { type: 'resume' });
     expect(m.publicState().turn!.endsAt! - m.clock).toBe(2000);
   });
+
+  it('a crash during the handoff gives back at most a second', () => {
+    const { m } = started();
+    step(m);
+    const from = m.checkpoint();
+    const saved: MatchInput[] = [];
+    m.onSave = (input) => saved.push(structuredClone(input));
+    const { endsAt, turnId } = m.publicState().turn!;
+    const crashAt = endsAt! - 1300;
+    // The room's clock runs ten times a second. None of these ticks changes what anyone sees.
+    for (let now = m.clock; now <= crashAt; now += 100) expect(m.tick(now)).toBe(false);
+    expect(saved.length).toBeLessThanOrEqual(5);
+
+    const restored = new MatchEngine({ roomCode: 'TEST', seed: 1, state: from });
+    for (const input of saved) expect(restored.apply(input)).toEqual({ ok: true });
+    restored.apply({ kind: 'recovered', now: restored.clock });
+    restored.setHostConnected(true, crashAt + 60_000);
+    host(restored, { type: 'resume' });
+    const turn = restored.publicState().turn!;
+    expect(turn.turnId).toBe(turnId);
+    const left = turn.endsAt! - restored.clock;
+    expect(left).toBeGreaterThanOrEqual(1300);
+    expect(left).toBeLessThanOrEqual(2300);
+    expect(restored.tick(turn.endsAt!)).toBe(true);
+  });
 });
 
 it('no view reveals the hidden star, seed, random sequences, saved commands or reservations', () => {

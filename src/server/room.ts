@@ -74,6 +74,9 @@ const TICK_MS = 100;
 /** Greybox match: accepted inputs between full checkpoints. Limits how much a restart has to replay. */
 const CHECKPOINT_EVERY = 25;
 
+/** New-room requests remembered, so a late repeat never replaces the room in play. */
+const REMEMBERED_ROOM_REQUESTS = 16;
+
 /**
  * Owns the single active room: binds sockets to seats, routes commands to the engine,
  * and pushes a fresh per-socket snapshot after every change.
@@ -90,8 +93,8 @@ export class RoomManager {
   private joinUrl = '';
   private journal: Journal | null = null;
   private sinceCheckpoint = 0;
-  /** The host command that opened this room, so a repeat of it doesn't open another. */
-  private openedBy: string | null = null;
+  /** Recent new-room requests, so a repeat doesn't open another room. Saved in each journal's header. */
+  private openedBy: string[] = [];
 
   private ticker: ReturnType<typeof setInterval>;
 
@@ -143,6 +146,8 @@ export class RoomManager {
       script?: number[];
       settings?: Partial<MatchSettings>;
       rules?: Partial<Rules>;
+      /** Id of the host request opening this room, saved with it so a repeat is recognised after a restart. */
+      commandId?: string;
     } = {},
   ): Promise<string> {
     const code = overrides.roomCode ?? this.opts.roomCode ?? randomRoomCode();
@@ -168,6 +173,7 @@ export class RoomManager {
       ? new MatchEngine({ roomCode: code, seed: seed! })
       : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
+    const openedBy = overrides.commandId ? [...this.openedBy, overrides.commandId].slice(-REMEMBERED_ROOM_REQUESTS) : this.openedBy;
     this.journal = startNewJournal(this.opts.dataDir, {
       roomCode: code,
       seed,
@@ -175,8 +181,10 @@ export class RoomManager {
       debug: !!this.opts.debug,
       rules: ruleOverrides,
       matchVersion: this.opts.greybox ? MATCH_RULES.version : undefined,
+      openedBy,
       createdAt,
     });
+    this.openedBy = openedBy;
     this.saveMatchInputs();
     this.engine.setHostConnected(hostWasConnected, createdAt);
     this.record({ kind: 'hostConnected', now: createdAt, connected: hostWasConnected });
@@ -240,6 +248,7 @@ export class RoomManager {
       return false;
     }
     this.journal = new Journal(file);
+    this.openedBy = loaded.header.openedBy ?? [];
     // The old sockets are gone; mark everyone disconnected through normal engine inputs so the
     // pause-on-host-disconnect rule applies, same as any other disconnect.
     // Disconnect everyone as of the last recorded input (about when the server went down), not now: the match
@@ -415,15 +424,15 @@ export class RoomManager {
       if (session?.role === 'host') {
         const hostCmd = (env?.command as HostCommand | undefined)?.type === 'newRoom' ? null : (env as CommandEnvelope<HostCommand>);
         if (!hostCmd) {
-          if (env.commandId && env.commandId === this.openedBy) {
+          const commandId = env?.commandId;
+          if (commandId && this.openedBy.includes(commandId)) {
             result = { ok: true, duplicate: true };
           } else {
-            this.openedBy = env.commandId;
             try {
-              await this.newRoom();
+              await this.newRoom({ commandId });
               result = { ok: true };
             } catch (err) {
-              this.openedBy = null;
+              this.openedBy = this.openedBy.filter((id) => id !== commandId);
               this.logEngineError('new room', err);
               result = { ok: false, error: 'internal_error' };
             }

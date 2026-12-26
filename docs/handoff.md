@@ -22,12 +22,14 @@ The demo plays a turn over real connections, force-kills the server while a star
 
 - **Turn.** Roll, walk, buy or pass, landing, five-second handoff (Q294). The timer never answers a choice. A purchase on the final space comes after its landing effect.
 - **Recovery (Q332, Q335).** The match comes back paused with the same question, wallet, hidden star and random sequences. Reconnecting the TV does not resume it. The host must confirm.
-- **Repeats.** A resent command is recognised by its id, a late one by its turn or choice, and the ledger settles each payment id once.
+- **Repeats.** A resent command is recognised by its id, a late one by its turn or choice, and the ledger settles each payment id once. A repeated new-room request is recognised after any number of restarts, in the original game too: each save's header lists the last 16 request ids. Older saves still load without that list.
 - **Fixed along the way, in the original game too.** Turn timers could lose the outage time after a restart. A half-written last line made the save unreadable at the following restart. An unreadable save stopped the server from starting.
 
 **Temporary, for later stages.** The 12-space loop stands in for the 84-space board. Seats follow joining order until the team wheel. Each round closes without a prize. Early arrival, the four-step star preview and doubled closing coins belong with the real board in Stage 3.
 
-**Known gaps.** A missing player holds up the match until they reconnect, because the host recovery menu (Q326) isn't built. A crash during the handoff can give back up to five seconds. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
+**Known gaps.** A missing player holds up the match until they reconnect, because the host recovery menu (Q326) isn't built. A crash during the five-second handoff can give back up to about one second, because the clock is saved once a second while it runs (Q332). If a save can't be restored, its list of new-room requests goes with it, and a repeated request opens another empty room. Saves survive a server crash but have not been tested against a power cut. A rules change needs a new `MATCH_RULES.version`, which stops older saves from loading. Nothing here has been tried on real phones.
+
+**Known test issue, not from Stage 1.** The Tap Frenzy browser test sometimes fails because blue receives 0 coins instead of 4. The independent reviewer reproduced it on `main`. It needs its own fix.
 
 **For Stage 2.** Connect the TV and phone screens to the new engine first, then add the wheel, roster and length choices and the opening roll. Include a basic wait or skip choice for a missing player. Once a whole match can be started from the screens, expose the greybox through `npm start`.
 

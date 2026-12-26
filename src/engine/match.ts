@@ -77,6 +77,8 @@ const REMEMBERED_COMMANDS = 64;
 const MAX_COMMAND_ID = 64;
 const MAX_COMMAND_LENGTH = 500;
 const LOG_LIMIT = 12;
+/** How often the clock is saved during a handoff. A crash can give back at most this much of the timer. */
+const CLOCK_SAVE_MS = 1000;
 
 export interface MatchOptions {
   roomCode: string;
@@ -188,7 +190,9 @@ export class MatchEngine {
   /** Advances the clock. Returns true when a timer fired and the room should hear about it. */
   tick(now: number): boolean {
     this.now = Math.max(this.now, now);
-    return handoffDue(this.state, this.now) && this.apply({ kind: 'tick', now }).ok;
+    if (handoffDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok;
+    if (handoffRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
+    return false;
   }
 
   publicState(): MatchPublicState {
@@ -293,8 +297,9 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       syncPause(s);
       return { ok: true };
     case 'tick':
-      if (!handoffDue(s, s.now)) return { ok: true, unchanged: true };
-      nextTurn(s, s.play!);
+      if (!handoffRunning(s)) return { ok: true, unchanged: true };
+      // Otherwise only the clock moves on, so a restart knows how much of the timer was used.
+      if (handoffDue(s, s.now)) nextTurn(s, s.play!);
       return { ok: true };
     case 'hostCommand':
       return once(s, 'host', input, () => hostCommand(s, input.command));
@@ -539,9 +544,12 @@ function pauseReason(s: MatchState): MatchPauseReason | null {
   return s.pausedByHost ? 'host' : null;
 }
 
+function handoffRunning(s: MatchState): boolean {
+  return s.phase === 'handoff' && s.play?.turn.endsAt != null && !pauseReason(s);
+}
+
 function handoffDue(s: MatchState, now: number): boolean {
-  const endsAt = s.play?.turn.endsAt ?? null;
-  return s.phase === 'handoff' && endsAt !== null && now >= endsAt && !pauseReason(s);
+  return handoffRunning(s) && now >= s.play!.turn.endsAt!;
 }
 
 /** Freezes the handoff timer while paused by moving its deadline on by the length of the pause. */

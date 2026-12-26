@@ -88,9 +88,11 @@ interface Table {
   tokens: Map<string, string>;
 }
 
-async function table(dataDir: string, players = 4): Promise<Table> {
+/** `opensWith` has the host open the room with a new-room request of that id instead of using the first room. */
+async function table(dataDir: string, { players = 4, opensWith }: { players?: number; opensWith?: string } = {}): Promise<Table> {
   const srv = await serve(dataDir);
   const host = await Client.open(srv, hostAuth);
+  if (opensWith) expect(await host.send({ type: 'newRoom' }, opensWith)).toEqual({ ok: true });
   const phones = new Map<string, Client>();
   const tokens = new Map<string, string>();
   for (let i = 1; i <= players; i++) {
@@ -224,13 +226,104 @@ describe('greybox match over the network', () => {
     const dataDir = tmp();
     const srv = await serve(dataDir);
     const host = await Client.open(srv, hostAuth);
-    expect(await host.send({ type: 'newRoom' }, 'new')).toEqual({ ok: true });
-    expect(await host.send({ type: 'newRoom' }, 'new')).toEqual({ ok: true, duplicate: true });
+    expect(await Promise.all([host.send(newRoom, 'new'), host.send(newRoom, 'new')])).toContainEqual({ ok: true });
+    expect(await host.send(newRoom, 'new')).toEqual(duplicate);
     expect(readdirSync(journalsDir(dataDir))).toHaveLength(2);
   });
 });
 
+const newRoom = { type: 'newRoom' };
+const duplicate = { ok: true, duplicate: true };
+const rooms = (dataDir: string) => readdirSync(journalsDir(dataDir));
+
+describe('new-room requests across restarts', () => {
+  it('a repeat after each restart keeps the recovered greybox match and its pending choice', async () => {
+    let dataDir = tmp();
+    const first = await table(dataDir, { opensWith: 'open' });
+    await untilChoice(first);
+    const { playerId } = first.host.pub.choice!;
+    const { choice } = (await first.phones.get(playerId)!.sync()).me;
+
+    let t = first;
+    for (let restarts = 1; restarts <= 3; restarts++) {
+      dataDir = crashCopy(dataDir);
+      t = await restart(dataDir, first.tokens);
+      const saved = rooms(dataDir);
+      expect(await t.host.send(newRoom, 'open')).toEqual(duplicate);
+      expect(rooms(dataDir)).toEqual(saved);
+      expect(board(await t.host.sync())).toEqual(board(first.host));
+      expect(t.host.pub.players).toEqual(first.host.pub.players);
+      expect((await t.phones.get(playerId)!.sync()).me.choice).toEqual(choice);
+      expect([...t.phones.values()].flatMap((c) => c.events)).toEqual([]);
+    }
+    // The recovered choice still works, and a different request still opens a room.
+    expect(await t.host.send({ type: 'resume' })).toEqual({ ok: true });
+    expect(await t.phones.get(playerId)!.send({ type: 'answer', choiceId: choice!.id, option: 'buy' })).toEqual({ ok: true });
+    expect(await t.host.send(newRoom, 'another')).toEqual({ ok: true });
+    expect((await t.host.sync()).pub).toMatchObject({ phase: 'lobby', players: [] });
+  }, 30_000);
+
+  it('a repeat after each restart keeps the recovered original game', async () => {
+    let dataDir = tmp();
+    const srv = await serve(dataDir, false);
+    const host = await Client.open(srv, hostAuth);
+    expect(await host.send(newRoom, 'open')).toEqual({ ok: true });
+    const tokens: string[] = [];
+    for (let i = 1; i <= 4; i++) {
+      const c = await Client.open(srv, seat());
+      const joined: JoinResult = await c.socket.timeout(2000).emitWithAck(EV.join, { name: `P${i}` });
+      if (joined.ok) tokens.push(joined.token);
+    }
+    expect(await host.send({ type: 'autoAssign' })).toEqual({ ok: true });
+    expect(await host.send({ type: 'startMatch' })).toEqual({ ok: true });
+    // The match is paused while the TV is away, so its deadlines rightly move on by the length of the outage.
+    const moves = ['version', 'serverNow', 'paused', 'pausedAt', 'pauseReason', 'rollDeadlines'];
+    const view = (c: Client) => JSON.parse(JSON.stringify(c.pub, (key, value) => (moves.includes(key) ? undefined : value)));
+    const before = view(await host.sync());
+
+    for (let restarts = 1; restarts <= 2; restarts++) {
+      dataDir = crashCopy(dataDir);
+      const again = await serve(dataDir, false);
+      const tv = await Client.open(again, hostAuth);
+      const phones = await Promise.all(tokens.map((token) => Client.open(again, seat(token))));
+      const saved = rooms(dataDir);
+      expect(await tv.send(newRoom, 'open')).toEqual(duplicate);
+      expect(rooms(dataDir)).toEqual(saved);
+      expect(view(await tv.sync())).toEqual(before);
+      expect(phones.flatMap((c) => c.events)).toEqual([]);
+      if (restarts === 2) expect(await tv.send(newRoom, 'another')).toEqual({ ok: true });
+    }
+  }, 20_000);
+
+  it.each([true, false])('remembers earlier requests as well as the latest (greybox: %s)', async (greybox) => {
+    const dataDir = tmp();
+    const host = await Client.open(await serve(dataDir, greybox), hostAuth);
+    expect(await host.send(newRoom, 'one')).toEqual({ ok: true });
+    expect(await host.send(newRoom, 'two')).toEqual({ ok: true });
+    expect(await host.send(newRoom, 'one')).toEqual(duplicate);
+    const copy = crashCopy(dataDir);
+    const back = await Client.open(await serve(copy, greybox), hostAuth);
+    for (const id of ['one', 'two']) expect(await back.send(newRoom, id)).toEqual(duplicate);
+    expect(rooms(copy)).toHaveLength(3);
+  });
+});
+
 describe('damaged and mismatched saves', () => {
+  it.each([true, false])('restores a save from before new-room requests were recorded (greybox: %s)', async (greybox) => {
+    const dataDir = tmp();
+    const srv = await serve(dataDir, greybox);
+    const phone = await Client.open(srv, seat());
+    await phone.socket.timeout(2000).emitWithAck(EV.join, { name: 'P1' });
+    const copy = crashCopy(dataDir);
+    const [header, ...rest] = readFileSync(journalOf(copy), 'utf8').split('\n');
+    const { openedBy: _, ...old } = JSON.parse(header);
+    writeFileSync(journalOf(copy), [JSON.stringify(old), ...rest].join('\n'));
+    const host = await Client.open(await serve(copy, greybox), hostAuth);
+    expect(host.pub.players.map((p) => p.name)).toEqual(['P1']);
+    expect(await host.send(newRoom, 'open')).toEqual({ ok: true });
+    expect(await host.send(newRoom, 'open')).toEqual(duplicate);
+  });
+
   const journalOf = (dir: string) => path.join(journalsDir(dir), JSON.parse(readFileSync(currentPointerPath(dir), 'utf8')).file);
 
   it('survives a half-written last line across two restarts', async () => {
