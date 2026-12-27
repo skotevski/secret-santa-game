@@ -1,5 +1,6 @@
 import { ITEM } from '../shared/items';
 import type { MatchDecision, MatchQuestion, MatchThreat } from '../shared/match';
+import { CASINO, casinoDecision, casinoQuestion, doorFor } from './casino';
 import { holds, isFull, type Copy } from './foundation/inventory';
 import { available } from './foundation/ledger';
 import { currentMove, otherPawn, type Attack, type Choice, type Offer, type Play } from './play';
@@ -15,14 +16,14 @@ import { halfPrice } from './worth';
 const threatOf = ({ item, by, team, pawn, stoppedBy, loss, coins }: Attack): MatchThreat => ({ item, by, team, pawn, stoppedBy, loss, coins });
 
 /** The part of a decision that anyone may see. */
-export function decisionOf(choice: Choice): MatchDecision {
+export function decisionOf(play: Play, choice: Choice): MatchDecision {
   switch (choice.kind) {
     case 'star':
       return { kind: 'star', price: choice.price, options: ['buy', 'pass'] };
     case 'lever':
       return { kind: 'lever', lever: choice.lever, options: ['pull', 'pass'] };
     case 'route':
-      return { kind: 'route', from: choice.from, options: [...choice.options], detour: choice.detour };
+      return { kind: 'route', from: choice.from, options: [...choice.options], detour: choice.detour, casino: choice.from === CASINO.from ? doorFor(play) : null };
     case 'shop':
       return { kind: 'shop', shop: choice.shop };
     case 'defend':
@@ -30,6 +31,11 @@ export function decisionOf(choice: Choice): MatchDecision {
     case 'walk':
     case 'item':
       return { kind: choice.kind };
+    // Naming the item would tell the room what the team carries.
+    case 'net':
+      return { kind: 'between' };
+    default:
+      return casinoDecision(play, choice.kind);
   }
 }
 
@@ -52,7 +58,7 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
     case 'lever':
       return { kind: 'lever', lever: choice.lever, options: ['pull', 'pass'] };
     case 'route':
-      return { kind: 'route', from: choice.from, detour: choice.detour, options: [...choice.options] };
+      return { kind: 'route', from: choice.from, detour: choice.detour, casino: choice.from === CASINO.from ? doorFor(play) : null, options: [...choice.options] };
     case 'walk':
       return { kind: 'walk', options: ['walk'] };
     case 'shop': {
@@ -66,6 +72,8 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
       return { kind: 'item', items: [...choice.items], options: [...choice.items.flatMap((id) => waysIn(`take/${id}`, full, bag)), 'pass'] };
     case 'defend':
       return { kind: 'defend', threat: threatOf(choice.attack), options: [...defences(play, choice.attack).map((d) => `block/${d.copy.uid}`), 'take'] };
+    default:
+      return casinoQuestion(play, choice.kind);
   }
 }
 

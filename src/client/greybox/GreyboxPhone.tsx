@@ -16,7 +16,7 @@ import { shownItems, shownTotals, usePlayback, type Playback } from './board/pla
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 import { Bags, ForMate, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
-import { decisionWords, eventText, pawnName, rollText, threatText } from './words';
+import { decisionWords, eventText, pawnName, rollText, signless, threatText } from './words';
 
 export function GreyboxPhone({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
@@ -385,7 +385,7 @@ function Player({
       {team && s.round > 0 && (
         <div className="phone-stats" data-testid="my-stats">
           <span>
-            ★ {totals!.stars} · {totals!.coins} coins
+            ★ {totals!.stars} · {signless(totals!.coins)} coins
           </span>
           <span>
             Round {s.round}/{s.totalRounds}
@@ -470,7 +470,7 @@ function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; p
           const { coins, stars } = shownTotals(play, t);
           return (
             <li key={t} className={s.turn?.team === t ? 'active' : ''}>
-              <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {stars} · {coins} coins</span>
+              <TeamMark team={s.teams[t]} /> {s.teams[t].name} <span>★ {stars} · {signless(coins)} coins</span>
               <small>
                 {s.teams[t].pawns.map((p) => `Pawn ${pawnLetter(p.id)}: ${shownItems(s, play, p.id)} ${shownItems(s, play, p.id) === 1 ? 'item' : 'items'}`).join(' · ')}
               </small>

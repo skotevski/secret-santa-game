@@ -1,51 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { ITEM } from '../src/shared/items';
-import { test, type Greybox } from './greybox.helpers';
+import { fits, listen, openScenario as open, PHONE, split, test } from './greybox.helpers';
 
 /** Shops, bags and items on real pages, each opened in a prepared test situation. */
-
-const PHONE = { width: 320, height: 568 };
-
-async function open(game: Greybox, scenario: string, names = ['Ana', 'Ben', 'Cy', 'Dot'], phone = PHONE): Promise<Page> {
-  await game.kill();
-  game.scenario = scenario;
-  await game.start();
-  const tv = await game.openTv();
-  await game.join(names, phone);
-  await game.toRoundOne();
-  await expect(tv.getByTestId('scenario')).toHaveText(`Test: ${scenario}`);
-  return tv;
-}
-
-/** Everyone of the same team as `name`, and everyone else. */
-async function split(game: Greybox, name: string): Promise<{ mate: string; rivals: string[] }> {
-  const mate = (await game.phone(name).locator('.gb-my-team').innerText()).match(/ with (.+)$/)![1];
-  return { mate, rivals: game.phones.map((p) => p.name).filter((n) => n !== name && n !== mate) };
-}
-
-/** Everything this page was ever sent, as text. */
-function listen(page: Page): string[] {
-  const heard: string[] = [];
-  page.on('websocket', (ws) => ws.on('framereceived', (f) => void heard.push(String(f.payload))));
-  return heard;
-}
-
-/** Nothing sticks out sideways, and these are on screen or can be scrolled to in full. */
-async function fits(page: Page, ids: string[]): Promise<void> {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  // No item's text runs under its button or out of its card.
-  expect(await page.locator('.gb-item, .gb-item > div').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
-  for (const id of ids) {
-    const at = page.getByTestId(id).first();
-    await at.scrollIntoViewIfNeeded();
-    const box = (await at.boundingBox())!;
-    expect(box.x, id).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width, id).toBeLessThanOrEqual(page.viewportSize()!.width);
-    expect(await at.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)), id).toBeGreaterThanOrEqual(13);
-  }
-  await page.evaluate(() => window.scrollTo(0, 0));
-}
 
 test('shopping: the TV shows the shop, the phone buys twice, and a crash in between keeps the visit', async ({ game }, info) => {
   const tv = await open(game, 'shops');

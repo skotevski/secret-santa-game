@@ -46,7 +46,9 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
   if (!busy || !event) {
     if (choice?.kind === 'route') return routeShot(choice.from, options, quarter);
     if (choice?.kind === 'lever') return leverShot(choice.lever);
-    return choice?.kind === 'star' || choice?.kind === 'shop' ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
+    // Something offered on the spot has nothing to do with where the pawn stands.
+    const here = choice && !['walk', 'item', 'defend'].includes(choice.kind) && !(choice.kind === 'credit' && choice.later);
+    return here ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
   }
   // Following is movement in itself, so someone who asked for less gets the overview.
   if (reduced) return FULL_CAMERA;
@@ -63,6 +65,7 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     case 'coins':
     case 'stars':
     case 'contest':
+    case 'ticket':
       return FULL_CAMERA;
     case 'star':
       // First the sale, then the whole board to show where the star went.

@@ -1,4 +1,5 @@
 import type { LeverId, SpaceId, SpaceKind } from './board';
+import type { CasinoGame } from './casino';
 import type { ItemId, ShopId } from './items';
 
 /**
@@ -48,7 +49,23 @@ export type TurnEvent =
   /** Pawns moved without walking. `path` is how a Gust pushed one back. */
   | { type: 'warp'; item: ItemId; moves: { pawn: number; to: SpaceId }[]; path: SpaceId[] }
   /** Star Signal moved the star that is for sale. */
-  | { type: 'signal'; site: SpaceId };
+  | { type: 'signal'; site: SpaceId }
+  /** Going into the casino, coming out, or having to walk past because there is nothing to bet with. */
+  | { type: 'casino'; what: 'enter' | 'leave' | 'shut'; team: number; credit: boolean }
+  /** The game this visit is about, drawn once the team had committed itself. */
+  | { type: 'casinoGame'; team: number; game: CasinoGame }
+  /** This visit may bet a star instead of coins. */
+  | { type: 'invite'; team: number }
+  /** A coin wager and what it came to: `coins` is the profit, the loss, or 0 if the stake came back. Simulated. */
+  | { type: 'wager'; team: number; game: CasinoGame; stake: number; coins: number; credit: boolean }
+  /** One of three vaults was opened without anyone knowing what is in it. With the prize inside, the wager is lost. */
+  | { type: 'opened'; team: number; vault: number; prize: boolean }
+  /** A star wager is over. Vaults count from 0. */
+  | { type: 'starWager'; team: number; vaults: number; picked: number; prize: number; stars: number }
+  /** A Safety Net gave back part of the last wager. */
+  | { type: 'refund'; team: number; coins: number }
+  /** A free casino ticket was played for `stake` coins of the bank's. Simulated. */
+  | { type: 'ticket'; team: number; stake: number; coins: number };
 
 /** How long an event stays on screen. The rules use it too, so the end-of-turn countdown starts once the pawn has stopped. */
 export function eventMs(event: TurnEvent): number {
@@ -70,6 +87,19 @@ export function eventMs(event: TurnEvent): number {
       return { bought: 2200, caught: 2000, short: 1400, passed: 500 }[event.result];
     case 'shop':
       return 1000;
+    case 'casino':
+      return event.what === 'leave' ? 700 : 1500;
+    case 'opened':
+      return 1900;
+    case 'casinoGame':
+      return 1800;
+    case 'invite':
+    case 'refund':
+      return 2000;
+    case 'wager':
+    case 'starWager':
+    case 'ticket':
+      return 2600;
     case 'trap':
     case 'coins':
       return 1500;

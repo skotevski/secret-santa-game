@@ -205,6 +205,12 @@ The period from a team's coin balance falling below zero until it returns to zer
 **Casino credit**
 One opportunity per **debt episode** to risk borrowed coins. The team chooses a risk level before learning the game.
 
+**Safety Net**
+A reactive item that gives back half of one casino coin loss, rounded down. The coins can be bet again in the same **casino visit** (Q376 A).
+
+**Free casino ticket**
+A Duel prize. The bank pays a bet of the smallest ordinary stake for the **team**, which keeps any profit and can't lose.
+
 **Spectator bet**
 An individual wager on a Duel or Solo challenge by someone from an uninvolved **team**. Teammates may bet independently from the same coin balance. Under Q366 B, rates are fixed when betting opens using contest difficulty and a small adjustment for public results earlier in the match.
 

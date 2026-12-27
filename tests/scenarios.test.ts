@@ -3,7 +3,7 @@ import { applyEvent } from '../src/client/greybox/board/playback';
 import { MatchEngine } from '../src/engine/match';
 import { sceneNow } from '../src/engine/play';
 import { SCENARIOS } from '../src/engine/scenarios';
-import { ITEM_RULES, ITEMS, NOT_YET } from '../src/shared/items';
+import { ITEM_RULES, ITEMS } from '../src/shared/items';
 import { START } from '../src/shared/board';
 import { MATCH_RULES } from '../src/shared/match';
 import { ROSTERS, Table } from './table';
@@ -15,7 +15,7 @@ describe('test scenarios', () => {
       expect(t.pub).toMatchObject({ scenario, round: 1 });
       for (const bag of t.play.inv.bags) {
         expect(bag.length).toBeLessThanOrEqual(ITEM_RULES.bagSize);
-        for (const { id } of bag) expect(ITEMS[id] && !NOT_YET.includes(id)).toBe(true);
+        for (const { id } of bag) expect(ITEMS[id]).toBeDefined();
       }
       t.play.race.pawns.forEach((space, pawn) => {
         const trail = t.play.race.trails[pawn];

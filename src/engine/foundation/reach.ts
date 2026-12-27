@@ -1,4 +1,4 @@
-import { afterPull, exitsFrom, leverAt, STOPS, type BoardState, type LeverId, type SpaceId } from '../../shared/board';
+import { afterPull, exitsFrom, leverAt, SPACES, STOPS, type BoardState, type LeverId, type SpaceId } from '../../shared/board';
 import { SHOPS, type ShopId } from '../../shared/items';
 
 /** One step that a walk could take next. */
@@ -24,3 +24,14 @@ export const stepsFrom = (board: BoardState, at: SpaceId): NextStep[] =>
       boards: lever ? [board, afterPull(board, lever)] : [board],
     };
   });
+
+/** The fewest steps from every space to this one, if levers could stand any way at each step. Real walks can only take longer. */
+export function fewestSteps(to: SpaceId): Record<SpaceId, number> {
+  const boards = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed): BoardState => ({ quarter, bridgeReversed, locked: [] })));
+  const steps: Record<SpaceId, number> = { [to]: 0 };
+  for (let n = 0, found = [to]; found.length; n++) {
+    found = SPACES.filter((at) => steps[at] === undefined && boards.some((board) => exitsFrom(board, at).some((next) => steps[next] === n)));
+    for (const at of found) steps[at] = n + 1;
+  }
+  return steps;
+}

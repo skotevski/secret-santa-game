@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, and buy and use items.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, and bet at the casino.
 
 ## Start it
 
@@ -38,19 +38,21 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Levers.** The two orange levers turn the centre platform or reverse the wooden bridge. The phone compares leaving and pulling it, with the steps to the star for both of your team's pawns as the board is now. Once pulled, a lever is locked for everyone until the next round.
 - **Look around.** Open **Look at the board** on any phone to drag, zoom and tap spaces privately. On your turn, **Move the TV view too** moves the TV with you. It goes back to the game a moment after you stop.
 - **Shops.** Walking past a shop stops the pawn, and the phone shows what's for sale. Buy as much as you like, then walk on with the same roll.
+- **Casino.** Its road is one step longer, and taking it means betting at least once. Both screens show the smallest bet first. You can make up to three bets. Now and then you may bet a star instead. A team without coins walks past. [All the rules](greybox-stage-5a/casino.md).
 - **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
 - **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept. The pause is always the same, so it never shows who could have defended.
 - **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced. Several teams can trap the same lever without knowing it. Each pull sets off the oldest trap, and the others wait.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
-- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
+- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag, casino bet or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
 
 | Works now | Placeholder for now |
 | --- | --- |
 | Blue, Red and Item spaces | Every other symbol. Landing there does nothing. |
-| Stars, levers, forks and overpasses | The casino sign, and Safety Net, which needs it |
-| Three shops and 29 items | Who wins a Star Challenge or a Heist for a star. The TV says it was simulated. |
+| Stars, levers, forks and overpasses | Debt and free casino tickets, which only test scenarios bring until Duels exist |
+| Casino bets, star vaults, credit and Safety Net | Who wins a bet. The TV says it was simulated. |
+| Three shops and all 30 items | Who wins a Star Challenge or a Heist for a star. The TV says it was simulated. |
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
 | Standings by stars, then coins | Awards and sudden death |
 
@@ -77,6 +79,14 @@ npm run greybox -- --scenario shops --fresh
 | `last-turns` | A match of one round, next to the South shop with 40 coins |
 | `last-coin` | A match of one round, next to the South shop with 10 coins and Loaded Dice. The star is six steps away and costs 17. Every second team also has a Payday. |
 | `delayed` | Time Capsules pay out in round 2, and the platform lever is trapped |
+| `casino` | Every team is at the casino fork with 60 coins |
+| `casino-low` | The same with 3, 0 and 12 coins in turn |
+| `casino-stars` | 2 stars each. Round 1 always brings the star invitation, and the first star is in vault 1. |
+| `casino-reveal` | 1 star each. With three vaults and vault 1 picked, the first team sees the stars in vault 2. |
+| `casino-credit` | Teams owe 4 and 9 with an offer on the spot, 4 with credit used, 10, and 1 |
+| `safety-net` | 40 coins and a Safety Net in the pawn's bag, then its teammate's, then both. The first bet of round 1 loses. |
+| `free-ticket` | Every team starts round 1 with a free ticket. The first wins and the second loses. |
+| `casino-last` | A match of one round. The first team is at the fork with a Safety Net, and the second passes the South shop. |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
 
@@ -85,6 +95,25 @@ The TV shows a yellow **Test** label all match. These matches save in their own 
 Automated browsers have covered these steps, but nobody has confirmed them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
+
+### Stage 5A checks
+
+About 45 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `casino-last` always has one round. Results are made up, so watch the coins and the screens, not the luck.
+
+- [ ] **S. Smallest bet** (`casino`). Roll. Before anyone answers, the TV and the phone should say "at least one bet, of 5 coins or more". The rival phones should only say who is deciding.
+- [ ] **T. Three bets** (`casino`). Go in. There should be no **Leave** button for the first bet, and one for the second and third. Bet 5 each time. After every bet the coins should change by what the TV said. After the third the pawn should walk on by itself, with the steps it had left.
+- [ ] **U. All in** (`casino`). With the second team, press **All in**. The phone should ask again. **Go back** should change nothing. Try it once more and confirm. How does the teammate feel about it?
+- [ ] **V. Few coins** (`casino-low`). The first team should only be able to bet all 3 coins. The second team has none, so its pawn should walk past without a question.
+- [ ] **W. Star, three vaults** (`casino-stars`). Choose **Three vaults**, then vault 1. Vault 2 or 3 should open empty. Keep vault 1. The team should go from 2 stars to 4. Bet one more, or leave. The star's price and place on the board shouldn't change.
+- [ ] **X. Star, lost at once** (`casino-reveal`). Choose **Three vaults**, then vault 1. Vault 2 should open with the stars in it, and the team should have none left. Does everyone understand why?
+- [ ] **Y. Keep the star** (`casino-stars`). Choose **Keep the star**. A coin bet should follow, without a **Leave** button.
+- [ ] **Z. Credit** (`casino-credit`). The first team owes 4. Press **Not now**, roll, and take the casino road. The same offer should be back, now without **Not now**. Bet 2 on **Bold**. The team should end on 0 or −6, plus what its space pays. The second team owes 9, so it can only bet 1.
+- [ ] **AA. Safety Net** (`safety-net`). Bet 15 and lose. Only that phone should mention the net. The TV should say "Deciding what to do next". Use it. 7 coins should come back at once, to 32, and they can be bet.
+- [ ] **AB. The teammate's net** (`safety-net`). The second team's net is in the other bag. After the loss, the teammate passes it over, and the player uses it. Can they find how?
+- [ ] **AC. Free ticket** (`free-ticket`). The first team should win 5 coins as its turn starts, and the second should win nothing and lose nothing.
+- [ ] **AD. Last turn** (`casino-last`). The first team can use its net. The second passes the South shop, which shouldn't sell one any more.
+- [ ] **AE. Lose a phone** (`casino`). Turn on airplane mode during the first bet. The TV should wait. Press **Let … answer** and bet on the teammate's phone. For the second bet the TV should ask you again. Turn airplane mode off, and that bet should be back on the first phone.
+- [ ] **AF. Restart** (`casino-stars`). Stop the server after vault 2 or 3 was opened, and start it again without `--fresh`. After **Continue**, the same vaults should be waiting. Keeping vault 1 should still win.
 
 ### Stage 4 checks
 

@@ -1,3 +1,4 @@
+import { CASINO_RULES, creditRoom } from '../../shared/casino';
 import { rule } from './errors';
 
 /**
@@ -24,8 +25,8 @@ export interface LedgerEntry {
   principal: number;
   stake: number;
   /**
-   * New income under Q255, before any award filter. Top Earner and Best Round must also leave out casino,
-   * credit and ticket reasons (Q365 B), so calculate those awards from the entries.
+   * New income under Q255, before any award filter. Top Earner and Best Round also leave out casino, credit and
+   * ticket reasons (Q365 B): see `awards.ts`.
    */
   fresh: number;
 }
@@ -42,8 +43,7 @@ export interface Ledger {
   turn: number;
 }
 
-export const DEBT_FLOOR = -10;
-const MAX_CREDIT_STAKE = 5;
+export const DEBT_FLOOR = CASINO_RULES.debtFloor;
 
 const validAmount = (n: number) => Number.isSafeInteger(n) && n >= 0;
 
@@ -106,9 +106,8 @@ export function post(ledger: Ledger, posting: Posting): void {
   if (reason === 'credit') {
     rule(from === null || to === null, 'invalid_posting');
     const team = (from ?? to)!;
-    const room = Math.min(MAX_CREDIT_STAKE, ledger.cash[team] - DEBT_FLOOR);
-    rule(ledger.cash[team] < 0 && !ledger.creditUsed[team], 'credit_unavailable');
-    rule(stake > 0 && stake <= room && (from === null || amount === stake), 'credit_unavailable');
+    rule(!ledger.creditUsed[team], 'credit_unavailable');
+    rule(stake > 0 && stake <= creditRoom(ledger.cash[team]) && (from === null || amount === stake), 'credit_unavailable');
   }
   if (from !== null) {
     const free = available(ledger, from) + (hold?.amount ?? 0);

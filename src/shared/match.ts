@@ -1,4 +1,5 @@
 import type { BoardState, LeverId, SpaceId } from './board';
+import type { CasinoDoor, CasinoGame } from './casino';
 import type { ItemId, ShopId } from './items';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
@@ -9,7 +10,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-10',
+  version: 'greybox-11',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -117,15 +118,36 @@ export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered';
 export type MatchDecision =
   | { kind: 'star'; price: number; options: ('buy' | 'pass')[] }
   | { kind: 'lever'; lever: LeverId; options: ('pull' | 'pass')[] }
-  /** `from` is the fork the pawn is standing on. `detour` is the rival team that chooses, if one does. */
-  | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null }
+  /**
+   * `from` is the fork the pawn is standing on. `detour` is the rival team that chooses, if one does. `casino` is what
+   * the casino road would cost at the least, at the fork that has one.
+   */
+  | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null; casino: CasinoDoor | null }
   /** Rolled, and may still use an item before walking. */
   | { kind: 'walk' }
   | { kind: 'shop'; shop: ShopId }
   /** Picking a free item. */
   | { kind: 'item' }
   /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
-  | { kind: 'defend'; threat: MatchThreat };
+  | { kind: 'defend'; threat: MatchThreat }
+  | CasinoDecision
+  /** Something at the casino that only the team is told about: whether to use a Safety Net. */
+  | { kind: 'between' };
+
+/** Decisions at the casino that everyone may follow. */
+export type CasinoDecision =
+  /** A coin wager. `wager` counts them from 1, and only the first has to be made. */
+  | { kind: 'wager'; game: CasinoGame; wager: number; stakes: number[] }
+  /** Bet a star instead of coins, with two vaults or three? */
+  | { kind: 'invite' }
+  /** Picking one of these vaults for a star wager that wins `wins` stars. `extra` is the second one of a visit. */
+  | { kind: 'vault'; vaults: number; wins: number; extra: boolean }
+  /** One vault was empty: keep the one that was picked, or change to the other? */
+  | { kind: 'swap'; picked: number; opened: number; wins: number }
+  /** One more star wager at even chances? */
+  | { kind: 'again' }
+  /** The one wager in debt. `later` says it may wait until a pawn walks to the casino. */
+  | { kind: 'credit'; most: number; later: boolean };
 
 /** What a defender may stop. Public: it never says whether they can. */
 export interface MatchThreat {
@@ -167,17 +189,24 @@ export interface BagItem {
  * - item: `take/<item>`, `take/<item>/<uid>` or `pass`
  * - defend: `block/<uid>` or `take`
  * - transfer: `swap/<uid>` to throw that copy out and accept, or `decline`
+ * - wager: `bet/<coins>`, or `leave` once one has been made
+ * - invite: `vaults/2`, `vaults/3` or `decline`; vault: `pick/<vault>`; swap: `keep` or `switch`; again: `risk` or `stop`
+ * - credit: `credit/<pays>/<coins>`, or `later` if it may wait
+ * - net: `use/<uid>` or `keep`
  */
 export type MatchQuestion = { options: string[] } & (
   | { kind: 'star'; price: number; half: number | null }
   | { kind: 'lever'; lever: LeverId }
-  | { kind: 'route'; from: SpaceId; detour: number | null }
+  | { kind: 'route'; from: SpaceId; detour: number | null; casino: CasinoDoor | null }
   | { kind: 'walk' }
   | { kind: 'shop'; shop: ShopId; offers: ShopOffer[]; coupon: boolean }
   | { kind: 'item'; items: ItemId[] }
   | { kind: 'defend'; threat: MatchThreat }
   /** A teammate wants to pass this on, and the bag it would go into is full. */
   | { kind: 'transfer'; item: ItemId; from: number }
+  | CasinoDecision
+  /** The last wager cost `lost` coins. A Safety Net in the pawn's bag would give `back` of them back. */
+  | { kind: 'net'; lost: number; back: number }
 );
 
 /**

@@ -1,5 +1,5 @@
 import type { LeverId } from '../../shared/board';
-import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, NOT_YET, SHELVES, SHOPS, TIER_SIZE, type ItemId, type ShopId } from '../../shared/items';
+import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, SHELVES, SHOPS, TIER_SIZE, type ItemId, type ShopId } from '../../shared/items';
 import { rule } from './errors';
 import { stream, type StreamState } from './streams';
 
@@ -63,17 +63,13 @@ export const uniform = (draw: () => number, low: number, high: number): number =
 const batchOf = (round: number) => Math.floor((round - 1) / ITEM_RULES.refreshRounds);
 
 /** What a shop puts out for the four rounds that include `round`. Depends only on the seed, so nobody can influence it. */
-export function stockFor(shop: ShopId, round: number, rounds: number, seed: number, withheld: readonly ItemId[] = NOT_YET): ItemId[] {
+export function stockFor(shop: ShopId, round: number, rounds: number, seed: number): ItemId[] {
   const batch = batchOf(round);
   const tier = Math.min(2, Math.floor((batch * 3) / Math.ceil(rounds / ITEM_RULES.refreshRounds)));
   const first = (batch + seed) % 3;
   const draw = stream({}, shop, seed * 17207 + SHOPS.indexOf(shop) * 539 + batch * 317 + 52);
   const pool = SHELVES[shop].slice(0, TIER_SIZE * (tier + 1));
-  const pick = (start: number): ItemId => {
-    const [id] = pool.splice(uniform(draw, start, pool.length - 1), 1);
-    // An item that can't work yet is drawn again, so the other draws stay exactly as the study had them.
-    return withheld.includes(id) ? pick(start) : id;
-  };
+  const pick = (start: number): ItemId => pool.splice(uniform(draw, start, pool.length - 1), 1)[0];
   // One item is always from the newest tier.
   return [COMMON_ITEMS[first], COMMON_ITEMS[(first + 1) % 3], pick(tier * TIER_SIZE), pick(0), pick(0)];
 }
@@ -109,7 +105,7 @@ export function drawFree(
     let i = 0;
     while (i < pool.length - 1 && x >= weight(pool[i])) x -= weight(pool[i++]);
     const [id] = pool.splice(i, 1);
-    if (!NOT_YET.includes(id) && usable(id)) picked.push(id);
+    if (usable(id)) picked.push(id);
   }
   return picked;
 }

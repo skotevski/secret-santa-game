@@ -1,10 +1,12 @@
 import { kindOf, LEVERS, STAR_SITES, type BoardState, type SpaceId } from '../shared/board';
-import { ITEM, ITEM_RULES, ITEMS, NOT_YET, type ItemId, type ShopId } from '../shared/items';
+import { CASINO_RULES, creditRoom, stakesFor } from '../shared/casino';
+import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ShopId } from '../shared/items';
 import { MATCH_RULES } from '../shared/match';
 import { GAME_PRIZE } from './foundation/games';
 import { available } from './foundation/ledger';
-import { stepsFrom } from './foundation/reach';
+import { fewestSteps, stepsFrom } from './foundation/reach';
 import { moveAt, nextMove, type Move } from './foundation/schedule';
+import { CASINO, netReturns } from './casino';
 import { currentMove, doubled, otherPawn, type Play } from './play';
 
 export const halfPrice = (price: number): number => Math.ceil(price / 2);
@@ -29,7 +31,6 @@ export function worthHaving(play: Play, id: ItemId, cost = 0, shop: ShopId | nul
   const { team, pawn, round } = currentMove(play);
   const next = (from: number, fits: (move: Move) => boolean) => nextMove(opening, totalRounds, from, fits);
   const own = next(turn.turnId, (m) => m.team === team);
-  if (NOT_YET.includes(id)) return false;
 
   switch (id) {
     case ITEM.timeCapsule:
@@ -50,8 +51,44 @@ export function worthHaving(play: Play, id: ItemId, cost = 0, shop: ShopId | nul
   // Only an attack on a star can use a policy, so a later turn of the team's own isn't enough.
   // A Shield may have nothing left to block that the team's others can't.
   if (id === ITEM.insurance || id === ITEM.shield) return worksOnThisWalk(play, id, cost, shop);
+  if (id === ITEM.safetyNet) return casinoLater(play, own, shop) || worksOnThisWalk(play, id, cost, shop);
   // Everything else works by itself or answers something, which any later turn of the team could bring.
   return !!own || worksOnThisWalk(play, id, cost, shop);
+}
+
+// ---------- the casino ----------
+
+/** The most a single wager can turn a coin into: the stake and four times as much again. */
+const BEST_WAGER = 5;
+const BEST_VISIT = BEST_WAGER ** CASINO_RULES.wagers;
+
+const toCasino = fewestSteps(CASINO.from);
+/** Whether a roll from here can take the casino road. It takes one more step than reaching the fork. */
+const nearCasino = (space: SpaceId): boolean => toCasino[space] < MATCH_RULES.dieSides;
+
+const anyItems = ({ inv }: Play): boolean => inv.bags.some((bag) => bag.length > 0) || inv.bonus.some((n) => n > 0);
+
+/**
+ * Whether a later turn of the team's own could take a pawn to the casino. With one turn left and no items about, that
+ * pawn has only the die. Coins can still come from many places by then.
+ */
+function casinoLater(play: Play, own: Move | undefined, shop: ShopId | null): boolean {
+  if (!own) return false;
+  const { opening, totalRounds, race } = play;
+  const last = !nextMove(opening, totalRounds, own.turn, (m) => m.team === own.team);
+  // Whoever is walking now can end up anywhere, and a shop sells things that move pawns.
+  return !last || shop !== null || anyItems(play) || own.pawn === currentMove(play).pawn || nearCasino(race.pawns[own.pawn]);
+}
+
+/** The most losses one visit could bring that a Safety Net would help with. */
+function lossesFor(price: number, coins: number, wagers = CASINO_RULES.wagers): number {
+  if (!wagers || coins < CASINO_RULES.netLoss) return 0;
+  return Math.max(
+    ...stakesFor(price, coins).map((stake) => {
+      const helps = stake >= CASINO_RULES.netLoss;
+      return Math.max(Number(helps) + lossesFor(price, coins - stake + (helps ? netReturns(stake) : 0), wagers - 1), lossesFor(price, coins + stake * (BEST_WAGER - 1), wagers - 1));
+    }),
+  );
 }
 
 // ---------- attacks still to come ----------
@@ -115,9 +152,16 @@ function starAttacks(play: Play, walk: OnThisWalk): Move[] {
   const ahead = turnsAhead(play);
   const before = (at: Move, team: number) => ahead.filter((m) => m.turn < at.turn && m.team === team);
 
-  /** The most coins a team could have as this turn begins. */
+  /** The most coins a team could have as this turn begins. The casino has no useful limit, for a team that can reach it. */
   const coinsBy = (at: Move, team: number): number => {
     const walks = before(at, team);
+    const plain = coinsWithout(at, team, walks);
+    if (!(plain > 0 || (creditRoom(ledger.cash[team]) && !ledger.creditUsed[team]))) return plain;
+    const reach = (m: Move) => nearCasino(race.pawns[m.pawn]) || ahead.some((t) => t.turn <= m.turn && carried(play, t.team) > 0);
+    return walks.length > 1 || walks.some(reach) ? Infinity : plain;
+  };
+
+  const coinsWithout = (at: Move, team: number, walks: Move[]): number => {
     // With empty bags, one walk brings an item or the coins of a Blue space, never both.
     const paid = walks.length === 1 && !carried(play, team) ? [] : walks;
     const blue = (m: Move) => MATCH_RULES.blueCoins * (m.round > totalRounds - MATCH_RULES.doubledRounds ? 2 : 1);
@@ -145,8 +189,8 @@ function starAttacks(play: Play, walk: OnThisWalk): Move[] {
     if (stars[team] > 0) return true;
     // It takes at least half the price, with a Counterfeit Coin.
     if (coinsBy(at, team) < halfPrice(price)) return false;
-    const walks = before(at, team).length;
-    if (walks > 1 || (walks && carried(play, team))) return true;
+    // Any walk could pass the star, and even end on an item after that.
+    if (before(at, team).length) return true;
     // Bought as its turn begins, which leaves the Star Challenge as a second item.
     return at.team === team && carried(play, team) > 1 && startsOnStar(at);
   };
@@ -252,14 +296,22 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
   const walking = (id: Goal, s: Stand, before: number, { to, shop, lever, boards }: ReturnType<typeof stepsFrom>[number]): boolean => {
     // Whether to buy anything is decided beside the shop, before stepping on.
     if (shop && s.shop !== shop) return works(id, { ...s, shop }, before);
+    // The visit comes before the step, and nobody gets in without something to bet.
+    let paid = s.cash;
+    if (s.at === CASINO.from && to === CASINO.to) {
+      const credit = s.cash > 0 || ledger.creditUsed[team] ? 0 : creditRoom(ledger.cash[team]);
+      if (!s.cash && !credit) return false;
+      if (id === ITEM.safetyNet && before < (credit ? Number(credit >= CASINO_RULES.netLoss) : lossesFor(s.star.price, s.cash))) return true;
+      paid = credit ? Math.max(0, ledger.cash[team] + credit * (BEST_WAGER - 1)) : s.cash * BEST_VISIT;
+    }
     const left = s.left - 1;
     const kind = left ? null : kindOf(to);
     if (kind === 'blue' && id === ITEM.payday) return before === 0;
     if (kind === 'item' && id === 'challenge') return true;
     // Without coins there is nothing to lose.
-    if (kind === 'red' && id === ITEM.rainBoots) return before === 0 && s.cash > 0;
+    if (kind === 'red' && id === ITEM.rainBoots) return before === 0 && paid > 0;
     // Landing on Blue pays before the star is offered.
-    const cash = s.cash + (kind === 'blue' ? MATCH_RULES.blueCoins * times + (s.payday ? ITEM_RULES.paydayCoins : 0) : 0);
+    const cash = paid + (kind === 'blue' ? MATCH_RULES.blueCoins * times + (s.payday ? ITEM_RULES.paydayCoins : 0) : 0);
     const here: Stand = { ...s, at: to, left, shop: null, cash };
     const after = [here];
     if (s.star.site ? s.star.site === to : STAR_SITES.includes(to)) {
@@ -274,7 +326,7 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
       }
     }
     // Any open lever could be trapped, as far as anyone may know. The trap takes coins, if there are any.
-    if (id === 'trap' && lever && s.cash > 0) {
+    if (id === 'trap' && lever && paid > 0) {
       if (!before) return true;
       if (works(id, { ...here, board: boards[1] }, before - 1)) return true;
     }

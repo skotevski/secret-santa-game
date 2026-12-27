@@ -7,8 +7,9 @@ import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../..
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
 import { nameOf, TeamMark } from '../parts';
+import { CasinoAnswer, isCasinoQuestion } from '../Casino';
 import { ForMate, ItemDecision } from '../PhoneItems';
-import { pawnName } from '../words';
+import { doorText, pawnName } from '../words';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
 import { along, road, spot } from './layout';
@@ -57,6 +58,7 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
       </div>
     );
   }
+  if (isCasinoQuestion(choice)) return <CasinoAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   if (choice.kind !== 'route') return <ItemDecision s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   const scene = sceneOf(s);
   const picture = { scene, teams: s.teams, doubled: s.doubled, active: choice.pawn };
@@ -80,6 +82,7 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
             <span>
               <b>{routeName(exit)}</b>
               <small>{describe(ahead, s)}</small>
+              {choice.casino && ahead.stops.some((x) => x.id === 'casino' && x.from === choice.from && x.to === exit) && <small className="gb-door" data-testid="casino-terms">{doorText(choice.casino)}</small>}
             </span>
           </button>
         ))}
@@ -151,7 +154,7 @@ export function describe({ from, spaces, lands, levers, stops }: LookAhead, s: M
   const { site } = s.star!;
   if (spaces.includes(site)) parts.push(lands && site === end ? 'on the star' : 'past the star');
   for (const lever of levers) parts.push(`reaches the ${LEVER_NAMES[lever].name}`);
-  for (const stop of stops) if (stop.from !== from || stop.to === spaces[0]) parts.push(`past the ${STOP_NAMES[stop.id].toLowerCase()}`);
+  for (const stop of stops) if (stop.from !== from || stop.to === spaces[0]) parts.push(`${stop.id === 'casino' ? 'through' : 'past'} the ${STOP_NAMES[stop.id].toLowerCase()}`);
   return `${parts.join(', ')}.`;
 }
 

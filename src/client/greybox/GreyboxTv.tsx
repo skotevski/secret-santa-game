@@ -31,8 +31,9 @@ import { QUALITY_TEXT } from './PhoneCheck';
 import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
 import { Board } from './board/Board';
 import { sceneOf, shownItems, shownTotals, type Playback } from './board/playback';
+import { casinoHeadline } from './Casino';
 import { TvMoments } from './TvMoments';
-import { decisionWords, eventText, itemName, pawnEffects, pawnName } from './words';
+import { decisionWords, eventText, itemName, pawnEffects, pawnName, signless } from './words';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -707,7 +708,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
             <h3>
               <TeamMark team={x} /> <span className="gb-name">{x.name}</span>
               <span data-testid={`stars-${t}`}>★ {stars}</span>
-              <span data-testid={`coins-${t}`}>{coins} coins</span>
+              <span data-testid={`coins-${t}`}>{signless(coins)} coins</span>
             </h3>
             <p>
               {x.controllers.map((id) => (
@@ -765,7 +766,7 @@ function headline(s: MatchPublicState, { event }: Playback): string {
     case 'defend':
       return `${itemName(choice.threat.item)}: will ${s.teams[choice.threat.team].name} defend?`;
   }
-  return '';
+  return choice ? casinoHeadline(s, choice) : '';
 }
 
 /** The game that ended the round. Its result is made up until minigames exist, and says so. */

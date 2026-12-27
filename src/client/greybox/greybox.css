@@ -190,7 +190,7 @@
 .gb-target .gb-mark { width: 2em; height: 2em; }
 .gb-faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6em; }
 .gb-faces .btn { font-size: 1.6em; }
-.gb-phone .btn.huge small { display: block; font-size: 0.55em; }
+.gb-phone .btn.huge small { display: block; font-size: 0.55em; text-wrap: balance; }
 .gb-mini-order li small { flex: 1 0 100%; padding-left: 1.9em; color: var(--muted); font-weight: 600; }
 .gb-carry .gb-mark { width: 1.3em; height: 1.3em; }
 .gb-carry > span { display: inline-flex; align-items: center; gap: 0.3em; }
@@ -213,6 +213,27 @@
 .gb-shop li b { font-size: 1.15em; }
 .gb-shop li small { display: block; }
 .gb-shop li.out { opacity: 0.5; }
+
+/* ---------- the casino ---------- */
+.gb-moment.casino { border-color: #6b3fd4; border-width: 5px; min-width: 22em; }
+/* Its place is counted from the board's own part of the grid, so it never covers the line below. */
+.gb-moment.low { grid-area: 1 / 1 / 3 / 2; top: auto; bottom: 1em; left: 50%; }
+.gb-play:has(> .gb-missing) > .gb-moment.low { grid-row-end: 2; }
+.gb-moment.good { border-color: #1c7a50; }
+.gb-moment.bad { border-color: #b3261e; }
+.gb-stakes { display: flex; justify-content: center; gap: 0.6em; font-size: 1.25em; }
+.gb-stakes b { background: var(--ink); color: #ffe600; border-radius: 0.4em; padding: 0.1em 0.7em; white-space: nowrap; }
+.gb-vaults { display: flex; justify-content: center; gap: 0.8em; margin: 0.6em 0; }
+.gb-vault { font: inherit; display: grid; place-items: center; align-content: center; width: 5.4em; height: 5.4em; border: 4px solid var(--ink); border-radius: 0.8em; background: #59636f; color: #fff; }
+.gb-vault b { font-size: 2em; line-height: 1.1; }
+.gb-vault small { font-weight: 700; }
+button.gb-vault { cursor: pointer; }
+.gb-vault.picked { background: #ffe600; color: var(--ink); }
+.gb-vault.empty { background: #fff; color: var(--ink); border-style: dashed; }
+.gb-vault.star { background: #1c7a50; }
+.gb-stake { display: flex; align-items: center; justify-content: center; gap: 0.4em; font-weight: 800; }
+.gb-stake .btn { min-width: 2.8em; min-height: 2.8em; }
+.gb-way .gb-door { color: #7c1431; }
 
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }

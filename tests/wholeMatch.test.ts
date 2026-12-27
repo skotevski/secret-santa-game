@@ -46,7 +46,7 @@ const uids = (t: Table) => t.play.inv.bags.flat().map((c) => c.uid);
 
 describe('whole matches', () => {
   const seen: Record<string, number> = {};
-  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
+  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
     const t = Table.open(players, { trio, scenario, rounds: scenario ? 6 : 12, seed: players + Number(trio) });
     let n = 0;
     const met = anything(t, 7 * players, (now) => {
@@ -62,7 +62,7 @@ describe('whole matches', () => {
       // Nothing private in what everyone gets, or on anyone else's phone.
       const keys = new Set<string>();
       JSON.stringify(pub, (k, v) => (keys.add(k), v));
-      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'sends', 'lapses', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv']) expect(keys).not.toContain(secret);
+      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'sends', 'lapses', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv', 'visit', 'draws', 'prepared', 'streams', 'lost', 'back']) expect(keys).not.toContain(secret);
       for (const p of pub.players) {
         const me = now.me(p.id);
         const own = play.inv.bags.filter((_, pawn) => pawn >> 1 === p.team).flat().map((c) => c.uid);
@@ -80,7 +80,9 @@ describe('whole matches', () => {
   }, 60_000);
 
   it('met every kind of moment often enough to mean something', () => {
-    for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
+    for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer', 'wager']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
+    // Rarer, and tried one by one in casino.test.ts.
+    for (const kind of ['invite', 'vault', 'swap', 'again', 'net']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
   });
 
   it.each(ROSTERS)('finishes without anyone touching an item: %i players (trio: %s)', (players, trio) => {
@@ -161,7 +163,7 @@ describe('whole matches', () => {
   }, 60_000);
 
   it('had help with every kind of decision along the way', () => {
-    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
+    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer', 'wager']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
   });
 
   it('money adds up and nothing is settled twice', () => {
