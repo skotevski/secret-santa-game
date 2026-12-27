@@ -1,32 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { stream } from '../src/engine/foundation/streams';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
 import { kindOf, LEVERS, STAR_SITES, START, type SpaceId } from '../src/shared/board';
-import { into, kinds, setUp, Table } from './table';
+import { draws, holding, into, kinds, setUp, sides, Table } from './table';
 
 const ok = { ok: true };
 const no = (error: string) => ({ ok: false, error });
 
-/** The moving pawn, its partner, and one rival team's two pawns with whoever decides for each. */
-function sides(t: Table) {
-  const { pawn, team } = t.pub.turn!;
-  const rival = t.pub.teams.findIndex((_, i) => i !== team);
-  const [first, second] = t.pub.teams[rival].pawns.map((p) => p.id);
-  return { pawn, team, mate: pawn ^ 1, rival, first, second, defender: t.owner(first), bench: t.owner(second) };
-}
-/** Someone about to roll `face` from Start, far from the star, holding `items`. */
-const holding = (items: number[], { face = 3, at = START, ...rest }: Partial<Parameters<typeof setUp>[0]> = {}) => {
-  const t = setUp({ at, face, star: 't7', ...rest });
-  return t.carrying({ [t.pub.turn!.pawn]: items });
-};
-/** A position of the sequence whose next number in [0, 1) falls in this range. */
-const draws = (t: Table, name: string, low: number, high: number) =>
-  t.with((_, s) => {
-    for (let value = 0; ; value++) {
-      const next = stream({ x: { value, draws: 0 } }, 'x', 0)();
-      if (next >= low && next < high) return void (s.streams[name] = { value, draws: 0 });
-    }
-  });
 /** Finishes the turn without doing anything more. */
 const finish = (t: Table) => {
   const { turnId } = t.pub.turn!;
@@ -366,7 +345,7 @@ describe('a trapped lever', () => {
     const t = holding([ITEM.sabotage], { face: 1 });
     const { team } = sides(t);
     expect(t.use(ITEM.sabotage, 'lever/bridge')).toEqual(ok);
-    expect(t.events).toEqual([{ type: 'use', item: null, pawn: null, team: null }]);
+    expect(t.events).toEqual([]);
     expect(JSON.stringify([t.pub.log, t.pub.turn, t.pub.board])).not.toMatch(/sabotage|trap|bridge lever/i);
     for (const p of t.pub.players) {
       expect(t.me(p.id).secrets.traps).toEqual(p.team === team ? ['bridge'] : []);

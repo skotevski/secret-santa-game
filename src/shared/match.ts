@@ -9,7 +9,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-6',
+  version: 'greybox-7',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -155,6 +155,8 @@ export interface BagItem {
   /** Names this one copy, so a late press can never use or move another. */
   uid: number;
   item: ItemId;
+  /** Times it was passed on this turn. `sendItem` names it, so an old press can't pass it on again. */
+  sends: number;
 }
 
 /**
@@ -179,12 +181,20 @@ export type MatchQuestion = { options: string[] } & (
 );
 
 /**
- * Decisions the host may hand to a teammate while the player is missing: buying a star (Q368), levers and roads
- * (Q371). For any other kind the match waits for the player, until Q372 says otherwise.
+ * A missing player the match is stuck on. `what` is all that the room may know about it:
+ * - openingRoll, roll: the host may roll for them (Q367, Q369)
+ * - decision: the one in `MatchPublicState.choice`
+ * - team: something between teammates. What it is stays on the team's own phones.
+ *
+ * For the last two the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
  */
-export const COVERABLE: readonly MatchDecision['kind'][] = ['star', 'lever', 'route'];
-/** A road chosen with a Detour belongs to the rival, which Q371 doesn't cover. */
-export const canCover = (d: MatchDecision): boolean => COVERABLE.includes(d.kind) && !(d.kind === 'route' && d.detour !== null);
+export interface MatchRecovery {
+  playerId: PlayerId;
+  what: 'openingRoll' | 'roll' | 'decision' | 'team';
+  /** Teammates who are connected. */
+  helpers: PlayerId[];
+  allowed: boolean;
+}
 
 export type MatchPlayerCommand =
   | { type: 'rename'; name: string }
@@ -198,7 +208,7 @@ export type MatchPlayerCommand =
   /** `target` is one of the targets in `MatchPrivateState.usable`. */
   | { type: 'useItem'; turnId: number; uid: number; target: string }
   /** Passes a copy from pawn `from` to the team's other pawn. */
-  | { type: 'sendItem'; turnId: number; from: number; uid: number }
+  | { type: 'sendItem'; turnId: number; from: number; uid: number; sends: number }
   /** Takes back an item that is waiting for room in a full bag. */
   | { type: 'withdraw'; choiceId: string }
   | { type: 'endTurn'; turnId: number };
@@ -221,7 +231,7 @@ export type MatchHostCommand =
   | { type: 'startRounds' }
   /** Q367: rolls for a disconnected player. */
   | { type: 'rollFor'; turnId: number }
-  /** Q368 and Q371: lets a teammate answer this one decision while the player is disconnected. */
+  /** Q368, Q371 and Q372: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
@@ -360,8 +370,10 @@ export interface MatchPublicState {
   scenario: string | null;
   /** The scheduled game that ended this round, while its result is up. */
   game: MatchPublicGame | null;
-  /** Everyone the match can't continue without right now. Alert the host if one of them is disconnected. */
+  /** Everyone the match can't continue without right now. */
   waitingFor: PlayerId[];
+  /** Those of them who are disconnected, and what the host can do. The TV offers this and nothing else. */
+  recovery: MatchRecovery[];
   log: string[];
 }
 

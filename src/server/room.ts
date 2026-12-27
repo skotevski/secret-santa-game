@@ -499,6 +499,8 @@ export class RoomManager {
       const reply = typeof ack === 'function' ? ack : () => {};
       const session = this.sessions.get(socket.id);
       let result: CommandResult;
+      const { engine } = this;
+      const before = engine instanceof MatchEngine && engine.version;
       if (session?.role === 'host') {
         const hostCmd = (env?.command as HostCommand | undefined)?.type === 'newRoom' ? null : (env as CommandEnvelope<HostCommand>);
         if (!hostCmd) {
@@ -537,7 +539,8 @@ export class RoomManager {
         result = { ok: false, error: 'unauthorized' };
       }
       reply(result);
-      if (result.ok && !result.duplicate) this.broadcast();
+      // A press that came too late can still have brought a timeout with it, which everyone has to hear about.
+      if ((result.ok && !result.duplicate) || (engine instanceof MatchEngine && engine.version !== before)) this.broadcast();
       // Rejected commands still get a fresh snapshot so the client can re-sync its view.
       else this.sendSnapshot(socket);
     });

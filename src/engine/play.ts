@@ -45,15 +45,20 @@ export type Choice = Pending & {
   /** Seats that have decided not to defend. */
   passed: number[];
   pawn: number;
-  /**
-   * The host has let a teammate answer this decision while its player is missing (Q368, Q371). It lives and ends
-   * with the decision, so permission for one can never carry over to the next.
-   */
+} & Permission;
+
+/**
+ * Whether the host has let a teammate answer while the player is missing (Q368, Q371, Q372). It lives and ends with
+ * the one decision, so permission for one can never carry over to the next.
+ */
+export interface Permission {
   cover: boolean;
-};
+  /** Times permission ran out while this stayed open, so the host's old press can't bring it back. */
+  lapses: number;
+}
 
 /** An item on its way to a full bag. Nothing has moved yet, and nothing else can happen until it is answered. */
-export interface Offer {
+export interface Offer extends Permission {
   number: number;
   uid: number;
   from: number;
@@ -83,6 +88,8 @@ export interface Turn {
   /** The shop beside the next step has been dealt with. */
   shopped: boolean;
   todo: Todo[];
+  /** By copy: how often it was passed to the other pawn this turn. See `send` in `shop.ts`. */
+  sends: Record<number, number>;
   events: TurnEvent[];
   /** Events from before the last roll or answer. Screens have already played these. */
   seen: number;
@@ -216,6 +223,7 @@ export const newTurn = (turnId: number, before: BoardScene): Turn => ({
   reverse: false,
   shopped: false,
   todo: [],
+  sends: {},
   events: [],
   seen: 0,
   readyAt: null,
@@ -224,10 +232,16 @@ export const newTurn = (turnId: number, before: BoardScene): Turn => ({
 /** Stops the match for a decision. Without `seats` it belongs to whoever's turn it is. */
 export function ask(s: MatchState, play: Play, pending: Pending, seats?: number[]): void {
   const { pawn, seat } = currentMove(play);
-  play.choice = { ...pending, number: ++play.decisions, edition: 1, seats: seats ?? [seat], passed: [], pawn, cover: false };
+  play.choice = { ...pending, number: ++play.decisions, edition: 1, seats: seats ?? [seat], passed: [], pawn, cover: false, lapses: 0 };
   s.phase = 'choice';
   s.endsAt = null;
   showFirst(s, play.turn);
+}
+
+/** Permission is over: the player is back, or a purchase settled what it was for. */
+export function lapse(open: Permission): void {
+  if (open.cover) open.lapses++;
+  open.cover = false;
 }
 
 /** The turn has stopped for someone. Holds them back until the screens have shown how it got here. */

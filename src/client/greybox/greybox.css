@@ -167,12 +167,12 @@
 .gb-card summary { font-weight: 800; padding: 0.3em 0; cursor: pointer; }
 
 /* ---------- items and shops ---------- */
-.gb-items { list-style: none; margin: 0.5em 0; padding: 0; display: grid; gap: 0.45em; text-align: left; }
+.gb-items { list-style: none; margin: 0.5em 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45em; text-align: left; }
 .gb-item { display: flex; align-items: center; gap: 0.6em; background: var(--card); color: var(--ink); border: 2px solid var(--ink); border-radius: 0.6em; padding: 0.4em 0.6em; }
 .gb-item > div { flex: 1; min-width: 0; }
 .gb-item p { margin: 0.1em 0 0; font-size: 0.9em; line-height: 1.25; }
 .gb-item .btn { flex: none; min-height: 3em; min-width: 5.6em; }
-.gb-type { display: inline-block; font-weight: 700; padding: 0 0.5em; border-radius: 999px; background: #dbe9ff; color: #123a70; white-space: nowrap; }
+.gb-type { display: inline-block; font-weight: 700; padding: 0 0.5em; border-radius: 0.8em; background: #dbe9ff; color: #123a70; }
 .gb-type.passive { background: #d9f2df; color: #135c35; }
 .gb-type.reactive { background: #ffe3ea; color: #7c1431; }
 .gb-none { color: var(--muted); font-size: 0.9em; }

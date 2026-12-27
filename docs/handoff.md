@@ -1,6 +1,6 @@
-# Party board handoff · Q1–371, Q372–374 open
+# Party board handoff · Q1–374, Q375 open
 
-**Milestone 2 Stages 1 to 4 are built. Stage 4 awaits review, three answers from Steve and physical testing.** Stage 3 is merged, but its [physical test](greybox-guide.md#stage-3-checks) hasn't been confirmed. Stage 5 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 4 are built. Stage 4 has had one independent review, and its findings are fixed. It awaits a final review, physical testing, final approval and one answer from Steve (Q375).** Stage 3 is merged, but its [physical test](greybox-guide.md#stage-3-checks) hasn't been confirmed. Stage 5 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
@@ -24,21 +24,38 @@ A match now has three shops, two bags per team, free items, transfers, 29 workin
 **How it works**
 
 - **Shops.** Walking past stops the pawn between two steps, then the same roll continues. You can buy as often as coins, stock and space allow. A shop is passed without stopping if the team can't buy anything.
-- **Items.** One active item a turn, before rolling or before the first step. The phone pauses after the roll only if an item could be used.
+- **Items.** One active item a turn, before rolling or before the first step. The phone pauses after the roll only if an item could change something, including one in the teammate's bag.
+- **Nothing useless (Q254).** Shops and Item spaces leave out what can never be used in the turns, roads and rivals that are left. The [item table](greybox-stage-4/items.md#the-last-turns) lists where this is stricter than Round 39.
 - **Bags (Q250).** Each pawn's controller manages its bag. An item sent to a full bag waits for that bag's controller. Nothing moves until they agree, and the turn can't end meanwhile.
-- **Defence.** The target gets five seconds after the TV has shown the attack. With no answer the item is kept and the attack lands.
-- **Privacy.** Rivals and the TV get slot counts only. Automated tests read the real messages sent to every screen.
-- **Recovery.** Every decision is saved with its exact answers. Buying or passing an item makes older answers invalid, so a late tap can't buy at an old price.
+- **Defence (Q374 A).** The target always gets five seconds after the TV has shown the attack, whether or not it can defend. With no answer the item is kept and the attack lands. The server checks the deadline when an answer arrives, so a late one never counts.
+- **Missing player (Q372 B).** See below.
+- **Privacy.** Rivals and the TV get slot counts only. Setting a trap isn't announced at all (Q373 A). Automated tests read the real messages sent to every screen.
+- **Recovery.** Every decision is saved with its exact answers. Buying or passing an item makes older answers invalid, so a late tap can't buy at an old price or pass an item twice.
+
+**Q372 B · Teammate or wait, for every decision without a time limit.** The match waits by default. The host can let a connected teammate answer one decision for a missing player: a shop purchase, a free item, making room in a full bag, using an item after the roll, or a star, road or lever as before.
+
+- Permission ends when that decision is settled or the player returns. Each purchase needs a new one, even in the same shop.
+- The host never sees or picks the answer. It never overrules a connected owner of a bag.
+- In a pair, the sender may be the one who makes room in the missing teammate's bag.
+- For a private team decision the TV says only "Waiting for Ana to complete a team decision." It offers exactly what the server would accept.
+- Solo players are waited for. Defending keeps its five seconds.
+
+![The TV while a missing player's bag is full](greybox-stage-4/tv-missing.png)
+
+![A teammate making room for a missing player](greybox-stage-4/phone-help-transfer.png)
 
 ### Waiting for Steve
 
-The game uses the behaviour in the last column until these are answered.
+**Q375 · What happens when two teams trap the same lever?** Today a trapped lever disappears from the list of a rival who also holds a Sabotaged Lever, so that rival learns the secret. Every way to hide it changes a rule.
 
-| Question | Options | Now |
+| Option | Result | Tradeoff |
 | --- | --- | --- |
-| **Q372 · Who answers a shop, item or bag decision for a missing player?** | **A** Always wait. **B** The host can let a teammate answer that one decision, never over another connected bag owner (recommended). **C** The host decides. | A. Stars, roads and levers keep Q368 and Q371. |
-| **Q373 · Is a trapped lever secret?** | **A** Secret until it goes off (recommended). **B** The TV says a lever was trapped. | A |
-| **Q374 · Does every attack pause for five seconds?** | **A** Always, so a pause never reveals who has a Shield (recommended). **B** Only when the target can defend, which is faster. | A |
+| **A · Both wait (recommended)** | Each pull sets off the oldest trap. | Nobody's item is wasted and nothing leaks. A lever can cost two teams coins in turn. |
+| **B · The new one replaces the old** | Only the last trap counts. | Simple, but the first team loses its item without being told. If it is told, it learns about the rival's trap. |
+| **C · The new one does nothing** | The first trap stays. | The second team pays for nothing and can't know. |
+| **D · Refund** | The second team keeps its item. | The refund itself reveals the trap. |
+
+A team's own trapped lever would stay off its own list in every option, since that team already knows.
 
 ### Temporary
 
@@ -46,13 +63,13 @@ The game uses the behaviour in the last column until these are answered.
 - Safety Net returns with the casino. Empty `NOT_YET` in `items.ts` then.
 - Lucky, Unlucky, Event, Chance, Duel, Solo, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
 
-**Saves and open pages.** The rules version is now `greybox-6`, because saved matches hold bags, stock and new decisions. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
+**Saves and open pages.** The rules version is now `greybox-7`, because saved matches hold bags, stock, new decisions and permissions. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
 
 ### Evidence
 
 | Kind | What it shows |
 | --- | --- |
-| **Automated** | 544 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 50 browser tests pass in one run of `npm run test:e2e` with nothing else running: 40 for the greybox and 10 for the original game, including Tap Frenzy. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, restarts and replays. |
+| **Automated** | 680 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. One more test is marked as expected to fail until Q375 is answered. All 54 browser tests pass in one run of `npm run test:e2e` with nothing else running: 44 for the greybox and 10 for the original game, including Tap Frenzy. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, money, restarts and replays. A second set plays with phones dropping out all the time, using only what the TV offers. |
 | **Screens** | Checked in Chromium at 720p and 1080p, with 4 and 10 players, and on a 320 × 568 phone. |
 | **Physical** | Nothing from Stage 4 has been tried on real phones or a TV. The [guide](greybox-guide.md#stage-4-checks) has the list. |
 
@@ -62,9 +79,22 @@ The game uses the behaviour in the last column until these are answered.
 
 - **Pace.** Shops, free items and the five-second defence all add stops. Time whole rounds with people.
 - **Length of the phone page.** On a small phone the team's bags are below the buttons, so check that players find them.
-- **Some secrets can be guessed.** A pause after a roll shows that the team could use something. Being asked about a star the team can't afford hints at a Counterfeit Coin. A lever that is already trapped isn't offered to a second trapper.
+- **Some secrets can be guessed.** A pause after a roll shows that the team could use something. Being asked about a star the team can't afford hints at a Counterfeit Coin. A lever that is already trapped isn't offered to a second trapper (Q375). An item count that drops without an announcement hints at a trap, but not at which lever.
 
-**For Stage 5.** Settle Q372 to Q374 first. The casino needs Safety Net, and a Duel can replace the Star Challenge's made-up result. Boss and Trickster spaces can use the bag, swap and defence functions that exist now.
+### First review of Stage 4 · Five findings and one safeguard
+
+| Finding | Cause | Now |
+| --- | --- | --- |
+| A Shield worked 45 ms too late | Deadlines were only checked by a timer that looks every 100 ms. | Every action first settles a deadline that has passed, as its own saved step. The late answer is then refused. This covers every timed step of a match, including the end of a turn. |
+| Shops sold things that could never be used | The rule counted turns, not roads. | It uses the real walk and the real turns left. The code is in [`worth.ts`](../src/engine/worth.ts) and [`reach.ts`](../src/engine/foundation/reach.ts). |
+| The chance to use an item after the roll was skipped | A full bag hid the teammate's items, and Double Dice was judged by one die. | Both bags count, and every number a die could show. No random number is drawn to find out. |
+| The TV offered **Roll for Ana** while an item waited for her | The TV worked out for itself what was missing, and missed the item. | The server says what is outstanding and who may help. The TV shows only that. |
+| A rival could work out which lever was trapped | Setting a trap was shown as "used an item", and the lever left the rival's list. | The announcement is gone. The list still gives it away to a rival who holds a Sabotaged Lever, until Q375 is answered. |
+| An old "pass item" press could count twice | Only the last 64 commands of a phone are remembered. | Each copy counts how often it was passed this turn, and a press must name that number. Passing it back and forth on purpose still works, and the count restarts each turn. |
+
+Purchases, item use and decisions already named a copy or a decision that can't return, so replaying them never worked.
+
+**For Stage 5.** Settle Q375 first. The casino needs Safety Net, and a Duel can replace the Star Challenge's made-up result. Boss and Trickster spaces can use the bag, swap and defence functions that exist now.
 
 ## Stage 3 · Board and star race · Merged
 

@@ -32,8 +32,8 @@ export type TurnEvent =
   | { type: 'buy'; item: ItemId; price: number }
   /** A free item. Named only if it is a powerful one. */
   | { type: 'gain'; item: ItemId | null }
-  /** `item` is null when it has to stay secret. `pawn` or `team` is who it is aimed at, if anyone. */
-  | { type: 'use'; item: ItemId | null; pawn: number | null; team: number | null }
+  /** `pawn` or `team` is who it is aimed at, if anyone. Setting a trap isn't an event, because it is a secret (Q373). */
+  | { type: 'use'; item: ItemId; pawn: number | null; team: number | null }
   /** A defender stopped what was coming. */
   | { type: 'block'; team: number; item: ItemId }
   | { type: 'trap'; lever: LeverId }

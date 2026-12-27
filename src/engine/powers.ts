@@ -5,18 +5,13 @@ import { rule } from './foundation/errors';
 import { holds, takeOut, uniform, type Copy } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
 import { canPull, farSites, moveStar, pullLever, pushBack, warp } from './foundation/race';
-import { nextMove, type Move } from './foundation/schedule';
+import { moveAt, nextMove, type Move } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import { ask, bagNote, controllerOf, currentMove, note, otherPawn, revealNext, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
 import { simulateContest } from './simulatedContests';
+import { rivalsMoveLater } from './worth';
 
 /** What every item does, who it may be aimed at, and who may stop it. Whose turn it is belongs to `match.ts`. */
-
-/**
- * Q374, waiting for approval: an attack always gives the target its five seconds, even with nothing to defend
- * with. If the match only stopped for teams that can, carrying on would show the room that they can't.
- */
-const ALWAYS_WAIT_FOR_DEFENDER = true;
 
 const powerDraw = (s: MatchState) => stream(s.streams, 'powers', s.seed * 3719 + 522);
 export const movementDraw = (s: MatchState) => stream(s.streams, 'movementEffects', s.seed * 7919 + 617);
@@ -42,12 +37,27 @@ const FACES: Partial<Record<ItemId, number>> = { [ITEM.paceSetter]: 4, [ITEM.per
 /** Items that change the roll by a fixed amount. */
 const BONUSES: Partial<Record<ItemId, number>> = { [ITEM.stride]: 2, [ITEM.brakes]: -1 };
 const ANY = [''];
+const FACES_OF_DIE = Array.from({ length: MATCH_RULES.dieSides }, (_, i) => i + 1);
+
+/**
+ * How the roll stands, or before it every way the die could still fall. Looking at all of them, rather than trying
+ * one, needs no random number and never misses an item that only sometimes helps.
+ */
+function possibleDice({ turn, inv, opening }: Play): Dice[] {
+  if (turn.roll !== null) return [turn.dice];
+  const { pawn } = moveAt(opening, turn.turnId);
+  const capped = inv.tripped[pawn];
+  // A Tripwire replaces the die with a 1, 2 or 3.
+  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped }));
+}
 
 /**
  * Every target the match would accept for an item the moving pawn uses now: `''` when it needs none, and nothing
  * at all when it would do nothing. Works only from public information and the team's own, so the list itself never
- * tells a player something they shouldn't know. The one exception is a lever that is already trapped, which can't
- * be trapped again.
+ * tells a player something they shouldn't know.
+ *
+ * TEMPORARY, until Steve answers Q375: a lever that any team has trapped can't be trapped again, so a rival who
+ * also holds a Sabotaged Lever can still tell which one it is.
  */
 export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
   const { turn, inv, race, opening, totalRounds, stars, ledger } = play;
@@ -55,7 +65,8 @@ export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
   const { team, pawn, round } = move;
   if (ITEMS[id].type !== 'active') return [];
   const rolled = turn.roll !== null;
-  const changes = (dice: Partial<Dice>) => !rolled || stepsFor({ ...turn.dice, ...dice }) !== turn.roll;
+  const matters = (...changes: ((dice: Dice) => Partial<Dice>)[]) =>
+    possibleDice(play).some((dice) => changes.some((change) => stepsFor({ ...dice, ...change(dice) }) !== stepsFor(dice)));
   const movesAgain = (p: number) => !!nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === p);
   const pawns = (ok: (pawn: number) => boolean) => race.pawns.flatMap((_, p) => (p !== pawn && ok(p) ? [`pawn/${p}`] : []));
   const rivals = (ok: (pawn: number) => boolean) => pawns((p) => teamOfPawn(p) !== team && ok(p));
@@ -65,16 +76,16 @@ export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
   switch (id) {
     case ITEM.stride:
     case ITEM.brakes:
-      return when(changes({ bonus: turn.dice.bonus + BONUSES[id]! }));
+      return when(matters(({ bonus }) => ({ bonus: bonus + BONUSES[id]! })));
     case ITEM.doubleDice:
-      return when(changes({ bonus: turn.dice.bonus + 1 }));
+      return when(matters(...FACES_OF_DIE.map((second) => ({ bonus }: Dice) => ({ bonus: bonus + second }))));
     case ITEM.secondChance:
-      return when(rolled);
+      return when(rolled && matters(...FACES_OF_DIE.map((face) => () => ({ face }))));
     case ITEM.paceSetter:
     case ITEM.perfectSix:
-      return when(changes({ face: FACES[id]! }));
+      return when(matters(() => ({ face: FACES[id]! })));
     case ITEM.loadedDice:
-      return Array.from({ length: MATCH_RULES.dieSides }, (_, i) => i + 1).flatMap((face) => (changes({ face }) ? [`face/${face}`] : []));
+      return FACES_OF_DIE.flatMap((face) => (matters(() => ({ face })) ? [`face/${face}`] : []));
     case ITEM.reverseGear:
       return when(race.trails[pawn].length > 1);
     case ITEM.relayBaton:
@@ -96,7 +107,7 @@ export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
     case ITEM.remoteLever:
       return levers((l) => canPull(race, l));
     case ITEM.sabotage:
-      return levers((l) => !inv.traps.some((t) => t.lever === l));
+      return rivalsMoveLater(play) ? levers((l) => !inv.traps.some((t) => t.lever === l)) : [];
     case ITEM.starCompass:
       return when(!race.star.revealed && !inv.compass.includes(team));
     case ITEM.starSignal:
@@ -123,15 +134,14 @@ export function usableNow(s: MatchState, play: Play): { uid: number; targets: st
 }
 
 /**
- * Whether there is a reason to stop between the roll and the first step. An item in the other bag counts if there
- * is room to receive it, since it may still be passed over (Q250).
+ * Whether there is a reason to stop between the roll and the first step. An item in the other bag counts, since it
+ * may still be passed over (Q250). That holds for a full bag too: its controller may make room.
  */
 export function mayUseAfterRoll(s: MatchState, play: Play): boolean {
   if (play.turn.used) return false;
   const { pawn } = currentMove(play);
   const { bags } = play.inv;
-  const near = bags[pawn].length < ITEM_RULES.bagSize ? [...bags[pawn], ...bags[otherPawn(pawn)]] : bags[pawn];
-  return near.some((c) => targetsFor(s, play, c.id).length > 0);
+  return [...bags[pawn], ...bags[otherPawn(pawn)]].some((c) => targetsFor(s, play, c.id).length > 0);
 }
 
 // ---------- using one ----------
@@ -150,11 +160,16 @@ export function useItem(s: MatchState, play: Play, uid: number, target: string):
   const [what, value] = target.split('/');
   const pawn = what === 'pawn' ? Number(value) : null;
   const team = what === 'coins' || what === 'star' ? Number(value) : null;
-  const secret = copy.id === ITEM.sabotage;
-  turn.events.push({ type: 'use', item: secret ? null : copy.id, pawn, team });
-  const aim = pawn !== null ? ` on ${pawnName(s, pawn)}` : team !== null ? ` on ${teamName(s, team)}` : '';
-  note(s, `${teamName(s, move.team)} used ${secret ? 'an item' : ITEMS[copy.id].name}${aim}`);
-  bagNote(play, move.team, `Used ${ITEMS[copy.id].name}${aim || (secret ? ` on the ${LEVER_NAMES[value as LeverId].name}` : '')}`);
+  const { name } = ITEMS[copy.id];
+  if (copy.id === ITEM.sabotage) {
+    // Q373: only the team hears about it. Even "used an item" would give it away, since every other item is named.
+    bagNote(play, move.team, `Used ${name} on the ${LEVER_NAMES[value as LeverId].name}`);
+  } else {
+    const aim = pawn !== null ? ` on ${pawnName(s, pawn)}` : team !== null ? ` on ${teamName(s, team)}` : '';
+    turn.events.push({ type: 'use', item: copy.id, pawn, team });
+    note(s, `${teamName(s, move.team)} used ${name}${aim}`);
+    bagNote(play, move.team, `Used ${name}${aim}`);
+  }
   apply(s, play, move, copy, { pawn, team, lever: value as LeverId, face: Number(value), star: what === 'star' });
 }
 
@@ -298,9 +313,11 @@ export function defences({ inv }: Play, { team, pawn, stoppedBy }: Attack): { pa
   });
 }
 
-/** Gives the other side a moment to defend. */
+/**
+ * Gives the other side its five seconds to defend. It always does, even when they have nothing to defend with:
+ * carrying on at once would show the room that they can't (Q374).
+ */
 function threaten(s: MatchState, play: Play, attack: Attack): void {
-  if (!ALWAYS_WAIT_FOR_DEFENDER && !defences(play, attack).length) return strike(s, play, attack);
   const { team, pawn } = attack;
   const seats = pawn === null ? [...play.opening.teams[team].controllers] : [controllerOf(play, pawn)];
   ask(s, play, { kind: 'defend', attack }, seats);

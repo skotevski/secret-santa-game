@@ -1,7 +1,6 @@
-import type { LeverId, SpaceKind } from '../../shared/board';
+import type { LeverId } from '../../shared/board';
 import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, NOT_YET, SHELVES, SHOPS, TIER_SIZE, type ItemId, type ShopId } from '../../shared/items';
 import { rule } from './errors';
-import { moveAt, nextMove, type Opening } from './schedule';
 import { stream, type StreamState } from './streams';
 
 /**
@@ -154,45 +153,4 @@ export function transfer(inv: Inventory, from: number, uid: number, replace: num
   }
   putIn(inv, to, copy);
   return copy;
-}
-
-// ---------- what is still worth having ----------
-
-export interface Outlook {
-  opening: Opening;
-  rounds: number;
-  turn: number;
-  /** Steps left to walk this turn, not counting one onto `arriving`. */
-  stepsLeft: number;
-  /** The space about to be stepped on or landed on. */
-  arriving: SpaceKind | null;
-}
-
-/**
- * Whether an item picked up now could still be used, going by the turns that are really left (Q254). Once a pawn
- * is walking, an active item has to wait for the team's next turn.
- */
-export function usableLater(id: ItemId, { opening, rounds, turn, stepsLeft, arriving }: Outlook): boolean {
-  const { round, team } = moveAt(opening, turn);
-  const future = nextMove(opening, rounds, turn, (m) => m.team === team);
-  switch (id) {
-    case ITEM.timeCapsule:
-      return round + 1 + ITEM_RULES.capsuleRounds <= rounds;
-    case ITEM.relayBaton:
-    case ITEM.sabotage:
-      return round + 2 <= rounds;
-    case ITEM.deadWeight:
-    case ITEM.detour:
-    case ITEM.tripwire:
-      return !!future && !!nextMove(opening, rounds, future.turn, (m) => m.team !== team);
-    case ITEM.shield:
-    case ITEM.insurance:
-      return turn < rounds * opening.order.length;
-    case ITEM.rainBoots:
-      return !!future || stepsLeft > 0 || arriving === 'red';
-    case ITEM.payday:
-      return !!future || stepsLeft > 0 || arriving === 'blue';
-    default:
-      return !!future || (ITEMS[id].type !== 'active' && stepsLeft > 0);
-  }
 }

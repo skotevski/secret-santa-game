@@ -3,7 +3,8 @@ import { towardsStar } from '../scripts/steer';
 import { stream } from '../src/engine/foundation/streams';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { choiceId as idOf, sceneNow } from '../src/engine/play';
-import { exitsFrom, SPACES, type SpaceId } from '../src/shared/board';
+import { exitsFrom, SPACES, START, STOPS, type SpaceId } from '../src/shared/board';
+import type { ShopId } from '../src/shared/items';
 import type { TurnEvent } from '../src/shared/turnEvents';
 
 /** Helpers for tests that play a greybox match in memory. */
@@ -95,7 +96,8 @@ export class Table {
   }
   send(from: number, id: number, by = this.owner(from)) {
     this.show();
-    return this.try(by, { type: 'sendItem', turnId: this.pub.turn!.turnId, from, uid: this.play.inv.bags[from].find((c) => c.id === id)?.uid });
+    const { uid, sends } = this.me(this.owner(from)).bags.find((b) => b.pawn === from)!.items.find((i) => i.item === id)!;
+    return this.try(by, { type: 'sendItem', turnId: this.pub.turn!.turnId, from, uid, sends });
   }
   /** Answers with whatever this player is being asked. */
   say(id: string, option: string) {
@@ -134,11 +136,13 @@ export function valueFor(face: number, sides: number): number {
 }
 
 /** Puts the pawn that moves next on `at`, with the star on `star`, and makes the dice show `face`. */
-export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number }): Table {
+export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team, last = false }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number; last?: boolean }): Table {
   const base = Table.open(players, { rounds: 20, trio });
   while (base.pub.round < round) base.step();
   // `team` is a team size: wait for the turn of a team like that.
   while (team && !(base.pub.phase === 'awaitRoll' && base.pub.teams[base.pub.turn!.team].members.length === team)) base.step();
+  // Nobody moves after this turn.
+  while (last && !(base.pub.phase === 'awaitRoll' && base.pub.turn!.turnId === 20 * base.pub.order.length)) base.step();
   return base.with((play, s) => {
     const { pawn } = base.pub.turn!;
     play.race.pawns[pawn] = at;
@@ -162,3 +166,33 @@ export const kinds = (events: TurnEvent[]) => events.map((e) => (e.type === 'sta
 /** Some space that leads to this one on the opening board. */
 export const into = (space: SpaceId): SpaceId => SPACES.find((s) => exitsFrom({ quarter: 0, bridgeReversed: false, locked: [] }, s).includes(space))!;
 
+/** The moving pawn, its partner, and one rival team's two pawns with whoever decides for each. */
+export function sides(t: Table) {
+  const { pawn, team } = t.pub.turn!;
+  const rival = t.pub.teams.findIndex((_, i) => i !== team);
+  const [first, second] = t.pub.teams[rival].pawns.map((p) => p.id);
+  return { pawn, team, mate: pawn ^ 1, rival, first, second, defender: t.owner(first), bench: t.owner(second) };
+}
+/** Someone about to roll `face` from Start, far from the star, holding `items`. */
+export const holding = (items: number[], { face = 3, at = START, ...rest }: Partial<Parameters<typeof setUp>[0]> = {}) => {
+  const t = setUp({ at, face, star: 't7', ...rest });
+  return t.carrying({ [t.pub.turn!.pawn]: items });
+};
+/** A position of the sequence whose next number in [0, 1) falls in this range. */
+export const draws = (t: Table, name: string, low: number, high: number) =>
+  t.with((_, s) => {
+    for (let value = 0; ; value++) {
+      const next = stream({ x: { value, draws: 0 } }, 'x', 0)();
+      if (next >= low && next < high) return void (s.streams[name] = { value, draws: 0 });
+    }
+  });
+/** Rolls so that the pawn stands beside a shop with steps to go. The shelf holds exactly `shelf`. */
+export function atShop(shelf: [item: number, left: number | null][], { bag = [], mate = [], shop = 'westShop', face = 3, ...rest }: { bag?: number[]; mate?: number[]; shop?: ShopId; face?: number } & Partial<Parameters<typeof setUp>[0]> = {}) {
+  const { from } = STOPS.find((x) => x.id === shop)!;
+  const base = setUp({ at: from, face, star: 't7', cash: 30, ...rest });
+  const { pawn } = base.pub.turn!;
+  const t = base.with(({ inv }) => void (inv.shelves[shop] = shelf.map(([id, left]) => ({ id, left })))).carrying({ [pawn]: bag, [pawn ^ 1]: mate });
+  t.roll();
+  if (t.pub.choice?.kind === 'walk') t.answer('walk');
+  return t;
+}

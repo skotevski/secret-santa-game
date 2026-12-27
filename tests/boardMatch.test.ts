@@ -9,7 +9,7 @@ import { stream, type StreamState } from '../src/engine/foundation/streams';
 import { simulateGame } from '../src/engine/simulatedGames';
 import { distancesTo, exitsFrom, kindOf, LEVERS, SPACES, STAR_SITES, START, type SpaceId } from '../src/shared/board';
 import { choiceId as idOf } from '../src/engine/play';
-import { COVERABLE, MATCH_RULES } from '../src/shared/match';
+import { MATCH_RULES } from '../src/shared/match';
 import type { TurnEvent } from '../src/shared/turnEvents';
 import { answersTo, into, kinds, ROSTERS, setUp, Table, valueFor } from './table';
 
@@ -429,9 +429,6 @@ describe('missing players at a road or lever (Q371)', () => {
     expect(answered.play.race).toEqual(allowed.play.race);
   });
 
-  it('covers stars, levers and roads, and nothing that comes later without a decision', () => {
-    expect([...COVERABLE].sort()).toEqual(['lever', 'route', 'star']);
-  });
 });
 
 describe('scheduled games', () => {

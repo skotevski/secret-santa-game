@@ -40,10 +40,10 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Shops.** Walking past a shop stops the pawn, and the phone shows what's for sale. Buy as much as you like, then walk on with the same roll.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
-- **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept.
-- **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone.
+- **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept. The pause is always the same, so it never shows who could have defended.
+- **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
-- **Missing player.** At a star, road or lever, the game waits. The host can let a connected teammate answer that one question. Shops, items and full bags always wait for their own player for now.
+- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
 
 | Works now | Placeholder for now |
 | --- | --- |
@@ -67,10 +67,13 @@ npm run greybox -- --scenario shops --fresh
 | --- | --- |
 | `shops` | Every team is next to a shop with 40 coins. The first team has a Loyalty Card. |
 | `bags` | Every bag is full, next to the West shop |
+| `full-bags` | The moving pawn's bag is full, and its teammate holds items for after the roll |
 | `free-items` | Every team is 3 steps from an Item space and holds Loaded Dice |
 | `movement` | Pawns are spread out, with movement items |
 | `attacks` | Everyone can attack. Pawn A of each team has a Shield, and pawn B has none. |
 | `star-attacks` | Every team has 2 stars, a Heist Contract and a Star Challenge |
+| `traps` | Every team has a Sabotaged Lever, and pawn A is one step from the platform lever |
+| `last-turns` | A match of one round, next to the South shop with 40 coins |
 | `delayed` | Time Capsules pay out in round 2, and the platform lever is trapped |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
@@ -83,7 +86,7 @@ Automated browsers have covered these steps, but nobody has confirmed them on re
 
 ### Stage 4 checks
 
-About 40 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**.
+About 60 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `last-turns` always has one round.
 
 - [ ] **A. Shop** (`shops`). Roll and stop at the shop. From the couch, can everyone see what's for sale? Buy two items, leave, and check that the pawn walks the steps it had left.
 - [ ] **B. Restart in a shop** (`shops`). Buy one item, stop the server and start it again with the same command but without `--fresh`. After **Continue**, the coins, stock and steps should be the same.
@@ -92,10 +95,17 @@ About 40 minutes. Start each scenario with the command above, join on four phone
 - [ ] **E. Free item** (`free-items`). Roll, use Loaded Dice, choose 3 and pick an item. Rivals should see one more full slot, but not which item.
 - [ ] **F. Moving** (`movement`). Use one item before rolling and, on another turn, one after. Try Reverse Gear, Portal and Remote Lever. Is it clear on the TV what happened?
 - [ ] **G. Attack and defend** (`attacks`). Attack a pawn A and block it with the Shield. Attack a pawn B and let the time run out. Were five seconds enough? Did the pause feel too long?
-- [ ] **H. Stars at stake** (`star-attacks`). Use a Star Challenge and a Heist. Does everyone understand that the result was made up, and what Insurance did?
+- [ ] **H. Stars at stake** (`star-attacks`). Use a Star Challenge and a Heist. Does everyone understand that the result was made up, and what Insurance did? When both teammates are asked to defend, let one press **Let it happen**. The other should still be able to use the Insurance Policy.
 - [ ] **I. Later effects** (`delayed`). Bury a Time Capsule, finish the round and watch the older ones pay out. Pull the platform lever.
-- [ ] **J. Lose a phone** (`bags`). Turn on airplane mode while someone is in a shop. The TV should name them and wait. Turn it off. The same shop should be there.
-- [ ] **K. Play normally.** Start without a scenario and play three rounds, buying what you like. Then play one round without using any items. Time both.
+- [ ] **J. Lose a phone in a shop** (`bags`). Turn on airplane mode while someone is in a shop. The TV should name them and wait. Press **Let … answer** and buy one item on the teammate's phone. The shop should then leave that phone, and the TV should ask you again. Turn airplane mode off. The same shop should be back on the first phone.
+- [ ] **K. Lose a phone with a full bag** (`bags`). Before the first roll, the teammate passes an item. Then the player to roll turns on airplane mode. The TV should say they have a team decision, never mention an item, and not offer **Roll for**. Press **Let … answer** and make room on the teammate's phone. **Roll for** should appear now.
+- [ ] **L. Come back in time** (`bags`). Repeat step K, but reconnect the first phone before the teammate answers. The question should return to it and leave the teammate's phone.
+- [ ] **M. Private passing** (`bags`). Pass an item into a full bag while the other team watches the TV and their phones. Ask them what happened. They shouldn't know.
+- [ ] **N. Use a passed item after the roll** (`full-bags`). Roll, let the teammate pass Loaded Dice, throw something out and use it. Then try a turn where you just walk.
+- [ ] **O. Secret trap** (`traps`). Before rolling, trap the platform lever. Ask the other team whether they noticed. Let them pull it. The TV should show the trap once, and the lever should still move.
+- [ ] **P. Last turn** (`last-turns`). Look at what the South shop sells. Do players understand why some items are missing?
+- [ ] **Q. Restart in the middle.** Stop the server during a teammate's shop decision (`bags`), a full bag (`bags`), a defence (`attacks`) and after a trap is set (`traps`). Start it again without `--fresh`. After **Continue**, everything should be where it was, with the seconds that were left.
+- [ ] **R. Play normally.** Start without a scenario and play three rounds, buying what you like. Then play one round without using any items. Time both.
 
 ### Stage 3 checks
 

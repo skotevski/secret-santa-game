@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import {
-  canCover,
   drawProblem,
   GREYBOX_EV,
   MATCH_RULES,
@@ -790,53 +789,36 @@ function GameResult({ s }: { s: MatchPublicState }) {
 
 /**
  * Tells the host who the match is stuck on, and what they can do about it (Q326). Doing nothing is the way to
- * wait. Nothing here ever happens by itself.
+ * wait. Nothing here ever happens by itself. The server says what is outstanding, so this can't offer something it
+ * would refuse, or tell the room what a team is deciding in private.
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
-  const missing = s.waitingFor.filter((id) => !isOnline(s, id));
-  if (!missing.length || s.paused) return null;
+  if (!s.recovery.length || s.paused) return null;
   return (
     <section className="gb-missing" role="alert" data-testid="missing">
-      {missing.map((id) => {
-        const name = nameOf(s, id);
-        // A bag that is full holds the team up until its own controller answers, or the sender takes the item back.
-        const sending = s.phase === 'handoff' || (s.choice ? !s.choice.playerIds.includes(id) : s.phase === 'awaitRoll' && id !== s.turn!.activePlayerId);
-        const team = s.teams.find((t) => t.members.includes(id))!;
-        const mates = team.members.filter((m) => m !== id && isOnline(s, m)).map((m) => nameOf(s, m));
-        const die = s.opening?.teams.flatMap((t) => t.dice).filter((d) => d.playerId === id && d.face !== null).length ?? 0;
+      {s.recovery.map(({ playerId, what, helpers, allowed }) => {
+        const name = nameOf(s, playerId);
+        const names = helpers.map((id) => nameOf(s, id)).join(' or ');
+        const solo = s.teams.some((t) => t.size === 1 && t.members.includes(playerId));
+        const rolling = what === 'roll' || what === 'openingRoll';
+        // Which of their opening dice is next. The faces that are up are public.
+        const die = 1 + (s.opening?.teams.flatMap((t) => t.dice).filter((d) => d.playerId === playerId && d.face !== null).length ?? 0);
+        const help = solo ? 'They play solo, so nobody can answer for them.' : helpers.length ? 'You can also let a teammate answer this one.' : 'No teammate is connected to answer.';
         return (
-          <div key={id}>
+          <div key={playerId}>
             <p>
               <b>{name}'s phone is disconnected.</b>{' '}
-              {sending
-                ? 'A teammate is passing them an item and their bag is full. The game will wait until they answer, or the teammate takes the item back.'
-                : s.phase !== 'choice'
-                ? 'The game will wait. Ask them to wake it, or roll for them.'
-                : s.choice!.cover && mates.length
-                  ? `${mates.join(' or ')} can answer this one for them now.`
-                  : `${decisionWords(s.choice!).the} will wait for ${name}. ${
-                      !canCover(s.choice!)
-                        ? ''
-                        : team.members.length === 1
-                          ? 'They play solo, so nobody can answer for them.'
-                          : mates.length
-                            ? 'You can also let a teammate answer this one.'
-                            : 'No teammate is connected to answer.'
-                    }`}
+              {rolling ? 'The game will wait. Ask them to wake it, or roll for them.' : what === 'team' ? `Waiting for ${name} to complete a team decision.` : `${decisionWords(s.choice!).the} will wait for ${name}.`}
+              {!rolling && ` ${allowed && helpers.length ? `${names} can answer this one for them now.` : help}`}
             </p>
-            {s.phase === 'opening' && (
-              <button className="btn" disabled={disabled} onClick={() => run({ type: 'openingRollFor', playerId: id, die: die + 1 })} data-testid={`roll-for-${name}`}>
+            {rolling && (
+              <button className="btn" disabled={disabled} onClick={() => run(what === 'roll' ? { type: 'rollFor', turnId: s.turn!.turnId } : { type: 'openingRollFor', playerId, die })} data-testid={`roll-for-${name}`}>
                 Roll for {name}
               </button>
             )}
-            {s.phase === 'awaitRoll' && !sending && (
-              <button className="btn" disabled={disabled} onClick={() => run({ type: 'rollFor', turnId: s.turn!.turnId })} data-testid={`roll-for-${name}`}>
-                Roll for {name}
-              </button>
-            )}
-            {s.phase === 'choice' && !sending && canCover(s.choice!) && !s.choice!.cover && mates.length > 0 && (
+            {!rolling && !allowed && helpers.length > 0 && (
               <button className="btn" disabled={disabled} onClick={() => run({ type: 'letTeammateAnswer', decisionId: decisionId! })} data-testid="let-teammate">
-                Let {mates.join(' or ')} answer
+                Let {names} answer
               </button>
             )}
           </div>

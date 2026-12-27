@@ -2,22 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { moveAt, pawnControllers } from '../src/engine/foundation/schedule';
 import { START, STOPS } from '../src/shared/board';
 import { ITEM, ITEMS, type ShopId } from '../src/shared/items';
-import { into, kinds, ROSTERS, setUp, Table } from './table';
+import { atShop, into, kinds, ROSTERS, setUp, Table } from './table';
 
 const ok = { ok: true };
 const no = (error: string) => ({ ok: false, error });
 const WEST = STOPS.find((x) => x.id === 'westShop')!;
 
-/** Rolls so that the pawn stands beside a shop with steps to go. The shelf holds exactly `shelf`. */
-function atShop(shelf: [item: number, left: number | null][], { bag = [], mate = [], shop = 'westShop', face = 3, ...rest }: { bag?: number[]; mate?: number[]; shop?: ShopId; face?: number } & Partial<Parameters<typeof setUp>[0]> = {}) {
-  const { from } = STOPS.find((x) => x.id === shop)!;
-  const base = setUp({ at: from, face, star: 't7', cash: 30, ...rest });
-  const { pawn } = base.pub.turn!;
-  const t = base.with(({ inv }) => void (inv.shelves[shop] = shelf.map(([id, left]) => ({ id, left })))).carrying({ [pawn]: bag, [pawn ^ 1]: mate });
-  t.roll();
-  if (t.pub.choice?.kind === 'walk') t.answer('walk');
-  return t;
-}
 const shelfOf = (t: Table, shop: ShopId) => t.pub.shops.find((x) => x.shop === shop)!.items;
 const cash = (t: Table) => t.pub.teams[t.pub.turn!.team].coins;
 
@@ -343,8 +333,6 @@ describe('passing items over (Q250)', () => {
     t.send(pawn, ITEM.stride);
     t.m.setPlayerConnected(other, false, t.m.clock);
     expect(t.pub.waitingFor).toEqual([other]);
-    // Q372 is not approved, so nobody else may answer, and the host has nothing to allow.
-    expect(t.m.hostCommand({ commandId: 'help', command: { type: 'letTeammateAnswer', turnId: t.pub.turn!.turnId } }, t.m.clock)).toMatchObject({ ok: false });
     expect(t.try(t.mover, { type: 'withdraw', choiceId: t.me(t.mover).sending!.choiceId })).toEqual(ok);
   });
 });

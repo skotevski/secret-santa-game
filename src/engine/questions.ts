@@ -1,4 +1,3 @@
-import { exitsFrom, type SpaceId } from '../shared/board';
 import { ITEM } from '../shared/items';
 import type { MatchDecision, MatchQuestion, MatchThreat } from '../shared/match';
 import { holds, isFull, type Copy } from './foundation/inventory';
@@ -6,6 +5,7 @@ import { available } from './foundation/ledger';
 import { currentMove, otherPawn, type Attack, type Choice, type Offer, type Play } from './play';
 import { defences } from './powers';
 import { canBuy, offersAt } from './shop';
+import { halfPrice } from './worth';
 
 /**
  * The two faces of a decision: what everyone may know about it, and what its own player is asked. The answers a
@@ -33,11 +33,6 @@ export function decisionOf(choice: Choice): MatchDecision {
   }
 }
 
-/** The space a pawn beside a shop steps to next. No shop stands at a fork. */
-export const nextSpace = (play: Play): SpaceId => exitsFrom(play.race.board, play.race.pawns[currentMove(play).pawn])[0];
-
-export const halfPrice = (price: number): number => Math.ceil(price / 2);
-
 /** One answer for each way to fit a new item in: straight in, or in place of a copy that is thrown out. */
 const waysIn = (what: string, full: boolean, bag: Copy[]) => (full ? bag.map((c) => `${what}/${c.uid}`) : [what]);
 
@@ -61,7 +56,7 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
     case 'walk':
       return { kind: 'walk', options: ['walk'] };
     case 'shop': {
-      const offers = offersAt(play, choice.shop, nextSpace(play));
+      const offers = offersAt(play, choice.shop);
       const coupon = !!holds(inv, pawn, ITEM.loyaltyCard);
       // A Loyalty Card leaves the bag as it is used, which makes the room.
       const options = offers.filter((o) => canBuy(play, o)).flatMap((o) => waysIn(`buy/${o.item}`, full && !coupon, bag));

@@ -7,7 +7,7 @@ import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../..
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
 import { nameOf, TeamMark } from '../parts';
-import { ItemDecision } from '../PhoneItems';
+import { ForMate, ItemDecision } from '../PhoneItems';
 import { pawnName } from '../words';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
@@ -47,7 +47,7 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
     const { name, pull } = LEVER_NAMES[choice.lever];
     return (
       <div data-testid="lever-choice">
-        {forMate && <p className="gb-for">Decide for {nameOf(s, choice.playerId)}</p>}
+        <ForMate s={s} me={me} choice={choice} />
         <p className="big">Pull the {name}?</p>
         <LeverCompare s={s} me={me} lever={choice.lever} />
         <div className="gb-buttons gb-either">

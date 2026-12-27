@@ -27,7 +27,8 @@ function anything(t: Table, seed: number, check: (t: Table) => void, active = tr
     } else if (active && sender.length && !pick([0, 1, 2, 3])) {
       const { id, me } = pick(sender);
       const bag = pick(me.bags.filter((b) => b.playerId === id && b.items.length));
-      expect(t.try(id, { type: 'sendItem', turnId: s.turn!.turnId, from: bag.pawn, uid: pick(bag.items).uid })).toEqual(ok);
+      const { uid, sends } = pick(bag.items);
+      expect(t.try(id, { type: 'sendItem', turnId: s.turn!.turnId, from: bag.pawn, uid, sends })).toEqual(ok);
       count(t.play.offer ? 'offer' : 'send');
     } else if (asked.length) {
       const { id, me } = pick(asked);
@@ -61,7 +62,7 @@ describe('whole matches', () => {
       // Nothing private in what everyone gets, or on anyone else's phone.
       const keys = new Set<string>();
       JSON.stringify(pub, (k, v) => (keys.add(k), v));
-      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv']) expect(keys).not.toContain(secret);
+      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'sends', 'lapses', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv']) expect(keys).not.toContain(secret);
       for (const p of pub.players) {
         const me = now.me(p.id);
         const own = play.inv.bags.filter((_, pawn) => pawn >> 1 === p.team).flat().map((c) => c.uid);
@@ -79,7 +80,7 @@ describe('whole matches', () => {
   }, 60_000);
 
   it('met every kind of moment often enough to mean something', () => {
-    for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer']) expect(seen[kind], kind).toBeGreaterThanOrEqual(5);
+    for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
   });
 
   it.each(ROSTERS)('finishes without anyone touching an item: %i players (trio: %s)', (players, trio) => {
@@ -88,5 +89,95 @@ describe('whole matches', () => {
     expect(uids(t)).toEqual([]);
     expect(t.play.ledger.entries.some((e) => e.reason === 'shop')).toBe(false);
   }, 30_000);
-});
 
+  /** What the host stepped in for, over all of the next matches. */
+  const helped: Record<string, number> = {};
+  it.each(ROSTERS)('can always be brought to its end by the host and whoever is left, using only what the TV offers: %i players (trio: %s)', (players, trio) => {
+    const t = Table.open(players, { trio, rounds: 30, seed: 3 * players + Number(trio), scenario: 'bags' });
+    let x = players;
+    const pick = <T,>(list: readonly T[]): T => list[(x = (x * 1103515245 + 12345) & 0x7fffffff) % 9973 % list.length];
+    const host = (command: object) => t.m.hostCommand({ commandId: `${t.m.version}/${x}`, command }, t.m.clock);
+    const here = (id: string) => t.pub.players.find((p) => p.id === id)!.connected;
+    const set = (id: string, connected: boolean) => t.m.setPlayerConnected(id, connected, t.m.clock);
+    while (t.pub.phase !== 'finished') {
+      t.show();
+      const s = t.pub;
+      // Phones come and go all the time.
+      const someone = pick(s.players).id;
+      if (pick([0, 1, 2]) === 0) set(someone, !here(someone));
+      const [stuck, more] = t.pub.recovery;
+      expect(more).toBeUndefined();
+      const { turnId } = s.turn ?? {};
+      if (!stuck) {
+        // Nothing the host could press for a missing player is right now.
+        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId })).toMatchObject({ ok: false });
+        if (t.m.decisionId) expect(host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toMatchObject({ ok: false });
+      } else if (stuck.what === 'roll') {
+        if (t.m.decisionId) throw new Error('something comes before the roll');
+        expect(host({ type: 'rollFor', turnId })).toEqual(ok);
+        helped.roll = (helped.roll ?? 0) + 1;
+        continue;
+      } else {
+        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'item_waiting' });
+        const allowed = host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
+        expect(allowed).toEqual(stuck.helpers.length ? ok : { ok: false, error: 'no_teammate' });
+        if (!allowed.ok) {
+          // Nobody can step in, so it waits for the player.
+          expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+          set(stuck.playerId, true);
+          helped.waited = (helped.waited ?? 0) + 1;
+          continue;
+        }
+        const by = pick(stuck.helpers);
+        const { kind, options } = t.me(by).choice!;
+        expect(t.say(by, pick(options))).toEqual(ok);
+        const what = stuck.what === 'team' ? 'transfer' : kind;
+        helped[what] = (helped[what] ?? 0) + 1;
+        continue;
+      }
+      const people = t.pub.players.filter((p) => p.connected).map((p) => ({ id: p.id, me: t.me(p.id) }));
+      const asked = people.filter((p) => p.me.choice);
+      const senders = people.filter((p) => p.me.actions.includes('sendItem'));
+      if (asked.length) {
+        const { id, me } = pick(asked);
+        expect(t.say(id, pick(me.choice!.options))).toEqual(ok);
+      } else if (senders.length && pick([0, 1])) {
+        const { id, me } = pick(senders);
+        const bag = pick(me.bags.filter((b) => b.playerId === id && b.items.length));
+        const { uid, sends } = pick(bag.items);
+        expect(t.try(id, { type: 'sendItem', turnId, from: bag.pawn, uid, sends })).toEqual(ok);
+      } else if (s.phase === 'scheduledGame') t.step();
+      // Time runs out for a finished turn or a defence, whoever is missing.
+      else if (t.pub.endsAt !== null) expect(t.m.tick(t.pub.endsAt)).toBe(true);
+      else {
+        const mover = people.find((p) => p.me.actions.includes('roll'));
+        // Otherwise a missing player has to come back first.
+        if (mover) t.roll();
+        else for (const p of t.pub.players) set(p.id, true);
+      }
+      expect(new Set(uids(t)).size).toBe(uids(t).length);
+      for (const bag of t.play.inv.bags) expect(bag.length).toBeLessThanOrEqual(ITEM_RULES.bagSize);
+    }
+  }, 60_000);
+
+  it('had help with every kind of decision along the way', () => {
+    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
+  });
+
+  it('money adds up and nothing is settled twice', () => {
+    for (const [players, trio] of ROSTERS) {
+      const t = Table.open(players, { trio, rounds: 10, seed: players, scenario: players % 2 ? 'attacks' : 'shops' });
+      const start = t.play.ledger.cash.slice();
+      const from = t.play.ledger.entries.length;
+      anything(t, players, () => {});
+      const { cash, entries } = t.play.ledger;
+      const moved = start.slice();
+      for (const e of entries.slice(from)) {
+        if (typeof e.from === 'number') moved[e.from] -= e.amount;
+        if (typeof e.to === 'number') moved[e.to] += e.amount;
+      }
+      expect(cash).toEqual(moved);
+      expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
+    }
+  }, 60_000);
+});

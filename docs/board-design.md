@@ -1467,17 +1467,20 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 
 ## Greybox Stage 3 · Missing players at a road or lever
 
-- **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices aren't covered.
+- **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices weren't covered until Q372.
 
 ## Greybox Stage 4 · Shops and powers
 
 No prices, stock, chances or limits changed. The [item table](greybox-stage-4/items.md) lists every rule as built, and where older notes disagreed.
 
-**Open, waiting for Steve.** The game uses the first option of each until then.
+- **Q372 B · Teammate or wait, for the other decisions too.** For a missing player's shop, free item, full bag, item after the roll or other decision without a time limit, the match waits by default. The host can let a connected teammate answer that one decision, and never answers it. Each purchase needs a new permission. A connected bag owner is never overruled (Q250). In a pair, the sender may make room in the missing teammate's bag. If the player returns first, the decision is theirs again. Solo players are waited for.
+- **Q373 A · A trapped lever stays secret until it goes off.** Setting a trap isn't announced in any way. Only the team that set it knows.
+- **Q374 A · Every attack gives the target five seconds.** The pause is the same whether or not the target can defend, so it never gives that away. The target can let the attack happen early.
+- **Q254, applied more exactly.** Shops and Item spaces also look at what the last walk can still reach and which rivals still move. The [item table](greybox-stage-4/items.md#the-last-turns) lists the differences from Round 39.
 
-- **Q372 · Missing player at a shop, item or bag decision.** A always wait. B the host can let a connected teammate answer that one decision, never over another connected bag owner (recommended). C the host decides. B doesn't conflict with Q250, Q368 or Q371. In a pair, the sender could be the one allowed to accept into the missing teammate's full bag.
-- **Q373 · Is a trapped lever secret?** A secret until it goes off (recommended). B announced when it is set.
-- **Q374 · Does an attack always pause for five seconds?** A always, so the pause never shows who can defend (recommended). B only when the target can defend.
+**Open, waiting for Steve.** A rival who also holds a Sabotaged Lever can still see which lever is trapped, because a trapped lever can't be trapped again.
+
+- **Q375 · Two teams trap the same lever.** A both traps wait, and each pull sets off the oldest (recommended: nothing leaks and no item is wasted). B the new trap replaces the old one. C the new trap does nothing. D a refund, which reveals the trap.
 
 **Placeholders, not decisions.** The Heist defence uses 17.5% and the Star Challenge 50%, as in Round 39, until their contests exist. Safety Net isn't sold before the casino.
 

@@ -3,7 +3,6 @@ import { teamDef } from '../shared/config';
 import { ITEM, ITEM_RULES, SHOPS, type ShopId } from '../shared/items';
 import { checkName } from '../shared/lobby';
 import {
-  canCover,
   MATCH_RULES,
   TEAM_SHAPES,
   drawProblem,
@@ -16,6 +15,7 @@ import {
   type MatchPlayerCommand,
   type MatchPrivateState,
   type MatchPublicState,
+  type MatchRecovery,
 } from '../shared/match';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { RuleError, rule } from './foundation/errors';
@@ -31,6 +31,7 @@ import {
   choiceId,
   currentMove,
   doubled,
+  lapse,
   nameOf,
   newTurn,
   note,
@@ -43,14 +44,16 @@ import {
   type Choice,
   type Draw,
   type MatchState,
+  type Permission,
   type Play,
   type Todo,
 } from './play';
 import { block, counterfeitCaught, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
-import { decisionOf, halfPrice, nextSpace, offerQuestion, questionOf } from './questions';
+import { decisionOf, offerQuestion, questionOf } from './questions';
 import { applyScenario } from './scenarios';
-import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, takeFree, visitShop } from './shop';
+import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
 import { simulateGame } from './simulatedGames';
+import { halfPrice } from './worth';
 
 export type { MatchState } from './play';
 
@@ -137,8 +140,21 @@ export class MatchEngine {
     return structuredClone(this.state);
   }
 
+  /**
+   * A deadline that has passed is settled before anything else, whether or not the timer has looked yet. What a
+   * player pressed too late then meets the match as it really is. The timeout is saved as an input of its own, so
+   * the timeline may move on even when `input` itself is refused: compare `version` to find out.
+   */
   apply(input: MatchInput): CommandResult {
     this.now = Math.max(this.now, input.now);
+    if (input.kind !== 'tick' && input.kind !== 'recovered' && timerDue(this.state, this.now)) {
+      const settled = this.commit({ kind: 'tick', now: this.now });
+      if (!settled.ok) return settled;
+    }
+    return this.commit(input);
+  }
+
+  private commit(input: MatchInput): CommandResult {
     const next = structuredClone(this.state);
     next.now = this.now;
     let result: Applied;
@@ -284,6 +300,7 @@ export class MatchEngine {
       scenario: s.scenario,
       game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
+      recovery: recovery(s),
       log: [...s.log],
     };
   }
@@ -311,7 +328,7 @@ export class MatchEngine {
       const { inv, race, turn } = play;
       const controllers = Object.entries(pawnControllers(play.opening, turn.turnId, team!)).map(([pawn, controller]) => ({ pawn: Number(pawn), controller }));
       me.pawns = controllers.filter((c) => c.controller === seat).map((c) => c.pawn);
-      me.bags = controllers.map(({ pawn, controller }) => ({ pawn, playerId: play.seats[controller - 1], items: inv.bags[pawn].map(({ uid, id }) => ({ uid, item: id })) }));
+      me.bags = controllers.map(({ pawn, controller }) => ({ pawn, playerId: play.seats[controller - 1], items: inv.bags[pawn].map(({ uid, id }) => ({ uid, item: id, sends: sendsOf(play, uid) })) }));
       me.secrets = {
         nextStar: inv.compass.includes(team!) ? race.star.next : null,
         traps: inv.traps.filter((t) => t.team === team).map((t) => t.lever),
@@ -320,10 +337,13 @@ export class MatchEngine {
       me.bagLog = [...play.bagLogs[team!]];
     }
     const { offer } = play;
-    if (offer?.receiver === seat) me.choice = { ...offerQuestion(play, offer), id: offerId(play), playerId, pawn: offer.from ^ 1 };
-    else if (offer?.sender === seat)
-      me.sending = { choiceId: offerId(play), item: play.inv.bags[offer.from].find((c) => c.uid === offer.uid)!.id, playerId: play.seats[offer.receiver - 1] };
-    else if (!offer && play.choice && mayAnswer(s, play, playerId)) {
+    if (offer) {
+      const receiver = play.seats[offer.receiver - 1];
+      if (mayAccept(s, play, playerId)) me.choice = { ...offerQuestion(play, offer), id: offerId(play), playerId: receiver, pawn: offer.from ^ 1 };
+      // Someone who plays alone just answers.
+      if (offer.sender === seat && offer.receiver !== seat)
+        me.sending = { choiceId: offerId(play), item: play.inv.bags[offer.from].find((c) => c.uid === offer.uid)!.id, playerId: receiver };
+    } else if (play.choice && mayAnswer(s, play, playerId)) {
       const { seats, pawn } = play.choice;
       me.choice = { ...questionOf(play, play.choice), id: choiceId(play), playerId: seats.includes(seat) ? playerId : play.seats[seats[0] - 1], pawn };
     }
@@ -335,7 +355,7 @@ export class MatchEngine {
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
     if (me.choice) me.actions = ['answer'];
     if (offer) {
-      if (me.sending) me.actions = ['withdraw'];
+      if (me.sending) me.actions = me.choice ? ['answer', 'withdraw'] : ['withdraw'];
       return me;
     }
     if (mayUse(s, play, playerId)) me.usable = usableNow(s, play);
@@ -369,7 +389,11 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       if (player.connected === input.connected) return { ok: true, unchanged: true };
       player.connected = input.connected;
       // Back in time to decide for themselves, so nobody covers for them any more.
-      if (input.connected && s.play?.choice && s.play.seats[s.play.choice.seats[0] - 1] === player.id) s.play.choice.cover = false;
+      if (input.connected && s.play) {
+        const { offer, choice, seats } = s.play;
+        if (offer && seats[offer.receiver - 1] === player.id) lapse(offer);
+        if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
+      }
       return { ok: true };
     }
     case 'recovered':
@@ -482,13 +506,14 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     }
     case 'letTeammateAnswer': {
       const { play } = s;
-      rule(play?.choice && cmd.decisionId === decisionId(s), 'stale');
-      rule(canCover(decisionOf(play.choice)), 'must_wait');
-      const playerId = play.seats[play.choice.seats[0] - 1];
+      const open = play && openDecision(play);
+      rule(open && cmd.decisionId === decisionId(s), 'stale');
+      // Defending has its own five seconds, and belongs to those who carry the protection (Q374).
+      rule(play.offer || play.choice!.kind !== 'defend', 'must_wait');
+      const { playerId } = open;
       requireMissing(s, playerId);
-      const mates = membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId);
-      rule(mates.some((id) => isConnected(s, id)), 'no_teammate');
-      play.choice.cover = true;
+      rule(helpersOf(s, playerId).length, 'no_teammate');
+      open.permission.cover = true;
       note(s, `A teammate can answer for ${nameOf(s, playerId)}`);
       return;
     }
@@ -538,7 +563,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   }
   if (cmd.type === 'openingRoll') return openingRoll(s, playerId, cmd.die);
   const seat = play.seats.indexOf(playerId) + 1;
-  if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, seat, cmd);
+  if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
   switch (cmd.type) {
     case 'roll': {
       rule(cmd.turnId === play.turn.turnId, 'stale');
@@ -579,7 +604,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       rule(maySend(s, play), 'not_now');
       requireShown(play);
       rule(!play.offer, 'item_waiting');
-      return send(s, play, seat, cmd.from, cmd.uid);
+      return send(s, play, seat, cmd.from, cmd.uid, cmd.sends);
     case 'withdraw':
       return rule(false, 'stale');
     case 'endTurn':
@@ -744,7 +769,7 @@ function proceed(s: MatchState, play: Play): void {
     const shop = SHOP_STOPS.find((stop) => stop.from === from && stop.to === exits[0]);
     if (shop && !turn.shopped) {
       turn.shopped = true;
-      if (visitShop(s, play, shop.id as ShopId, exits[0])) return;
+      if (visitShop(s, play, shop.id as ShopId)) return;
     }
     walk(play, exits[0]);
   }
@@ -818,11 +843,11 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
       return setOff(play);
     case 'shop': {
       if (what === 'leave') return;
-      const next = nextSpace(play);
-      buy(s, play, choice.shop, next, Number(first), replace);
-      if (!offersAt(play, choice.shop, next).some((o) => canBuy(play, o))) return;
-      // The same visit goes on, with new prices and stock.
+      buy(s, play, choice.shop, Number(first), replace);
+      if (!offersAt(play, choice.shop).some((o) => canBuy(play, o))) return;
+      // The same visit goes on, with new prices and stock. Help was for that one purchase (Q372).
       play.choice = { ...choice, edition: choice.edition + 1 };
+      lapse(play.choice);
       return showFirst(s, play.turn);
     }
     case 'item':
@@ -835,14 +860,15 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
 }
 
 /** The controller of a full bag answers, or the sender takes the item back. Either way the turn goes on as it was. */
-function answerSend(s: MatchState, play: Play, seat: number, cmd: { type: 'answer'; option: string } | { type: 'withdraw' }): void {
+function answerSend(s: MatchState, play: Play, playerId: PlayerId, cmd: { type: 'answer'; option: string } | { type: 'withdraw' }): void {
   const offer = play.offer!;
+  const seat = play.seats.indexOf(playerId) + 1;
   if (cmd.type === 'withdraw') rule(offer.sender === seat, 'not_your_choice');
   else {
-    rule(offer.receiver === seat, 'not_your_choice');
+    rule(mayAccept(s, play, playerId), 'not_your_choice');
     rule(offerQuestion(play, offer).options.includes(cmd.option), 'invalid_option');
     const [what, uid] = cmd.option.split('/');
-    answerOffer(s, play, offer, what === 'swap' ? Number(uid) : null);
+    answerOffer(s, play, offer, seat, what === 'swap' ? Number(uid) : null);
   }
   play.offer = null;
   if (s.phase === 'handoff') s.endsAt = s.now + MATCH_RULES.handoffMs;
@@ -877,7 +903,7 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
     }
     case 'land':
       land(s, play, space);
-      return kindOf(space) === 'item' && offerFree(s, play, space);
+      return kindOf(space) === 'item' && offerFree(s, play);
   }
 }
 
@@ -990,7 +1016,20 @@ function teamOf(s: MatchState, playerId: PlayerId): number | null {
 /** Includes the room, so a command from a closed room can't match either. */
 const drawId = (s: MatchState) => `${s.roomCode}/draw/${s.draw?.number ?? s.draws + 1}`;
 
-const decisionId = (s: MatchState) => (s.play?.choice ? `${s.roomCode}/decision/${s.play.choice.number}` : null);
+/**
+ * The decision everything else waits for, and whose it is. An item on its way to a full bag comes before whatever it
+ * interrupted.
+ */
+function openDecision({ offer, choice, seats }: Play): { permission: Permission & { number: number }; playerId: PlayerId } | null {
+  if (offer) return { permission: offer, playerId: seats[offer.receiver - 1] };
+  return choice && { permission: choice, playerId: seats[choice.seats[0] - 1] };
+}
+
+/** Changes when permission runs out as well, so every permission needs a new press. */
+function decisionId(s: MatchState): string | null {
+  const open = s.play && openDecision(s.play);
+  return open ? `${s.roomCode}/decision/${open.permission.number}/${open.permission.lapses}` : null;
+}
 
 const membersOf = (draw: Draw, team: number) => draw.picks.filter((p) => p.team === team).map((p) => p.playerId);
 
@@ -1025,12 +1064,24 @@ function upNext(s: MatchState, play: Play): PlayerId | null {
   return turn > play.totalRounds * play.opening.order.length ? null : play.seats[moveAt(play.opening, turn).seat - 1];
 }
 
+/** Connected teammates of this player. */
+const helpersOf = (s: MatchState, playerId: PlayerId) => membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId && isConnected(s, id));
+
+/** Whether this player may answer for `missing`: the host allowed it, and the player still isn't there. */
+const mayHelp = (s: MatchState, { cover }: Permission, missing: PlayerId, playerId: PlayerId) =>
+  cover && !isConnected(s, missing) && helpersOf(s, missing).includes(playerId);
+
 function mayAnswer(s: MatchState, play: Play, playerId: PlayerId): boolean {
-  const { seats, passed, cover } = play.choice!;
+  const { seats, passed } = play.choice!;
   const seat = play.seats.indexOf(playerId) + 1;
   if (seats.includes(seat)) return !passed.includes(seat);
-  const chooser = play.seats[seats[0] - 1];
-  return cover && !isConnected(s, chooser) && isConnected(s, playerId) && teamOf(s, chooser) === teamOf(s, playerId);
+  return mayHelp(s, play.choice!, play.seats[seats[0] - 1], playerId);
+}
+
+/** Whether this player may make room in the full bag that an item is waiting for. */
+function mayAccept(s: MatchState, { offer, seats }: Play, playerId: PlayerId): boolean {
+  const receiver = seats[offer!.receiver - 1];
+  return receiver === playerId || mayHelp(s, offer!, receiver, playerId);
 }
 
 /** Whether this player may use an active item now: before rolling, or between the roll and the first step. */
@@ -1048,10 +1099,22 @@ function waitingFor(s: MatchState): PlayerId[] {
   if (s.phase === 'intro') return s.players.filter((p) => !p.ready).map((p) => p.id);
   if (s.phase === 'opening') return play.seats.filter((_, i) => play.rolled[i] < openingDice(play, i + 1).length);
   const { choice, offer } = play;
-  // An item waiting for room is the team's own business, unless the match is stuck on it.
-  if (offer && !isConnected(s, play.seats[offer.receiver - 1])) return [play.seats[offer.receiver - 1]];
-  if (choice) return choice.kind === 'defend' ? [] : [play.seats[choice.seats[0] - 1]];
-  return s.phase === 'awaitRoll' ? [play.seats[currentMove(play).seat - 1]] : [];
+  const next = s.phase === 'awaitRoll' ? [play.seats[currentMove(play).seat - 1]] : choice && choice.kind !== 'defend' ? [play.seats[choice.seats[0] - 1]] : [];
+  if (!offer) return next;
+  // An item waiting for room is the team's own business, until someone is missing. Then it is what has to go first.
+  const receiver = play.seats[offer.receiver - 1];
+  return [receiver, ...next].every((id) => isConnected(s, id)) ? next : [receiver];
+}
+
+/** Everyone missing that the match is stuck on, with exactly what `hostCommand` would accept for them. */
+function recovery(s: MatchState): MatchRecovery[] {
+  const { play, phase } = s;
+  if (!play || phase === 'intro') return [];
+  const open = openDecision(play);
+  const what = phase === 'opening' ? 'openingRoll' : play.offer ? 'team' : open ? 'decision' : 'roll';
+  return waitingFor(s)
+    .filter((id) => !isConnected(s, id))
+    .map((playerId) => ({ playerId, what, helpers: helpersOf(s, playerId), allowed: open?.permission.cover ?? false }));
 }
 
 // ---------- opening rolls ----------

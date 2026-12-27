@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q371 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 3 are merged. Stage 4 is [built and awaiting review](handoff.md#stage-4--shops-and-powers--built-awaiting-approval). Q372–374 are open.
+**Approved through Q374 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 3 are merged. Stage 4 is [built](handoff.md#stage-4--shops-and-powers--built-awaiting-approval) and awaits independent review, physical testing and final approval. Q375 is open.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -319,7 +319,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 ### Phone interruptions and departures
 
 - **Q325 B · Keep play moving.** Let someone reconnect quietly while waiting or spectating. Warn them before their turn, including after switching apps where supported. If they are missing when their turn or minigame needs them, alert the host and allow recovery. Preserve the agreed deadlines for optional bets and reactions.
-- **Q367 B, Q368, Q369 A and Q371 B · Missing player.** The host can roll for a missing player, at the opening or on their turn. At a star, road or lever choice the host can let a connected teammate answer that one decision, or wait.
+- **Q367 B, Q368, Q369 A, Q371 B and Q372 B · Missing player.** The host can roll for a missing player, at the opening or on their turn. At any other decision without a time limit, the host can let a connected teammate answer that one decision, or wait.
 - **Q326 D · Host recovery menu.** Offer wait, temporary teammate control, seat transfer or a skip where appropriate. Prevent the current automatic away skip from pre-empting the host’s choice.
 - **Q327 B · Replacement phone.** A rare fallback. Require host approval, retain the existing seat and revoke the original phone’s control. Remembered profiles alone cannot take over an occupied seat.
 - **Q328 D · Permanent departure.** The host may substitute another friend or let the remaining teammate cover both pawns. Keep positions, inventories, balances and team turn allocation. This is a recovery exception to locked teams. Keep the original draw.
@@ -392,6 +392,8 @@ Steve reports that he has verified most of the Stage 2 physical testing. Stage 3
 - Compare both sides of a lever, and explain what the distances mean.
 - Recover each kind of choice after losing a phone and after a restart, including a road or lever answered by a teammate.
 - Buy, pass, replace, use and defend items, and check that rivals see only how many a team holds.
+- Let a teammate help with a shop and a full bag, and check that the returning player gets the decision back.
+- Set a trap, and check that nobody else notices until it goes off.
 - Play with the internet disconnected and local Wi-Fi on.
 
 ### Motion decision before Stage 6
@@ -406,6 +408,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 4 is built. Read the [outcome, open questions and limits](handoff.md#stage-4--shops-and-powers--built-awaiting-approval), then wait for Steve to answer Q372–374, approve Stage 4 and authorise Stage 5. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 4 is built. Read the [outcome, open questions and limits](handoff.md#stage-4--shops-and-powers--built-awaiting-approval), then wait for Steve to answer Q375, approve Stage 4 and authorise Stage 5. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q375** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q376** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

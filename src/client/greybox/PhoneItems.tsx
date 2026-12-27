@@ -9,6 +9,15 @@ import { coinsText, itemName, pawnEffects, pawnName, threatText, TYPE_TEXT } fro
 
 type Choice = NonNullable<MatchPrivateState['choice']>;
 type Act = (command: MatchPlayerCommand) => void;
+
+/** Says so when this is a missing teammate's decision. */
+export const ForMate = ({ s, me, choice }: { s: MatchPublicState; me: MatchPrivateState; choice: Choice }) =>
+  choice.playerId === me.playerId ? null : (
+    <p className="gb-for" data-testid="for-mate">
+      Decide for {nameOf(s, choice.playerId)}
+    </p>
+  );
+
 interface Props {
   s: MatchPublicState;
   me: MatchPrivateState;
@@ -71,6 +80,7 @@ export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPu
       return (
         swap('buy') || (
           <div data-testid="shop-choice">
+            <ForMate s={s} me={me} choice={choice} />
             <p className="big">{STOP_NAMES[choice.shop]}</p>
             <p className="muted">
               Your team has <b data-testid="shop-coins">{coinsText(coins)}</b>. Pawn {pawnLetter(choice.pawn)} carries {bagOf(me, choice.pawn).length} of {ITEM_RULES.bagSize} items.
@@ -95,6 +105,7 @@ export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPu
       return (
         swap('take') || (
           <div data-testid="item-choice">
+            <ForMate s={s} me={me} choice={choice} />
             <p className="big">Pick a free item</p>
             <p className="muted">It goes to pawn {pawnLetter(choice.pawn)}. Only your team sees these.</p>
             <ul className="gb-items">
@@ -141,6 +152,7 @@ export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPu
       const to = choice.from ^ 1;
       return (
         <div data-testid="transfer-choice">
+          <ForMate s={s} me={me} choice={choice} />
           <p className="big">Make room for {itemName(choice.item)}?</p>
           <p className="muted">
             It comes from pawn {pawnLetter(choice.from)}: {ITEMS[choice.item].text} Pawn {pawnLetter(to)}’s bag is full, so one item would have to go for good.
@@ -320,10 +332,10 @@ export function Bags({ s, me, disabled, act }: Props) {
             </p>
           ))}
           <ul className="gb-items">
-            {items.map(({ uid, item }) => (
+            {items.map(({ uid, item, sends }) => (
               <Item key={uid} id={item}>
                 {playerId === me.playerId && me.actions.includes('sendItem') && (
-                  <button className="btn small" disabled={disabled} onClick={() => act({ type: 'sendItem', turnId: s.turn!.turnId, from: pawn, uid })} data-testid={`send-${item}`}>
+                  <button className="btn small" disabled={disabled} onClick={() => act({ type: 'sendItem', turnId: s.turn!.turnId, from: pawn, uid, sends })} data-testid={`send-${item}`}>
                     Pass to {pawnLetter(pawn ^ 1)}
                   </button>
                 )}

@@ -30,6 +30,14 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       kit.give(b, [ITEM.payday, ITEM.shield, ITEM.secondChance]);
     },
   },
+  'full-bags': {
+    text: 'The bag of the pawn that moves is full of items that work by themselves. Its teammate holds items for after the roll.',
+    coins: 15,
+    each: (kit, { a, b }) => {
+      kit.give(a, [ITEM.shield, ITEM.payday, ITEM.rainBoots]);
+      kit.give(b, [ITEM.loadedDice, ITEM.secondChance]);
+    },
+  },
   'free-items': {
     text: 'Every team is 3 steps from an Item space and holds Loaded Dice. Choose 3 to land on it.',
     coins: 15,
@@ -70,6 +78,23 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       for (const pawn of [a, b]) kit.give(pawn, [...weapons[(i + Number(pawn === b)) % 5], ...(pawn === 2 * team ? [ITEM.shield] : [])]);
     },
   },
+  traps: {
+    text: 'Every team holds a Sabotaged Lever and is one step from the platform lever. Every second team has a Shield.',
+    coins: 20,
+    each: (kit, { i, a, b }) => {
+      kit.put(a, 'p17', 1);
+      kit.give(a, [ITEM.sabotage]);
+      kit.give(b, [...(i % 2 ? [ITEM.shield] : []), ITEM.remoteLever]);
+    },
+  },
+  'last-turns': {
+    text: 'The match has one round. Every team starts beside the South shop with 40 coins, and it sells only what can still be used.',
+    coins: 40,
+    each: (kit, { a }) => {
+      kit.lastRound([ITEM.stride, ITEM.shield, ITEM.rainBoots, ITEM.payday, ITEM.counterfeit, ITEM.insurance]);
+      kit.put(a, STOPS.find((x) => x.id === 'southShop')!.from);
+    },
+  },
   'star-attacks': {
     text: 'Every team has 2 stars, a Heist Contract and a Star Challenge. Only the first team has no Insurance Policy.',
     coins: 40,
@@ -106,6 +131,11 @@ class Kit {
     const trail = path.slice(0, path.length - short);
     warp(this.play.race, [{ pawn, to: trail.at(-1)! }], []);
     this.play.race.trails[pawn] = trail;
+  }
+  /** Ends the match after this round, with these items in the South shop. */
+  lastRound(items: ItemId[]): void {
+    this.play.totalRounds = 1;
+    this.play.inv.shelves.southShop = items.map((id) => ({ id, left: 2 }));
   }
   capsule(team: number, place: number): void {
     this.play.inv.capsules.push({ team, buried: -place, due: this.teams + place + 1 });

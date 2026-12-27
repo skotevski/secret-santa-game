@@ -34,6 +34,8 @@ function listen(page: Page): string[] {
 /** Nothing sticks out sideways, and these are on screen or can be scrolled to in full. */
 async function fits(page: Page, ids: string[]): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  // No item's text runs under its button or out of its card.
+  expect(await page.locator('.gb-item, .gb-item > div').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
   for (const id of ids) {
     const at = page.getByTestId(id).first();
     await at.scrollIntoViewIfNeeded();
@@ -246,32 +248,152 @@ test('delayed effects: a Time Capsule is buried, and older ones pay out in round
   await tv.screenshot({ path: info.outputPath('tv-payout.png') });
 });
 
-test('a missing player: the shop and a waiting item stay theirs until they return', async ({ game }, info) => {
+test('a missing player with a full bag: the TV says only who, and a teammate helps once the host allows it (Q372)', async ({ game }, info) => {
+  const tv = await open(game, 'bags');
+  const heard = listen(tv);
+  await tv.reload();
+  // Ana is about to roll with a full bag. Her teammate passes an item over, and Ana's phone drops out.
+  const name = await game.active();
+  const page = game.phone(name);
+  const { mate, rivals } = await split(game, name);
+  const other = game.phone(mate);
+  const url = page.url();
+  await other.getByTestId(`send-${ITEM.secondChance}`).click();
+  await expect(page.getByTestId('transfer-choice')).toBeVisible();
+  await page.goto('about:blank');
+  const missing = tv.getByTestId('missing');
+  await expect(missing).toContainText(`Waiting for ${name} to complete a team decision.`);
+  await expect(missing).not.toContainText(/bag|item|passing/i);
+  await expect(tv.getByTestId(`roll-for-${name}`)).toHaveCount(0);
+  await tv.screenshot({ path: info.outputPath('tv-missing-bag.png') });
+  for (const r of rivals) await expect(game.phone(r).getByTestId('waiting')).not.toContainText(/bag|item/i);
+
+  // Allowed, then taken back by Ana, then allowed again.
+  await expect(other.getByTestId('transfer-choice')).toHaveCount(0);
+  await tv.getByTestId('let-teammate').click();
+  await expect(other.getByTestId('transfer-choice')).toBeVisible();
+  await other.screenshot({ path: info.outputPath('phone-help-transfer.png'), fullPage: true });
+  await fits(other, ['decline']);
+  await page.goto(url);
+  await expect(page.getByTestId('transfer-choice')).toBeVisible();
+  await expect(other.getByTestId('transfer-choice')).toHaveCount(0);
+  await page.goto('about:blank');
+  await tv.getByTestId('let-teammate').click();
+  await other.getByTestId(`throw-${ITEM.stride}`).click();
+  await expect(other.getByTestId('bags').locator('.gb-item')).toHaveCount(5);
+
+  // Now the roll is what is left, and then every decision needs its own permission.
+  await tv.getByTestId(`roll-for-${name}`).click();
+  await expect(missing).toContainText(`will wait for ${name}`);
+  await tv.getByTestId('let-teammate').click();
+  await expect(other.getByTestId('walk-choice')).toBeVisible();
+  await other.getByTestId('walk').click();
+  await expect(tv.getByTestId('let-teammate')).toBeVisible();
+  await expect(other.getByTestId('shop-choice')).toHaveCount(0);
+  await tv.getByTestId('let-teammate').click();
+  await expect(other.getByTestId('shop-choice')).toContainText(`Decide for ${name}`);
+  await other.screenshot({ path: info.outputPath('phone-help-shop.png'), fullPage: true });
+  await fits(other, ['leave-shop']);
+  await other.locator('[data-testid^="buy-"]:enabled').first().click();
+  await other.getByTestId(`throw-${ITEM.brakes}`).click();
+  // The visit goes on, and the permission doesn't.
+  await expect(tv.getByTestId('let-teammate')).toBeVisible();
+  await expect(other.getByTestId('shop-choice')).toHaveCount(0);
+  await tv.screenshot({ path: info.outputPath('tv-missing-shop.png') });
+  await page.goto(url);
+  await expect(page.getByTestId('shop-choice')).toBeVisible();
+  await expect(missing).toBeHidden();
+  expect(heard.length).toBeGreaterThan(5);
+  expect(heard.join('\n')).not.toMatch(/"uid"|"bags":|"sending"|transfer|full bag/);
+});
+
+test('a missing sender: the TV leaves it to the player with the full bag', async ({ game }) => {
   const tv = await open(game, 'bags');
   const name = await game.active();
   const page = game.phone(name);
   const { mate } = await split(game, name);
-  const other = game.phone(mate);
-  const url = other.url();
+  const url = page.url();
   await page.getByTestId(`send-${ITEM.stride}`).click();
-  await other.goto('about:blank');
-  await expect(tv.getByTestId('missing')).toContainText('their bag is full');
-  await tv.screenshot({ path: info.outputPath('tv-missing-bag.png') });
-  await expect(tv.getByTestId('let-teammate')).toHaveCount(0);
-  await other.goto(url);
-  await expect(other.getByTestId('transfer-choice')).toBeVisible();
-  await expect(tv.getByTestId('missing')).toBeHidden();
-  await other.getByTestId('decline').click();
-  await page.getByTestId('roll').click();
-  await page.getByTestId('walk').click();
-  await expect(page.getByTestId('shop-choice')).toBeVisible();
-  const mine = page.url();
+  await expect(game.phone(mate).getByTestId('transfer-choice')).toBeVisible();
   await page.goto('about:blank');
-  await expect(tv.getByTestId('missing')).toContainText(`The shop visit will wait for ${name}.`);
-  await expect(tv.getByTestId('let-teammate')).toHaveCount(0);
-  await expect(other.getByTestId('shop-choice')).toHaveCount(0);
-  await page.goto(mine);
-  await expect(page.getByTestId('shop-choice')).toBeVisible();
+  await expect(tv.getByTestId('conn-status')).toHaveText('Connected');
+  await expect(game.phone(mate).getByTestId('transfer-choice')).toBeVisible();
+  await expect(tv.getByTestId(`roll-for-${name}`)).toHaveCount(0);
+  await game.phone(mate).getByTestId('decline').click();
+  await expect(tv.getByTestId(`roll-for-${name}`)).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByTestId('roll')).toBeVisible();
+});
+
+test('after the roll, a full bag makes room for the teammate’s item, which is then used', async ({ game }, info) => {
+  const tv = await open(game, 'full-bags');
+  const name = await game.active();
+  const page = game.phone(name);
+  const { mate } = await split(game, name);
+  await page.getByTestId('roll').click();
+  await expect(page.getByTestId('walk-choice')).toContainText('even into a full bag');
+  await page.screenshot({ path: info.outputPath('phone-pass-after-roll.png'), fullPage: true });
+  await game.phone(mate).getByTestId(`send-${ITEM.loadedDice}`).click();
+  await page.getByTestId(`throw-${ITEM.payday}`).click();
+  await page.getByTestId(`use-${ITEM.loadedDice}`).click();
+  // Whatever was rolled, 5 or 6 is another number.
+  await page.getByTestId('target-face-5').or(page.getByTestId('target-face-6')).first().click();
+  await expect(tv.getByTestId('moment').or(tv.getByTestId('steps-left')).first()).toBeVisible();
+  await expect(page.getByTestId('walk-choice')).toHaveCount(0);
+  await game.finishTurn(name);
+});
+
+test('a trap is set in secret, and goes off once on the TV when a rival pulls the lever', async ({ game }, info) => {
+  const tv = await open(game, 'traps');
+  const heard = listen(tv);
+  await tv.reload();
+  const name = await game.active();
+  const page = game.phone(name);
+  const { mate, rivals } = await split(game, name);
+  await page.getByTestId(`use-${ITEM.sabotage}`).click();
+  await page.getByTestId('target-lever-platform').click();
+  for (const own of [page, game.phone(mate)]) await expect(own.getByTestId('secret')).toContainText('Your trap waits on the');
+  await expect(tv.getByTestId('headline')).toHaveText(`${name} to roll`);
+  await expect(tv.getByTestId('moment')).toHaveCount(0);
+  await tv.screenshot({ path: info.outputPath('tv-after-trap.png') });
+  for (const r of rivals) await expect(game.phone(r).getByTestId('secret')).toHaveCount(0);
+  expect(heard.join('\n')).not.toMatch(/used an item|Sabotaged|"traps":/);
+
+  // The same team walks past and leaves it. The next one pulls, and has five seconds to use its Shield.
+  await game.finishTurn(name);
+  const next = await game.active();
+  const victim = game.phone(next);
+  expect(await game.finishTurn(next, { stopAt: 'lever' })).toBe(true);
+  await victim.getByTestId('pull').click();
+  await expect(tv.getByTestId('defending')).toBeVisible();
+  await expect(victim.getByTestId('block')).toBeVisible();
+  // One of them lets it go. Nobody else hears about that, and the teammate can still decide.
+  await victim.getByTestId('let-happen').click();
+  await expect(victim.getByTestId('defend-choice')).toHaveCount(0);
+  await expect(tv.getByTestId('defending')).toBeVisible();
+  const second = await split(game, next);
+  await game.phone(second.mate).getByTestId('block').click();
+  await expect(tv.getByTestId('defending')).toBeHidden();
+  await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '1');
+  await expect(page.getByTestId('secret')).toHaveCount(0);
+});
+
+test('on the last turn the shop leaves out what could never be used', async ({ game }, info) => {
+  const tv = await open(game, 'last-turns');
+  await expect(tv.getByTestId('round')).toHaveText('Round 1 of 1');
+  for (let i = 0; i < 2; i++) {
+    const name = await game.active();
+    const page = game.phone(name);
+    await page.getByTestId('roll').click();
+    const shop = page.getByTestId('shop-choice');
+    await expect(shop.or(page.getByTestId('route-choice')).or(page.getByTestId('end-turn')).first()).toBeVisible({ timeout: 15_000 });
+    if (await shop.isVisible()) {
+      for (const id of [ITEM.stride, ITEM.counterfeit, ITEM.insurance]) await expect(page.getByTestId(`offer-${id}`)).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath('phone-last-turn.png'), fullPage: true });
+    }
+    await game.finishTurn(name);
+  }
+  await expect(tv.getByTestId('finish-round')).toBeVisible();
 });
 
 for (const size of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {

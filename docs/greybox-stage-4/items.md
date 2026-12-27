@@ -13,7 +13,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 
 - **Tier** says when an item can first appear: early, middle or late third of the match. Common items are always possible.
 - **Kind.** You *use* an active item. A *passive* one works by itself. A *reactive* one answers something.
-- **Last chance** is when shops and Item spaces stop offering it, because nobody could still use it (Q254). "Next turn" means the team must have a turn left.
+- **Last chance** is when shops and Item spaces stop offering it, because nobody could still use it (Q254). "Next turn" means the team must have a turn left. "Or this walk" items are explained [below](#the-last-turns).
 
 ### Common · every shop, no limit
 
@@ -21,7 +21,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | --- | --- | --- | --- | --- | --- |
 | Stride | 4 | Active, before or after the roll | Own roll | +2. | Next turn |
 | Second Chance | 5 | Active, after the roll | Own roll | Replaces the die with a fresh one. Bonuses stay. | Next turn |
-| Shield | 5 | Reactive | An item attack | Stops Dead Weight, Tripwire, Detour, Bag Snatch, Gust, a rival's Switcheroo, a Heist for coins and a lever trap. Not a star loss. | Any turn left in the match |
+| Shield | 5 | Reactive | An item attack | Stops Dead Weight, Tripwire, Detour, Bag Snatch, Gust, a rival's Switcheroo, a Heist for coins and a lever trap. Not a star loss. | Next turn, a rival who can still attack, or an open lever on this walk |
 
 ### West · Movement
 
@@ -31,7 +31,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Double Dice | 8 | Early | Active, before or after the roll | Own roll | Adds a second die. | Next turn |
 | Reverse Gear | 8 | Early | Active, before or after the roll | Own pawn | Walks back along its own recorded path. Where it stops counts, including a star to buy. It passes shops, stars and levers without stopping. | Next turn |
 | Pace Setter | 8 | Middle | Active, before or after the roll | Own roll | The die becomes 4. | Next turn |
-| Relay Baton | 9 | Middle | Active, before or after the roll | Own other pawn | +4 on its next roll. A Tripwire still caps it at 3. | Two rounds left |
+| Relay Baton | 9 | Middle | Active, before or after the roll | Own other pawn | +4 on its next roll. A Tripwire still caps it at 3. | Two team turns left |
 | Portal | 11 | Middle | Active, before or after the roll | Own other pawn's space | Jumps there. No landing effect. A star there can be bought at once. | Next turn |
 | Perfect Six | 13 | Late | Active, before or after the roll | Own roll | The die becomes 6. | Next turn |
 | Loaded Dice | 15 | Late | Active, before or after the roll | Own roll | Choose 1 to 6. | Next turn |
@@ -45,7 +45,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Gust | 8 | Early | Active | Rival pawn | Pushes it 2 to 6 steps back along its own path. No landing effect, shop or star. | Next turn |
 | Tripwire | 9 | Early | Active | Rival pawn | Its next die is a random 1, 2 or 3, and the total stays capped at 3 after every bonus. | A rival turn after your next |
 | Detour | 8 | Middle | Active | Rival pawn | You choose its next fork. It waits as long as it takes to reach one. | A rival turn after your next |
-| Sabotaged Lever | 10 | Middle | Active, secret | A lever | The next team to pull it loses up to 5 coins. The lever still moves. | Two rounds left |
+| Sabotaged Lever | 10 | Middle | Active, secret | A lever | The next team to pull it loses up to 5 coins. The lever still moves. | A rival turn after your next |
 | Bag Snatch | 12 | Middle | Active | Rival pawn's bag | Takes one random item, with its age. | Next turn |
 | Heist Contract | 15 | Late | Active | Rival team | Takes up to 8 coins, or costs 15 more to try for a star. The fee is never returned. **Star contest is simulated: 17.5% for the defender.** | Next turn |
 | Star Signal | 17 | Late | Active | The star | Moves it at least 12 steps away. The price and next star stay the same. | Next turn |
@@ -55,28 +55,29 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 
 | Item | Price | Tier | Kind | Aimed at | What happens | Last chance |
 | --- | --- | --- | --- | --- | --- | --- |
-| Loyalty Card | 3 | Early | Passive | Own next purchase | 4 coins off, never below 0. It leaves the bag and makes room. | Own steps or turns left |
-| Rain Boots | 4 | Early | Passive | Own next Red space | It costs nothing. | Own steps or turns left |
-| Payday | 7 | Early | Passive | Own next Blue space | 6 more coins, never doubled. | Own steps or turns left |
+| Loyalty Card | 3 | Early | Passive | Own next purchase | 4 coins off, never below 0. It leaves the bag and makes room. | Next turn, or something else worth buying on this walk |
+| Rain Boots | 4 | Early | Passive | Own next Red space | It costs nothing. | Next turn, or a Red space this walk can end on |
+| Payday | 7 | Early | Passive | Own next Blue space | 6 more coins, never doubled. | Next turn, or a Blue space this walk can end on |
 | Time Capsule | 5 | Middle | Active | Own team | Puts away 5 more coins. Pays 15 four rounds later, of which 10 count as income. | Five rounds left |
 | Safety Net | 7 | Middle | Reactive | Casino loss | **Held back until Stage 5.** | |
 | Star Compass | 9 | Middle | Active | Own team | Privately shows the next star until the current one is sold. | Next turn |
-| Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Own steps or turns left |
+| Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Next turn, or the star on this walk with enough coins |
 | Remote Lever | 13 | Late | Active | Any unlocked lever | Pulls it from anywhere, after the usual comparison. Locks it for the round. Sets off a trap. | Next turn |
-| Insurance Policy | 14 | Late | Reactive | A star loss | Keeps the star. If a Star Challenge was lost, the bank pays the winner and the star price doesn't change. | Any turn left in the match |
+| Insurance Policy | 14 | Late | Reactive | A star loss | Keeps the star. If a Star Challenge was lost, the bank pays the winner and the star price doesn't change. | Next turn, or a rival who can still attack while you hold or can reach a star |
 
 ## Rules for all of them
 
 - **One active item a turn**, before rolling or after the roll and before the first step. A shop visit never reopens that window. Passive and reactive items don't count.
 - **Roll order (Q251).** Die or replacement, then bonuses and penalties, then a Tripwire's cap. At least 1.
-- **Defending.** The target has five seconds once the TV has shown the attack. An attack on a pawn is answered by whoever controls it next, from that pawn's bag. For shared coins or stars, any teammate can answer from either bag, and the first answer counts. With no answer the item is kept and the attack lands.
+- **Stopping after the roll.** The phone stops only if an item could change something. It counts every number a new die could show, and items in the teammate's bag, even when the moving pawn's bag is full.
+- **Defending (Q374).** The target always has five seconds once the TV has shown the attack, whether or not it can defend. An attack on a pawn is answered by whoever controls it next, from that pawn's bag. For shared coins or stars, any teammate can answer from either bag, and the first block counts. Letting it happen early is allowed, and a teammate can still block. With no answer the item is kept and the attack lands. An answer at or after five seconds is too late.
 - **Unusable items** can't be chosen. An item with no legal target doesn't appear among the ones to use.
 - **Who sees what**
 
 | Everyone | Your team only |
 | --- | --- |
 | How many slots are full, what was bought and its price, and any late item gained for free or by theft | What is in your bags, transfers and free choices |
-| Items used and their targets, blocks, waiting effects on a pawn | Which lever you trapped, your buried Time Capsules, what the Star Compass shows |
+| Items used and their targets, blocks, waiting effects on a pawn | That you set a trap and on which lever (Q373), your buried Time Capsules, what the Star Compass shows |
 
 ## Conflicts found in the older notes
 
@@ -88,4 +89,24 @@ The latest decision was used each time.
 | Solo teams had one-pawn versions of Portal and Relay Baton. | They act on the solo team's other pawn (Q244–249). |
 | Heist defence is described only as a 15–20% target. | 17.5% as a labelled placeholder. The real contest must set it. |
 
-**Small known leak.** A lever that is already trapped isn't offered to a second Sabotaged Lever. That team could work out that it is trapped.
+## The last turns
+
+Round 39 only counted turns, so it could sell something the last walk could never use. The game now also looks at the roads, spaces, shops, star and levers this walk can still reach, and at which rivals still move. It never guesses what anyone will choose, and uses only public information and the team's own.
+
+| Item | Round 39 study | Game | Why |
+| --- | --- | --- | --- |
+| Counterfeit Coin | Any steps left | The star can still be reached with enough coins | The reported case: sold for 10 with no star on the way |
+| Rain Boots, Payday | Any steps left | The walk can end on Red, or on Blue | They only work on landing |
+| Loyalty Card | Any steps left | Something else worth buying is affordable, here or further on | It needs a second purchase |
+| Shield | Any turn left in the match | A rival can still attack, or an open lever lies ahead | Without either, nothing can trigger it. A lever trap counts even on the match's last turn. |
+| Insurance Policy | Any turn left in the match | A rival can still attack, and the team has or can buy a star | There must be a star to lose |
+| Sabotaged Lever | Two rounds left | A rival still moves after the team's next turn | One later rival is enough |
+| Reverse Gear | Next turn | Also needs a path to walk back along | A pawn on Start that hasn't moved has none |
+
+These apply only when they matter, which is mostly a team's last turn. Tests compare every other case with the study, which hasn't changed.
+
+![The South shop on the last turn, with only what can still be used](phone-last-turn.png)
+
+## Open: two traps on one lever (Q375)
+
+A lever that is already trapped isn't offered to another Sabotaged Lever. A rival who also holds one can therefore tell which lever is trapped. Hiding that needs a rule for a second trap, so it waits for [Steve's answer](../handoff.md#waiting-for-steve).

@@ -15,7 +15,7 @@ import { Decision, PhoneBoard } from './board/PhoneBoard';
 import { shownItems, shownTotals, usePlayback, type Playback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
-import { Bags, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
+import { Bags, ForMate, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
 import { decisionWords, eventText, pawnName, rollText, threatText } from './words';
 
 export function GreyboxPhone({ room }: { room: string }) {
@@ -224,6 +224,7 @@ function Player({
     if (me.sending && me.choice?.kind !== 'transfer') return <Sending s={s} me={me} disabled={disabled} act={act} />;
     if (me.choice?.kind === 'transfer') {
       const { choice } = me;
+      // The sender may be the one helping a missing teammate. Saying no also takes the item back.
       return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
     }
     if (open !== null && !moving) return <UseItem key={open} s={s} me={me} uid={open} disabled={disabled} act={act} onBack={() => setUsing(null)} />;
@@ -323,9 +324,10 @@ function Player({
         if (choice.kind === 'walk')
           return (
             <div data-testid="walk-choice">
+              <ForMate s={s} me={me} choice={choice} />
               <p className="big">You rolled {rollText(lastRoll(turn!.events)!)}</p>
               {big(`Walk ${turn!.stepsLeft} ${turn!.stepsLeft === 1 ? 'step' : 'steps'}`, { type: 'answer', choiceId: choice.id, option: 'walk' }, 'walk')}
-              {me.usable.length ? <UsableItems me={me} disabled={disabled} onPick={setUsing} /> : <p className="muted">Your other pawn carries an item that would work now. It can be passed over below.</p>}
+              {me.usable.length ? <UsableItems me={me} disabled={disabled} onPick={setUsing} /> : <p className="muted">Your other pawn carries an item that would work now. It can be passed over first, even into a full bag if one item is thrown out.</p>}
             </div>
           );
         return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;

@@ -1,13 +1,14 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { drawFree, stockFor, uniform, usableLater } from '../src/engine/foundation/inventory';
+import { drawFree, stockFor, uniform } from '../src/engine/foundation/inventory';
+import { worthHaving } from '../src/engine/worth';
 import { farSites, openRace } from '../src/engine/foundation/race';
 import { moveAt, rollOpening } from '../src/engine/foundation/schedule';
 import { stream } from '../src/engine/foundation/streams';
 import { stepsFor } from '../src/engine/powers';
 import { STAR_SITES } from '../src/shared/board';
-import { COMMON_ITEMS, isPowerful, ITEM_RULES, ITEMS, NOT_YET, SHELVES, SHOPS, tierOf } from '../src/shared/items';
-import { ROSTERS } from './table';
+import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, NOT_YET, SHELVES, SHOPS, tierOf } from '../src/shared/items';
+import { ROSTERS, Table } from './table';
 
 // The verified study, read only. Production code never imports it.
 const require = createRequire(import.meta.url);
@@ -79,20 +80,31 @@ describe('the approved catalogue', () => {
 });
 
 describe('rules shared with the study', () => {
-  it.each(ROSTERS)('agrees on which items can still be used: %i players (trio: %s)', (players, trio) => {
-    for (const rounds of [1, 2, 6, 10]) {
-      const seed = 3;
+  it.each(ROSTERS)('agrees on which items can still be used, except where counting turns isn’t enough: %i players (trio: %s)', (players, trio) => {
+    const seed = 3;
+    const plays = [1, 2, 6, 10].map((rounds) => ({ rounds, base: Table.open(players, { trio, rounds, seed }).play }));
+    // Decided by what this walk can reach, or by who can still attack. tests/stage4Review.test.ts has those cases.
+    const byWalk: number[] = [ITEM.rainBoots, ITEM.payday, ITEM.loyaltyCard, ITEM.counterfeit, ITEM.shield, ITEM.insurance];
+    for (const { rounds, base } of plays) {
       const plan = schedule({ players, trio, rounds, seed }, new Streams());
-      const opening = rollOpening({ players, trio, seed }, {});
       const inv = new Inventory(plan, null, plan.teams.flatMap(() => [[], []]), seed);
-      for (let turn = 1; turn <= rounds * opening.order.length; turn++) {
-        expect(moveAt(opening, turn)).toMatchObject({ team: plan.turns[turn - 1].team, pawn: plan.turns[turn - 1].pawn, round: plan.turns[turn - 1].round });
-        inv.move = plan.turns[turn - 1];
-        for (const stepsLeft of [0, 2])
-          for (const arriving of ['red', 'blue', 'item'] as const) {
-            Object.assign(inv, { stepsLeft, arrivalKind: arriving });
-            for (const { id, name } of ITEMS) expect(usableLater(id, { opening, rounds, turn, stepsLeft, arriving }), `${name}, turn ${turn} of ${rounds} rounds`).toBe(!!inv.usableLater(id));
-          }
+      for (let turn = 1; turn <= plan.turns.length; turn++) {
+        const move = plan.turns[turn - 1];
+        expect(moveAt(base.opening, turn)).toMatchObject({ team: move.team, pawn: move.pawn, round: move.round });
+        Object.assign(inv, { move, stepsLeft: 0, arrivalKind: 'item' });
+        const play = { ...base, turn: { ...base.turn, turnId: turn, stepsLeft: 0 } };
+        // Every pawn has walked by now.
+        play.race = { ...play.race, trails: play.race.trails.map(() => ['p46', 'A']) };
+        const later = plan.turns.slice(turn);
+        const own = later.find((m: { team: number }) => m.team === move.team);
+        for (const { id, name } of ITEMS) {
+          const label = `${name}, turn ${turn} of ${rounds} rounds`;
+          const ours = worthHaving(play, id);
+          if (NOT_YET.includes(id)) expect(ours, label).toBe(false);
+          // The study asked for a whole round after the trap. One later rival is enough.
+          else if (id === ITEM.sabotage) expect(ours, label).toBe(!!own && later.some((m: { turn: number; team: number }) => m.turn > own.turn && m.team !== move.team));
+          else if (own || !byWalk.includes(id)) expect(ours, label).toBe(!!inv.usableLater(id));
+        }
       }
     }
   });

@@ -37,7 +37,7 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
   return null;
 }
 
-/** The item an event is about, null for one that stays secret, or undefined if it needs no card of its own. */
+/** The item an event is about, null for a free one that stays secret, or undefined if it needs no card of its own. */
 function shownItem(event: TurnEvent): ItemId | null | undefined {
   switch (event.type) {
     case 'buy':
