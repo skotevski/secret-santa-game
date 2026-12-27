@@ -31,9 +31,6 @@ export function decisionOf(play: Play, choice: Choice): MatchDecision {
     case 'walk':
     case 'item':
       return { kind: choice.kind };
-    // Naming the item would tell the room what the team carries.
-    case 'net':
-      return { kind: 'between' };
     default:
       return casinoDecision(play, choice.kind);
   }

@@ -33,10 +33,11 @@ function anything(t: Table, seed: number, check: (t: Table) => void, active = tr
     } else if (asked.length) {
       const { id, me } = pick(asked);
       const { options, kind } = me.choice!;
-      const buying = options.filter((o) => /^(buy|take|block|swap)/.test(o));
+      const buying = options.filter((o) => /^(buy|take|block|swap)|^(bet\/\d+|credit\/\d+\/\d+)\/\d/.test(o));
       const option = !active ? (options.find((o) => ['pass', 'leave', 'walk', 'take', 'decline'].includes(o)) ?? pick(options)) : buying.length && pick([0, 1, 2]) ? pick(buying) : pick(options);
       expect(t.say(id, option)).toEqual(ok);
       count(kind);
+      if (t.events.some((e, i) => e.type === 'refund' && i >= s.turn!.events.length)) count('refund');
     } else t.step();
   }
   return met;
@@ -82,7 +83,7 @@ describe('whole matches', () => {
   it('met every kind of moment often enough to mean something', () => {
     for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer', 'wager']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
     // Rarer, and tried one by one in casino.test.ts.
-    for (const kind of ['invite', 'vault', 'swap', 'again', 'net']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
+    for (const kind of ['invite', 'vault', 'swap', 'again', 'refund']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
   });
 
   it.each(ROSTERS)('finishes without anyone touching an item: %i players (trio: %s)', (players, trio) => {

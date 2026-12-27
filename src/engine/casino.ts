@@ -1,12 +1,12 @@
 import { STOPS } from '../shared/board';
-import { CASINO_GAMES, CASINO_RULES, casinoDoor, creditRoom, CREDIT_RISKS, invitationRate, stakeLadder, stakesFor, type CasinoDoor } from '../shared/casino';
+import { CASINO_GAMES, CASINO_RULES, casinoDoor, creditRoom, CREDIT_RISKS, invitationRate, netReturns, stakeLadder, stakesFor, type CasinoDoor } from '../shared/casino';
 import { ITEM, ITEMS } from '../shared/items';
 import type { CasinoDecision, MatchQuestion } from '../shared/match';
 import { rule } from './foundation/errors';
-import { takeOut, uniform } from './foundation/inventory';
+import { holds, takeOut, uniform } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
 import { stream } from './foundation/streams';
-import { ask, bagNote, currentMove, note, otherPawn, teamName, type CasinoStep, type MatchState, type Play, type Vaults, type Visit } from './play';
+import { ask, bagNote, currentMove, note, teamName, type CasinoStep, type MatchState, type Play, type Vaults, type Visit } from './play';
 import { drawCreditGame, drawGame, isCreditRisk, playCredit, playGame, playTicket } from './simulatedCasino';
 
 /**
@@ -39,7 +39,6 @@ const newVisit = (play: Play, start: Pick<Visit, 'team' | 'seats' | 'road' | 'cr
   game: null,
   draws: [],
   wagers: 0,
-  lost: 0,
   vaults: null,
   ...start,
 });
@@ -83,7 +82,6 @@ export function offerCredit(play: Play, team: number, seats: number[] | null = n
  */
 export function carryOn(s: MatchState, play: Play): boolean {
   const visit = play.visit!;
-  if (visit.next === 'net' && !netInReach(play, visit)) visit.next = afterWager(play, visit);
   if (visit.next !== 'end') {
     ask(s, play, { kind: visit.next }, visit.seats ?? undefined);
     return true;
@@ -99,8 +97,11 @@ const afterWager = (play: Play, { credit, wagers, team }: Visit): 'wager' | 'end
 
 // ---------- questions ----------
 
-/** What everyone may know about a decision here. It never says where a star is, or that a Safety Net is at hand. */
-export function casinoDecision(play: Play, step: Exclude<CasinoStep, 'net'>): CasinoDecision {
+/**
+ * What everyone may know about a decision here. It never says where a star is, or that a Safety Net is at hand: a team
+ * with one is asked exactly the same things at the same moments as a team without (Q377).
+ */
+export function casinoDecision(play: Play, step: CasinoStep): CasinoDecision {
   const { ledger } = play;
   const { team, game, wagers, vaults, road } = play.visit!;
   switch (step) {
@@ -120,19 +121,16 @@ export function casinoDecision(play: Play, step: Exclude<CasinoStep, 'net'>): Ca
 
 /** The same for whoever decides, with every answer the match would accept now. */
 export function casinoQuestion(play: Play, step: CasinoStep): MatchQuestion {
-  const { lost } = play.visit!;
-  if (step === 'net') {
-    const nets = play.inv.bags[currentMove(play).pawn].filter((c) => c.id === ITEM.safetyNet);
-    return { kind: 'net', lost, back: netReturns(lost), options: [...nets.map((c) => `use/${c.uid}`), 'keep'] };
-  }
   const decision = casinoDecision(play, step);
-  return { ...decision, options: answersFor(decision) };
+  return { ...decision, options: answersFor(decision, netAtHand(play, play.visit!)) };
 }
 
-function answersFor(d: CasinoDecision): string[] {
+/** `net` is the Safety Net that could cover a bet. Each stake it would help with can then be bet with or without it. */
+function answersFor(d: CasinoDecision, net: number | null): string[] {
+  const bet = (what: string, stake: number) => [`${what}/${stake}`, ...(net !== null && netReturns(stake) ? [`${what}/${stake}/${net}`] : [])];
   switch (d.kind) {
     case 'wager':
-      return [...d.stakes.map((stake) => `bet/${stake}`), ...(d.wager > 1 ? ['leave'] : [])];
+      return [...d.stakes.flatMap((stake) => bet('bet', stake)), ...(d.wager > 1 ? ['leave'] : [])];
     case 'invite':
       return ['vaults/2', 'vaults/3', 'decline'];
     case 'vault':
@@ -142,7 +140,7 @@ function answersFor(d: CasinoDecision): string[] {
     case 'again':
       return ['risk', 'stop'];
     case 'credit':
-      return [...CREDIT_RISKS.flatMap(({ pays }) => Array.from({ length: d.most }, (_, i) => `credit/${pays}/${i + 1}`)), ...(d.later ? ['later'] : [])];
+      return [...CREDIT_RISKS.flatMap(({ pays }) => Array.from({ length: d.most }, (_, i) => bet(`credit/${pays}`, i + 1)).flat()), ...(d.later ? ['later'] : [])];
   }
 }
 
@@ -152,21 +150,18 @@ function answersFor(d: CasinoDecision): string[] {
 export function answerAtCasino(s: MatchState, play: Play, step: CasinoStep, option: string): void {
   const visit = play.visit!;
   const { team } = visit;
-  const [what, first, second] = option.split('/');
+  const [what, first, second, third] = option.split('/');
+  const net = (uid: string | undefined) => (uid === undefined ? null : Number(uid));
   switch (step) {
     case 'wager':
       if (what === 'leave') visit.next = 'end';
-      else placeBet(s, play, visit, Number(first));
+      else placeBet(s, play, visit, Number(first), net(second));
       return;
     case 'credit':
       if (what === 'later') {
         visit.next = 'end';
         note(s, `${teamName(s, team)} kept their wager on credit for later`);
-      } else placeCredit(s, play, visit, Number(first), Number(second));
-      return;
-    case 'net':
-      if (what === 'use') catchLoss(s, play, visit, Number(first));
-      visit.next = afterWager(play, visit);
+      } else placeCredit(s, play, visit, Number(first), Number(second), net(third));
       return;
     case 'invite':
       if (what === 'decline') {
@@ -189,16 +184,17 @@ export function answerAtCasino(s: MatchState, play: Play, step: CasinoStep, opti
 
 // ---------- coins ----------
 
-function placeBet(s: MatchState, play: Play, visit: Visit, stake: number): void {
+function placeBet(s: MatchState, play: Play, visit: Visit, stake: number, net: number | null): void {
   const { team, game, number, draws } = visit;
   const coins = playGame(game!, stake, draws[visit.wagers]);
   visit.wagers++;
   settleBet(s, play, visit, { id: `casino/${number}/${visit.wagers}`, reason: 'casino', stake, coins });
   play.turn.events.push({ type: 'wager', team, game: game!, stake, coins, credit: false });
+  afterBet(s, play, visit, coins, net);
 }
 
 /** The risk is chosen first, then the game is drawn from those that carry it. */
-function placeCredit(s: MatchState, play: Play, visit: Visit, pays: number, stake: number): void {
+function placeCredit(s: MatchState, play: Play, visit: Visit, pays: number, stake: number, net: number | null): void {
   rule(isCreditRisk(pays), 'invalid_option');
   const { team, number } = visit;
   const draw = creditDraw(s);
@@ -207,16 +203,21 @@ function placeCredit(s: MatchState, play: Play, visit: Visit, pays: number, stak
   visit.wagers++;
   settleBet(s, play, visit, { id: `credit/${number}`, reason: 'credit', stake, coins });
   play.turn.events.push({ type: 'casinoGame', team, game }, { type: 'wager', team, game, stake, coins, credit: true });
+  afterBet(s, play, visit, coins, net);
 }
 
 /** One entry for each wager, with its result, so that a stake can never be taken without being settled. */
 function settleBet(s: MatchState, play: Play, visit: Visit, { id, reason, stake, coins }: { id: string; reason: 'casino' | 'credit'; stake: number; coins: number }): void {
   const { team, game } = visit;
   post(play.ledger, { id, reason, ...(coins > 0 ? { to: team } : { from: team }), amount: Math.abs(coins), stake });
-  visit.lost = Math.max(0, -coins);
-  visit.next = visit.lost >= CASINO_RULES.netLoss ? 'net' : afterWager(play, visit);
   const result = coins > 0 ? `won ${coins}` : coins ? 'lost' : 'got the stake back';
   note(s, `${teamName(s, team)} bet ${stake} on ${CASINO_GAMES[game!].name} and ${result} (simulated)`);
+}
+
+/** A loss that was covered is paid back before anything else, so the coins count for whether there is another wager. */
+function afterBet(s: MatchState, play: Play, visit: Visit, coins: number, net: number | null): void {
+  if (coins < 0 && net !== null) catchLoss(s, play, visit, -coins, net);
+  visit.next = afterWager(play, visit);
 }
 
 /**
@@ -233,21 +234,21 @@ export function redeemTicket(s: MatchState, play: Play, team: number, id: string
 
 // ---------- Safety Net ----------
 
-/** What a Safety Net gives back. */
-export const netReturns = (lost: number): number => Math.floor(lost / 2);
-
 /**
- * Whether to stop after a loss. Only the bag of the pawn that moves counts, but a teammate may still pass theirs
- * over (Q250). A team that decides outside its own turn can't use one.
+ * The Safety Net that could cover the next bet, if there is one. It has to be in the bag of the pawn that moves, so a
+ * teammate has to pass theirs over before the bet (Q250). A team that decides outside its own turn can't use one.
  */
-function netInReach(play: Play, { team }: Visit): boolean {
+function netAtHand(play: Play, { team }: Visit): number | null {
   const { pawn, team: moving } = currentMove(play);
-  return team === moving && [pawn, otherPawn(pawn)].some((p) => play.inv.bags[p].some((c) => c.id === ITEM.safetyNet));
+  return team === moving ? (holds(play.inv, pawn, ITEM.safetyNet)?.uid ?? null) : null;
 }
 
-/** Q376 A: the coins are back at once, so the team may bet them again in the same visit. */
-function catchLoss(s: MatchState, play: Play, visit: Visit, uid: number): void {
-  const { team, number, wagers, lost } = visit;
+/**
+ * Q377 A: whether to use a net is decided with the bet. Stopping after a loss would tell the room that there is one.
+ * Q376 A: the coins are back at once, so the team may bet them again in the same visit.
+ */
+function catchLoss(s: MatchState, play: Play, visit: Visit, lost: number, uid: number): void {
+  const { team, number, wagers } = visit;
   takeOut(play.inv, currentMove(play).pawn, uid);
   const coins = netReturns(lost);
   post(play.ledger, { id: `refund/${number}/${wagers}`, reason: 'refund', to: team, amount: coins });

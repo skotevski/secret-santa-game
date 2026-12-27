@@ -80,7 +80,9 @@ test('no coins: the pawn walks past without being asked, and 3 coins are the onl
   await open(game, 'casino-low');
   const { page, name } = await goIn(game);
   await expect(page.getByTestId('wager-choice').getByRole('button')).toHaveText([/^All in: 3/]);
+  // There is nothing else to do, so it isn't asked twice.
   await page.getByTestId('bet-3').click();
+  await expect(page.getByTestId('all-in')).toBeHidden();
   await game.finishTurn(name);
   const next = await game.active();
   const other = game.phone(next);
@@ -171,25 +173,60 @@ test('credit: at once or later, the risk before the game, and a balance below ze
   await expect(second.getByTestId('stake-2')).toBeHidden();
 });
 
-test('Safety Net: only the player is asked, and half comes back at once', async ({ game }, info) => {
+test('Safety Net: decided privately with the bet, and half comes back at once', async ({ game }, info) => {
   const tv = await open(game, 'safety-net');
   const { page, name } = await goIn(game);
-  const { rivals } = await split(game, name);
+  const { mate, rivals } = await split(game, name);
   const rival = game.phone(rivals[0]);
-  await page.getByTestId('bet-15').click();
-  await expect(page.getByTestId('net-choice')).toContainText('You lost 15 coins');
-  await expect(tv.getByTestId('tv-casino')).toHaveAttribute('data-kind', 'between');
-  await expect(tv.getByTestId('tv')).not.toContainText('Safety Net');
-  await expect(rival.getByTestId('waiting')).toHaveText(`${name} is deciding what to do next at the casino.`);
+  await expect(page.getByTestId('use-net')).not.toBeChecked();
+  await expect(page.getByTestId('bet-15')).toContainText('or down to 25');
+  await page.getByTestId('use-net').check();
+  await expect(page.getByTestId('bet-15')).toContainText('or down to 32');
   await page.screenshot({ path: info.outputPath('phone-net.png'), fullPage: true });
-  await fits(page, [`net-${ITEM.safetyNet}`, 'keep-net']);
-  await page.getByTestId(`net-${ITEM.safetyNet}`).click();
+  await fits(page, ['use-net', 'bet-5', 'bet-40']);
+  // Everyone else sees an ordinary bet.
+  await expect(tv.getByTestId('tv-casino')).toHaveAttribute('data-kind', 'wager');
+  await expect(tv.getByTestId('tv')).not.toContainText('Safety Net');
+  await expect(rival.getByTestId('waiting')).toHaveText(`${name} is betting at the casino.`);
+  for (const other of [mate, ...rivals]) await expect(game.phone(other).getByTestId('use-net')).toBeHidden();
+  // It stays ticked while the player is asked again about betting everything.
+  await page.getByTestId('bet-40').click();
+  await expect(page.getByTestId('all-in').getByTestId('use-net')).toBeChecked();
+  await expect(page.getByTestId('bet-all')).toContainText('or down to 20');
+  await page.getByTestId('not-all').click();
+  await page.getByTestId('bet-15').click();
   await expect(tv.getByTestId('moment')).toHaveAttribute('data-event', 'refund');
   await tv.screenshot({ path: info.outputPath('tv-refund.png') });
   // 40 − 15 + 7.
   await expect(page.getByTestId('casino-coins')).toHaveText('32 coins');
+  await expect(page.getByTestId('use-net')).toBeHidden();
   await page.getByTestId('leave-casino').click();
   await game.finishTurn(name);
+  // The next team's net is in the other bag, so it has to be passed over first.
+  const second = await goIn(game);
+  const helper = (await split(game, second.name)).mate;
+  await expect(second.page.getByTestId('net-elsewhere')).toContainText(`ask ${helper} to pass it over`);
+  await expect(second.page.getByTestId('use-net')).toBeHidden();
+  await game.phone(helper).getByTestId(/^send-/).first().click();
+  await expect(second.page.getByTestId('use-net')).toBeVisible();
+});
+
+test('betting everything asks twice whenever the player could leave instead', async ({ game }) => {
+  await open(game, 'safety-net');
+  const { page } = await goIn(game);
+  // With these dice both bets lose: 40, back to 20, then 5 left.
+  await page.getByTestId('use-net').check();
+  await page.getByTestId('bet-40').click();
+  await page.getByTestId('bet-all').click();
+  await expect(page.getByTestId('casino-coins')).toHaveText('20 coins', { timeout: 15_000 });
+  await page.getByTestId('bet-15').click();
+  await expect(page.getByTestId('casino-coins')).toHaveText('5 coins', { timeout: 15_000 });
+  await expect(page.getByTestId('wager-choice').getByRole('button')).toHaveText([/^All in: 5/, 'Leave with 5 coins']);
+  await page.getByTestId('bet-5').click();
+  await expect(page.getByTestId('all-in')).toBeVisible();
+  await page.getByTestId('not-all').click();
+  await page.getByTestId('leave-casino').click();
+  await expect(page.getByTestId('wager-choice')).toBeHidden();
 });
 
 test('a missing player: the bet waits, the host lets the teammate make this one, and only this one', async ({ game }, info) => {

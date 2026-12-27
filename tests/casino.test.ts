@@ -10,7 +10,7 @@ import { MatchEngine } from '../src/engine/match';
 import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import { drawCreditGame, drawGame, playCredit, playGame, playTicket } from '../src/engine/simulatedCasino';
 import { worthHaving } from '../src/engine/worth';
-import { distancesTo, type SpaceId } from '../src/shared/board';
+import { distancesTo, exitsFrom, kindOf, START, type SpaceId } from '../src/shared/board';
 import { CASINO_GAMES, CASINO_POOL, casinoDoor, CREDIT_RISKS, creditRoom, invitationRate, stakeLadder, stakesFor, type CreditPays } from '../src/shared/casino';
 import { ITEM } from '../src/shared/items';
 import { atShop, ROSTERS, setUp, sides, Table } from './table';
@@ -609,15 +609,15 @@ describe('credit', () => {
 
 describe('Safety Net', () => {
   const nets = (t: Table) => t.play.inv.bags.map((b) => b.filter((c) => c.id === ITEM.safetyNet).length);
-  const use = (t: Table) => t.answer(options(t).find((o) => o.startsWith('use/'))!);
+  /** Makes a bet that a net covers if it loses. */
+  const covered = (t: Table, bet: string) => t.answer(options(t).find((o) => o.startsWith(`${bet}/`))!);
 
   it.each([[2, 1], [3, 1], [5, 2], [10, 5], [15, 7]])('gives half of a loss of %i back, rounded down: %i', (stake, back) => {
     const coins = stake < 5 ? stake : 60;
     const t = inside({ cash: coins, nets: [1, 0] }, [LOSE, WIN]);
-    t.answer(`bet/${stake}`);
-    expect(t.me(t.mover).choice).toMatchObject({ kind: 'net', lost: stake, back });
-    use(t);
+    covered(t, `bet/${stake}`);
     // Q376 A: at once, and it can be bet again.
+    expect(types(t).slice(-2)).toEqual(['wager', 'refund']);
     expect(cash(t)).toBe(coins - stake + back);
     expect(t.pub.choice).toMatchObject({ kind: 'wager', wager: 2, stakes: stakesFor(15, coins - stake + back) });
     expect(paid(t, 'refund')).toMatchObject([{ amount: back, fresh: 0 }]);
@@ -625,92 +625,149 @@ describe('Safety Net', () => {
     agrees(t);
   });
 
-  it('doesn’t stop for a loss of 1, a tie or a win', () => {
+  it('stays in the bag after a tie or a win, and is never offered for a single coin', () => {
     const one = inside({ cash: 1, nets: [1, 0] }, [LOSE]);
+    expect(options(one)).toEqual(['bet/1']);
     one.answer('bet/1');
-    expect(one.pub.phase).toBe('handoff');
+    expect([one.pub.phase, nets(one)[one.pub.turn!.pawn]]).toEqual(['handoff', 1]);
     const tie = inside({ nets: [1, 0] }, [TIE], { game: 0 });
-    tie.answer('bet/10');
     const win = inside({ nets: [1, 0] }, [WIN]);
-    win.answer('bet/10');
-    for (const t of [tie, win]) expect(t.pub.choice).toMatchObject({ kind: 'wager', wager: 2 });
-    for (const t of [one, tie, win]) expect(nets(t)[t.pub.turn!.pawn]).toBe(1);
+    for (const [t, coins] of [[tie, 60], [win, 70]] as const) {
+      covered(t, 'bet/10');
+      expect([cash(t), t.pub.choice?.kind, nets(t)[t.pub.turn!.pawn]]).toEqual([coins, 'wager', 1]);
+      expect(paid(t, 'refund')).toEqual([]);
+    }
   });
 
-  it('can be kept, and is asked again for the next loss, even the last one', () => {
+  it('is the player’s choice for every bet, even the last one', () => {
     const t = inside({ nets: [1, 0] }, [LOSE, LOSE, LOSE]);
     t.answer('bet/10');
-    t.answer('keep');
     expect([cash(t), nets(t)[t.pub.turn!.pawn]]).toEqual([50, 1]);
     t.answer('bet/10');
-    t.answer('keep');
-    t.answer('bet/10');
-    expect(t.me(t.mover).choice).toMatchObject({ kind: 'net', lost: 10 });
-    use(t);
-    expect([cash(t), t.pub.phase]).toEqual([38, 'handoff']);
+    covered(t, 'bet/10');
+    expect([cash(t), t.pub.phase, nets(t)[t.pub.turn!.pawn]]).toEqual([38, 'handoff', 0]);
     expect(paid(t, 'refund')).toHaveLength(1);
   });
 
-  it('one net covers one loss, and exactly the named copy goes', () => {
+  it('one net covers one loss, and only the copy that was offered can be named', () => {
     const t = inside({ nets: [2, 1] }, [LOSE, LOSE]);
-    t.answer('bet/10');
-    const [first, second] = t.play.inv.bags[t.pub.turn!.pawn];
-    expect(options(t)).toEqual([`use/${first.uid}`, `use/${second.uid}`, 'keep']);
-    t.answer(`use/${second.uid}`);
-    expect(t.play.inv.bags[t.pub.turn!.pawn]).toEqual([first]);
-    // The same loss can't be claimed twice.
-    expect(t.pub.choice?.kind).toBe('wager');
-    t.answer('bet/10');
-    t.answer(`use/${first.uid}`);
+    const { pawn } = t.pub.turn!;
+    const [first, second] = t.play.inv.bags[pawn];
+    const [mates] = t.play.inv.bags[pawn ^ 1];
+    expect(options(t)).toEqual([5, 10, 15, 60].flatMap((n) => [`bet/${n}`, `bet/${n}/${first.uid}`]));
+    for (const { uid } of [second, mates, { uid: 0 }, { uid: 999 }]) expect(t.say(t.mover, `bet/10/${uid}`)).toEqual(no('invalid_option'));
+    covered(t, 'bet/10');
+    expect(t.play.inv.bags[pawn]).toEqual([second]);
+    expect(t.say(t.mover, `bet/10/${first.uid}`)).toEqual(no('invalid_option'));
+    covered(t, 'bet/10');
     expect(paid(t, 'refund').map((e) => e.amount)).toEqual([5, 5]);
     expect(nets(t).reduce((a, b) => a + b)).toBe(1);
   });
 
   it('an all-in loss goes on with the refund, and ends without it', () => {
     const t = inside({ cash: 9, nets: [1, 0] }, [LOSE, WIN]);
-    t.answer('bet/9');
     const without = t.with(() => {});
-    without.answer('keep');
+    without.answer('bet/9');
     expect([cash(without), without.pub.phase]).toEqual([3, 'handoff']);
-    use(t);
+    covered(t, 'bet/9');
     expect([cash(t), options(t)]).toEqual([4, ['bet/4', 'leave']]);
   });
 
-  it('has to be in the moving pawn’s bag, so a teammate’s has to be passed over first', () => {
+  it('has to be in the moving pawn’s bag, so a teammate’s has to be passed over before the bet', () => {
     const t = inside({ nets: [0, 1] }, [LOSE]);
     const { pawn } = t.pub.turn!;
-    t.answer('bet/10');
-    expect(options(t)).toEqual(['keep']);
+    expect(options(t)).toEqual(['bet/5', 'bet/10', 'bet/15', 'bet/60']);
     const old = idOf(t.play);
     const uid = t.play.inv.bags[pawn ^ 1][0].uid;
-    expect(t.say(t.mover, `use/${uid}`)).toEqual(no('invalid_option'));
+    expect(t.say(t.mover, `bet/10/${uid}`)).toEqual(no('invalid_option'));
     expect(t.send(pawn ^ 1, ITEM.safetyNet)).toEqual(ok);
-    expect(t.try(t.mover, { type: 'answer', choiceId: old, option: 'keep' })).toEqual(no('stale'));
-    t.answer(`use/${uid}`);
+    expect(t.try(t.mover, { type: 'answer', choiceId: old, option: 'bet/10' })).toEqual(no('stale'));
+    t.answer(`bet/10/${uid}`);
     expect([cash(t), nets(t).reduce((a, b) => a + b)]).toEqual([55, 0]);
   });
 
   it('works on credit, not for stars', () => {
     const t = onCredit({ cash: -4, face: 4, nets: [1, 0] }, LOSE);
-    t.answer('credit/1/5');
-    expect([cash(t), t.me(t.mover).choice!.kind]).toEqual([-9, 'net']);
-    use(t);
+    const { uid } = t.play.inv.bags[t.pub.turn!.pawn][0];
+    // Not for 1 coin, like everywhere else.
+    expect(options(t).filter((o) => o.startsWith('credit/1/'))).toEqual(['credit/1/1', ...[2, 3, 4, 5].flatMap((n) => [`credit/1/${n}`, `credit/1/${n}/${uid}`])]);
+    covered(t, 'credit/1/5');
     expect([cash(t), t.play.ledger.creditUsed[t.pub.turn!.team], t.play.visit]).toEqual([-7, true, null]);
+    agrees(t);
     const star = invited(2, [prizeAt(1, 2)], { nets: [1, 0] });
-    star.answer('vaults/2');
-    star.answer('pick/0');
-    expect(star.pub.choice?.kind).toBe('again');
+    expect(options(star)).toEqual(['vaults/2', 'vaults/3', 'decline']);
   });
 
-  it('the room is never told that somebody holds one, until it is used', () => {
-    const t = inside({ nets: [1, 0] }, [LOSE]);
-    const others = t.pub.players.filter((p) => p.team !== t.pub.turn!.team).map((p) => p.id);
-    t.answer('bet/10');
-    expect(t.pub.choice).toEqual({ kind: 'between', playerId: t.mover, playerIds: [t.mover], pawn: t.pub.turn!.pawn, cover: false });
-    for (const sent of [t.pub, ...others.map((id) => t.me(id))]) expect(JSON.stringify([sent, null]).replace(/"shops":\[.*?\]\}\]/, '')).not.toMatch(/Safety|"net"|"back"|"lost"/);
-    for (const id of others) expect(t.me(id).choice).toBeNull();
-    use(t);
-    expect(t.events.at(-1)).toMatchObject({ type: 'refund', coins: 5 });
+  // Holding a net, or having it ready, may not show before it pays out (Q377). A Shield is the other item in the bag.
+  describe('nobody else can tell that a team holds one', () => {
+    /** All that the room and the other teams are sent. The clock and version only count what was pressed. */
+    const seen = (t: Table) => {
+      const { team } = t.pub.turn!;
+      const { serverNow, version, ...room } = t.pub;
+      return structuredClone([room, ...room.players.filter((p) => p.team !== team).map((p) => t.me(p.id))]);
+    };
+    /** What they see at every moment of a visit: as it happens, once the screens are done, and after a restart. */
+    const watch = (t: Table, bets: string[], cover: boolean) => {
+      const shots = [seen(t)];
+      for (const bet of bets) {
+        const found = cover ? options(t).find((o) => o.startsWith(`${bet}/`)) : undefined;
+        t.answer(found ?? bet);
+        shots.push(seen(t));
+        t.show();
+        shots.push(seen(t), seen(t.restarted()));
+      }
+      return shots;
+    };
+    type Bag = (item: number) => Record<number, number[]>;
+    const visit = (cash: number, rolls: Range[], carry: Bag, game = 2) => (item: number) =>
+      atFork({ cash }, (x) => {
+        const { pawn } = x.pub.turn!;
+        const bags = Object.entries(carry(item)).map(([mate, ids]) => [pawn ^ Number(mate), ids]);
+        return fix(fix(x.carrying(Object.fromEntries(bags)), 'casino', [gameAt(game), UNINVITED, ...rolls]), 'credit', [ANY, rolls[0]]);
+      });
+    const own: Bag = (item) => ({ 0: [item] });
+    const mates: Bag = (item) => ({ 1: [item] });
+
+    it.each<[string, ReturnType<typeof visit>, string[]]>([
+      ['5 of 10 lost, with another bet to come', visit(10, [LOSE, LOSE], own), ['p29', 'bet/5']],
+      ['5 of 10 lost, then leaving', visit(10, [LOSE], own), ['p29', 'bet/5', 'leave']],
+      ['everything lost', visit(10, [LOSE], own), ['p29', 'bet/10']],
+      ['the third bet lost', visit(60, [WIN, LOSE, LOSE], own), ['p29', 'bet/5', 'bet/5', 'bet/5']],
+      ['credit lost', visit(-4, [LOSE], own), ['p29', 'credit/1/5']],
+      ['one in the teammate’s bag', visit(10, [LOSE], mates), ['p29', 'bet/10']],
+      ['one in each bag', visit(60, [LOSE, LOSE, LOSE], (item) => ({ 0: [item], 1: [item] })), ['p29', 'bet/5', 'bet/10', 'bet/15']],
+    ])('when it isn’t used: %s', (_, start, answers) => {
+      const [shield, net] = [ITEM.shield, ITEM.safetyNet].map((item) => watch(start(item), answers, false));
+      expect(net).toEqual(shield);
+    });
+
+    it.each<[string, ReturnType<typeof visit>, string[]]>([
+      ['a win', visit(60, [WIN, WIN, WIN], own), ['p29', 'bet/5', 'bet/65', 'bet/15']],
+      ['a tie', visit(60, [TIE], own, 0), ['p29', 'bet/60']],
+      ['credit won', visit(-4, [WIN], own), ['p29', 'credit/4/5']],
+    ])('when it is ready but the bet doesn’t lose: %s', (_, start, answers) => {
+      const [shield, net] = [ITEM.shield, ITEM.safetyNet].map((item) => watch(start(item), answers, true));
+      expect(net).toEqual(shield);
+    });
+
+    it('until it pays, when everyone is told', () => {
+      const [shield, net] = [ITEM.shield, ITEM.safetyNet].map((item) => watch(visit(10, [LOSE], own)(item), ['p29', 'bet/10'], true));
+      // The same up to the moment of the bet.
+      expect(net.slice(0, 4)).toEqual(shield.slice(0, 4));
+      expect(net.at(-1)).not.toEqual(shield.at(-1));
+      const t = visit(10, [LOSE], own)(ITEM.safetyNet);
+      t.answer('p29');
+      covered(t, 'bet/10');
+      expect(t.events.at(-1)).toMatchObject({ type: 'refund', coins: 5 });
+    });
+
+    it('but the team’s own player is offered it', () => {
+      const t = visit(10, [LOSE], own)(ITEM.safetyNet);
+      t.answer('p29');
+      expect(t.me(t.mover).choice!.options).toEqual(['bet/5', 'bet/5/1', 'bet/10', 'bet/10/1']);
+      expect(t.pub.choice).not.toHaveProperty('options');
+      for (const p of t.pub.players) if (p.id !== t.mover) expect(t.me(p.id).choice).toBeNull();
+    });
   });
 
   // ---------- when it is sold ----------
@@ -727,28 +784,134 @@ describe('Safety Net', () => {
     expect(t.events).toContainEqual({ type: 'shop', shop: 'southShop', open: false });
   });
 
-  it('as a free item near the end, needs the other pawn close enough to the casino', () => {
-    // Round 19 of 20: each team has one more turn, taken by its other pawn.
+  it('isn’t sold when the only turn left can’t get to the casino (Q254)', () => {
+    // As reviewed: turn 38 of 40, a 1 rolled at p44, 7 coins, every other pawn at Start, empty bags, the real stock of seed 1.
+    const base = setUp({ at: 'p44', face: 1, star: 't7', turn: 38, cash: 7 });
+    const t = base.with((play) => {
+      const { pawn } = base.pub.turn!;
+      play.race.pawns = play.race.pawns.map((_, p) => (p === pawn ? 'p44' : START));
+      play.race.trails = play.race.pawns.map((space) => [space]);
+      play.inv.bags = play.inv.bags.map(() => []);
+      play.turn.before = sceneNow(play);
+    });
+    t.roll();
+    expect(t.play.inv.shelves.southShop).toContainEqual({ id: ITEM.safetyNet, left: 2 });
+    const { choice } = t.me(t.mover);
+    expect(choice).toMatchObject({ kind: 'shop', shop: 'southShop' });
+    expect(choice!.kind === 'shop' && choice!.offers.map((o) => o.item)).not.toContain(ITEM.safetyNet);
+    expect(t.say(t.mover, `buy/${ITEM.safetyNet}`)).toEqual(no('invalid_option'));
+  });
+
+  describe('with one turn left', () => {
     const near = fewestSteps('p28');
-    const spaces = (Object.keys(near) as SpaceId[]).filter((s) => near[s] <= 8);
-    expect(new Set(spaces.map((s) => near[s]))).toEqual(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]));
-    const base = setUp({ at: 'A', face: 1, star: 't7', round: 19 });
+    /** A space this many steps before the casino fork. */
+    const away = (steps: number) => (Object.keys(near) as SpaceId[]).find((s) => near[s] === steps && s !== 'p44')!;
+    // Round 19 of 20: each team has one more turn, taken by its other pawn.
+    const base = setUp({ at: 'p44', face: 1, star: 't7', turn: 38 });
     const { pawn } = base.pub.turn!;
-    const ask = (mate: SpaceId, change: (play: Table['play']) => void = () => {}) =>
-      worthHaving(
-        base.with((play) => {
-          play.race.pawns[pawn ^ 1] = mate;
-          play.inv.bags = play.inv.bags.map(() => []);
-          change(play);
-        }).play,
-        ITEM.safetyNet,
-      );
-    for (const s of spaces) expect(ask(s), s).toBe(near[s] <= 5);
-    const far = spaces.find((s) => near[s] === 8)!;
-    expect(ask(far, (play) => play.inv.bags[0].push({ uid: 99, id: ITEM.stride, since: 1 }))).toBe(true);
-    // With another turn after that one there is always time.
-    const early = setUp({ at: 'A', face: 1, star: 't7', round: 18 });
-    expect(worthHaving(early.with((play) => void ((play.race.pawns = play.race.pawns.map(() => far)), (play.inv.bags = play.inv.bags.map(() => [])))).play, ITEM.safetyNet)).toBe(true);
+    /** The rival pawn that moves in between. */
+    const rival = base.with((play) => void (play.turn.turnId = 39)).pub.turn!.pawn;
+    interface Case {
+      mate?: SpaceId;
+      at?: SpaceId;
+      left?: number;
+      bags?: Record<number, number[]>;
+      coins?: number;
+      shelf?: number[];
+      change?: (play: Table['play']) => void;
+    }
+    /** Beside the South shop by default. Without steps left it is a free item. */
+    const ask = ({ mate = away(9), at = 'p44', left = 1, bags = {}, coins = 7, shelf = [], change = () => {} }: Case) => {
+      const t = base.with((play) => {
+        play.race.pawns = play.race.pawns.map((_, p) => (p === pawn ? at : p === (pawn ^ 1) ? mate : away(9)));
+        play.race.trails = play.race.pawns.map((space) => [space]);
+        play.inv.bags = play.inv.bags.map((_, p) => (bags[p] ?? []).map((id, i) => ({ uid: 900 + 10 * p + i, id, since: 1 })));
+        play.inv.shelves.southShop = [ITEM.safetyNet, ...shelf].map((id) => ({ id, left: 1 }));
+        play.turn.stepsLeft = left;
+        play.turn.walking = true;
+        play.ledger.cash[pawn >> 1] = coins;
+        change(play);
+      });
+      const coupon = bags[pawn]?.includes(ITEM.loyaltyCard);
+      return left ? worthHaving(t.play, ITEM.safetyNet, coupon ? 3 : 7, 'southShop') : worthHaving(t.play, ITEM.safetyNet);
+    };
+
+    it('the other pawn has to be close enough for its roll, whether it is bought or free', () => {
+      for (const left of [0, 1]) for (let n = 0; n <= 9; n++) expect(ask({ mate: away(n), left }), `${n} steps, ${left} left`).toBe(n <= 5);
+      // What already waits for that roll counts.
+      expect(ask({ mate: away(9), change: (play) => void (play.inv.bonus[pawn ^ 1] = 4) })).toBe(true);
+      expect(ask({ mate: away(5), change: (play) => void (play.inv.bonus[pawn ^ 1] = -2) })).toBe(false);
+      expect([2, 3].map((n) => ask({ mate: away(n), change: (play) => void (play.inv.tripped[pawn ^ 1] = true) }))).toEqual([true, false]);
+    });
+
+    it('an item helps from either bag, but only if it gets the pawn there', () => {
+      for (const p of [pawn, pawn ^ 1]) {
+        expect([7, 8].map((n) => ask({ mate: away(n), bags: { [p]: [ITEM.stride] } }))).toEqual([true, false]);
+        expect(ask({ bags: { [p]: [ITEM.doubleDice] } })).toBe(true);
+        expect(ask({ bags: { [p]: [ITEM.switcheroo] } })).toBe(true);
+        // A Tripwire caps those as well.
+        expect(ask({ mate: away(7), bags: { [p]: [ITEM.doubleDice] }, change: (play) => void (play.inv.tripped[pawn ^ 1] = true) })).toBe(false);
+        // These never add a step.
+        expect(ask({ bags: { [p]: [ITEM.shield, ITEM.perfectSix, ITEM.brakes] } })).toBe(false);
+        // Portal goes to where this walk ends.
+        expect(ask({ bags: { [p]: [ITEM.portal] } })).toBe(false);
+        expect(ask({ at: away(3), left: 0, bags: { [p]: [ITEM.portal] } })).toBe(true);
+      }
+    });
+
+    it('an item on the shelf helps only if both can be paid for', () => {
+      expect([10, 11].map((coins) => ask({ mate: away(7), shelf: [ITEM.stride], coins }))).toEqual([false, true]);
+      // The Loyalty Card makes the net cost 3.
+      expect([6, 7].map((coins) => ask({ mate: away(7), shelf: [ITEM.stride], coins, bags: { [pawn]: [ITEM.loyaltyCard] } }))).toEqual([false, true]);
+      expect(ask({ mate: away(8), shelf: [ITEM.stride], coins: 60 })).toBe(false);
+      expect(ask({ shelf: [ITEM.shield, ITEM.payday, ITEM.remoteLever], coins: 60 })).toBe(false);
+    });
+
+    it('a walk that can still end on an Item space may bring one', () => {
+      const ends = (left: number) => {
+        let at: SpaceId[] = ['p44'];
+        for (let i = 0; i < left; i++) at = [...new Set(at.flatMap((s) => exitsFrom(base.play.race.board, s)))];
+        return at.map(kindOf);
+      };
+      // Double Dice and a Relay Baton make rolls of up to 16.
+      const toItem = Array.from({ length: 15 }, (_, i) => i + 1).find((n) => ends(n).includes('item'))!;
+      expect(toItem).toBeGreaterThan(1);
+      expect(ask({ left: toItem, coins: 7 })).toBe(true);
+    });
+
+    it('a rival’s item counts by what any item could do, never by which it is', () => {
+      const verdicts = (place: SpaceId) => [ITEM.shield, ITEM.switcheroo, ITEM.gust, ITEM.stride].map((id) => ask({ bags: { [rival]: [id] }, change: (play) => void ((play.race.pawns[rival] = place), (play.race.trails[rival] = [place])) }));
+      // It could swap the pawn to where it stands itself.
+      expect(verdicts(away(4))).toEqual([true, true, true, true]);
+      expect(verdicts(away(9))).toEqual([false, false, false, false]);
+      // With empty bags it can't.
+      expect(ask({ change: (play) => void (play.race.pawns[rival] = away(4)) })).toBe(false);
+      // Or push it back to before the fork.
+      const back = (id?: number) => ask({ mate: 'p29', bags: id === undefined ? {} : { [rival]: [id] }, change: (play) => void (play.race.trails[pawn ^ 1] = ['p28', 'p29']) });
+      expect([back(), back(ITEM.shield), back(ITEM.gust)]).toEqual([false, true, true]);
+    });
+
+    it('a debt that can’t be paid by then leaves nothing to bet', () => {
+      const owing = (coins: number, used: boolean, bags = {}) => ask({ mate: away(0), left: 0, coins, bags, change: (play) => void (play.ledger.creditUsed[pawn >> 1] = used) });
+      expect([owing(-9, true), owing(-9, false), owing(-3, true), owing(-4, true), owing(-9, true, { [pawn]: [ITEM.heist] })]).toEqual([false, true, true, false, true]);
+    });
+
+    it('with another turn after that one it stays on offer', () => {
+      const early = setUp({ at: 'p44', face: 1, star: 't7', turn: 36 });
+      const far = early.with((play) => void ((play.race.pawns = play.race.pawns.map(() => away(9))), (play.inv.bags = play.inv.bags.map(() => []))));
+      expect(worthHaving(far.play, ITEM.safetyNet)).toBe(true);
+    });
+  });
+
+  it('one coin can be won up to five on the last walk, lost, and half of it caught after a restart', () => {
+    const t = inside({ cash: 1, nets: [1, 0], rest: { round: 20, last: true } }, [WIN, LOSE], { game: 3 });
+    expect(options(t)).toEqual(['bet/1']);
+    t.answer('bet/1');
+    expect(cash(t)).toBe(5);
+    const back = t.restarted();
+    covered(back, 'bet/5');
+    expect([cash(back), options(back)]).toEqual([2, ['bet/2', 'leave']]);
+    agrees(back);
   });
 
   /** The last walk of all, standing `left` steps from the end, beside no shop. */
@@ -769,8 +932,9 @@ describe('Safety Net', () => {
 
   it('on the last walk, needs the casino road, something to lose, and a loss that older ones don’t cover', () => {
     expect([lastWalk('c', 2, 20, 0), lastWalk('c', 1, 20, 0), lastWalk('p28', 1, 20, 0), lastWalk('p29', 6, 20, 0)]).toEqual([true, false, true, false]);
-    // A single coin could be won up to five, and then lost.
-    expect([0, 1, 2, 3].map((coins) => lastWalk('p28', 1, coins, 0))).toEqual([false, false, true, true]);
+    // A single coin can't be refunded, but it could be won up to five and then lost, even twice.
+    expect([0, 1, 2, 3].map((coins) => lastWalk('p28', 1, coins, 0))).toEqual([false, true, true, true]);
+    expect([lastWalk('p28', 1, 1, 1), lastWalk('p28', 1, 1, 2)]).toEqual([true, false]);
     expect([0, 1, 2].map((held) => lastWalk('p28', 1, 60, held))).toEqual([true, true, true]);
     expect([lastWalk('p28', 1, 60, 3), lastWalk('p28', 1, 2, 1), lastWalk('p28', 1, 2, 2)]).toEqual([false, true, false]);
     // On credit there is one bet: of 5 with room for it, but never of more than 1 at 9 in debt.
@@ -942,10 +1106,13 @@ describe('every decision at the casino', () => {
       return { t, option: 'risk' };
     },
     credit: () => ({ t: onCredit({ cash: -4, face: 2 }, LOSE), option: 'credit/4/5' }),
-    net: () => {
+    'covered wager': () => {
       const t = inside({ nets: [1, 0] }, [LOSE, WIN]);
-      t.answer('bet/10');
-      return { t, option: options(t)[0] };
+      return { t, option: options(t).find((o) => o.startsWith('bet/10/'))! };
+    },
+    'covered credit': () => {
+      const t = onCredit({ cash: -4, face: 2, nets: [1, 0] }, LOSE);
+      return { t, option: options(t).find((o) => o.startsWith('credit/4/5/'))! };
     },
   };
   const names = Object.keys(DECISIONS);
@@ -1157,9 +1324,11 @@ describe('what the casino scenarios promise', () => {
       finish(stars);
 
       goIn(net);
-      net.answer('bet/5');
-      expect(net.me(net.mover).choice?.kind).toBe('net');
-      expect(options(net)).toHaveLength(i % 3 === 1 ? 1 : 2);
+      // The first bet loses, with the net at hand or with the teammate.
+      const cover = options(net).find((o) => o.startsWith('bet/5/'));
+      expect(!!cover).toBe(i % 3 !== 1);
+      net.answer(cover ?? 'bet/5');
+      expect(cash(net)).toBe(cover ? 37 : 35);
       finish(net);
 
       expect(credit.pub.choice?.kind).toBe(i < 2 ? 'credit' : undefined);

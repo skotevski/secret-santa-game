@@ -2,7 +2,7 @@ import { distancesTo } from '../src/shared/board';
 import type { MatchPublicState } from '../src/shared/match';
 
 /** For tests and the demo only: the answer to each kind of decision that changes nothing, or as little as it can. */
-const NOTHING: Record<string, string> = { star: 'pass', lever: 'pass', walk: 'walk', shop: 'leave', item: 'pass', defend: 'take', invite: 'decline', vault: 'pick/0', swap: 'keep', again: 'stop', between: 'keep' };
+const NOTHING: Record<string, string> = { star: 'pass', lever: 'pass', walk: 'walk', shop: 'leave', item: 'pass', defend: 'take', invite: 'decline', vault: 'pick/0', swap: 'keep', again: 'stop' };
 
 /**
  * For tests and the demo only: the road that brings the pawn to the star soonest, and no to everything else.

@@ -233,6 +233,9 @@ button.gb-vault { cursor: pointer; }
 .gb-vault.star { background: #1c7a50; }
 .gb-stake { display: flex; align-items: center; justify-content: center; gap: 0.4em; font-weight: 800; }
 .gb-stake .btn { min-width: 2.8em; min-height: 2.8em; }
+.gb-net { display: flex; align-items: center; gap: 0.7em; min-height: 3em; margin: 0.6em 0; text-align: left; font-weight: 800; }
+.gb-net input { flex: none; width: 1.7em; height: 1.7em; }
+.gb-net small { display: block; font-weight: 400; opacity: 0.8; }
 .gb-way .gb-door { color: #7c1431; }
 
 /* ---------- the 84-space board ---------- */

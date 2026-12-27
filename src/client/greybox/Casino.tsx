@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { STOPS } from '../../shared/board';
-import { CASINO_GAMES, CASINO_RULES, CREDIT_RISKS, stakeLadder } from '../../shared/casino';
+import { CASINO_GAMES, CASINO_RULES, CREDIT_RISKS, netReturns, stakeLadder } from '../../shared/casino';
 import { ITEM } from '../../shared/items';
 import type { CasinoDecision, MatchDecision, MatchPrivateState, MatchPublicState } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
@@ -12,10 +12,10 @@ import { coinsText, doorText, eventText, signless, SIMULATED, starsText } from '
 /** The casino on both screens: what the room follows on the TV, and what the player decides on the phone. */
 
 type Question = NonNullable<MatchPrivateState['choice']>;
-type CasinoQuestion = Extract<Question, { kind: CasinoDecision['kind'] | 'net' }>;
+type CasinoQuestion = Extract<Question, { kind: CasinoDecision['kind'] }>;
 type CasinoMoment = Extract<TurnEvent, { type: 'casino' | 'casinoGame' | 'invite' | 'wager' | 'opened' | 'starWager' | 'refund' | 'ticket' }>;
 
-const QUESTIONS: string[] = ['wager', 'invite', 'vault', 'swap', 'again', 'credit', 'net'] satisfies CasinoQuestion['kind'][];
+const QUESTIONS: string[] = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] satisfies CasinoQuestion['kind'][];
 const MOMENTS: string[] = ['casino', 'casinoGame', 'invite', 'wager', 'opened', 'starWager', 'refund', 'ticket'] satisfies CasinoMoment['type'][];
 export const isCasinoQuestion = (choice: Question): choice is CasinoQuestion => QUESTIONS.includes(choice.kind);
 export const isCasinoEvent = (event: TurnEvent): event is CasinoMoment => MOMENTS.includes(event.type);
@@ -166,8 +166,6 @@ function casinoCard(choice: MatchDecision, coins: number, stars: number): { titl
       return { title: `They have ${starsText(stars)}. One more bet?`, body: <p>Two vaults, for exactly one star either way.</p> };
     case 'credit':
       return { title: 'One bet on credit', body: <p>The team owes {coinsText(-coins)}. It can bet up to {coinsText(choice.most)}, and never owe more than {-CASINO_RULES.debtFloor}.</p> };
-    case 'between':
-      return { title: 'At the casino', body: <p>Deciding what to do next.</p> };
     default:
       return null;
   }
@@ -187,9 +185,9 @@ export function CasinoAnswer({ s, me, choice, disabled, onAnswer }: { s: MatchPu
   );
   switch (choice.kind) {
     case 'wager':
-      return <Wager s={s} choice={choice} coins={coins} disabled={disabled} onAnswer={onAnswer} forMate={forMate} />;
+      return <Wager s={s} me={me} choice={choice} coins={coins} disabled={disabled} onAnswer={onAnswer} forMate={forMate} />;
     case 'credit':
-      return <Credit choice={choice} coins={coins} disabled={disabled} onAnswer={onAnswer} forMate={forMate} />;
+      return <Credit s={s} me={me} choice={choice} coins={coins} disabled={disabled} onAnswer={onAnswer} forMate={forMate} />;
     case 'invite':
       return (
         <div data-testid="invite-choice">
@@ -244,39 +242,54 @@ export function CasinoAnswer({ s, me, choice, disabled, onAnswer }: { s: MatchPu
           </div>
         </div>
       );
-    case 'net': {
-      const nets = choice.options.filter((o) => o.startsWith('use/'));
-      return (
-        <div data-testid="net-choice">
-          {forMate}
-          <p className="big">You lost {coinsText(choice.lost)}</p>
-          <p className="muted">
-            {nets.length
-              ? `A Safety Net gives ${choice.back} of them back.`
-              : `Your other pawn carries a Safety Net, which would give ${choice.back} of them back. It has to be passed to this pawn first, further down this page.`}
-          </p>
-          <div className="gb-buttons">
-            {nets.length > 0 && answer(nets[0], 'Use the Safety Net', `Get ${coinsText(choice.back)} back`, `net-${ITEM.safetyNet}`, true)}
-            {answer('keep', nets.length ? 'Keep it for later' : 'Carry on without it', null, 'keep-net')}
-          </div>
-        </div>
-      );
-    }
   }
+}
+
+/** The Safety Net that would cover a bet with this answer, as it is written in `options`. */
+const netFor = (options: string[], bet: string) => options.find((o) => o.startsWith(`${bet}/`));
+
+/**
+ * Whether to use a Safety Net if the bet loses (Q377). Only this phone shows it: the room hears of a net once it pays.
+ * `needed` is whether any bet here could use one.
+ */
+function NetChoice({ s, me, needed, options, on, disabled, onChange }: { s: MatchPublicState; me: MatchPrivateState; needed: boolean; options: string[]; on: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  if (!needed) return null;
+  if (options.some((o) => /^(bet\/\d+|credit\/\d+\/\d+)\/\d+$/.test(o)))
+    return (
+      <label className="gb-net">
+        <input type="checkbox" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} data-testid="use-net" />
+        <span>
+          Use a Safety Net if this loses
+          <small>You get half of the bet back, and keep the net if you don’t lose. Only your team can see this.</small>
+        </span>
+      </label>
+    );
+  // A net in the other bag can still be passed over, if this is the team's own turn.
+  const other = s.turn?.team === me.team && me.bags.find((b) => b.pawn !== s.turn!.pawn && b.items.some((i) => i.item === ITEM.safetyNet));
+  if (!other) return null;
+  return (
+    <p className="muted" data-testid="net-elsewhere">
+      Your other pawn carries a Safety Net. To use it, {other.playerId === me.playerId ? 'pass it over further down this page' : `ask ${nameOf(s, other.playerId)} to pass it over`} before you bet.
+    </p>
+  );
 }
 
 /** The team’s coins after a bet, either way. */
 const outcome = (won: number, lost: number) => `Up to ${signless(won)}, or down to ${signless(lost)}`;
 
-function Wager({ s, choice, coins, disabled, onAnswer, forMate }: { s: MatchPublicState; choice: Extract<CasinoQuestion, { kind: 'wager' }>; coins: number; disabled: boolean; onAnswer: (option: string) => void; forMate: ReactNode }) {
+function Wager({ s, me, choice, coins, disabled, onAnswer, forMate }: { s: MatchPublicState; me: MatchPrivateState; choice: Extract<CasinoQuestion, { kind: 'wager' }>; coins: number; disabled: boolean; onAnswer: (option: string) => void; forMate: ReactNode }) {
   const [sure, setSure] = useState(false);
-  const { game, wager, stakes } = choice;
+  const [net, setNet] = useState(false);
+  const { game, wager, stakes, options } = choice;
   const { name, pays } = CASINO_GAMES[game];
+  const covered = (stake: number) => (net ? netFor(options, `bet/${stake}`) : undefined);
+  const place = (stake: number) => onAnswer(covered(stake) ?? `bet/${stake}`);
+  const useNet = <NetChoice s={s} me={me} needed={stakes.some((stake) => netReturns(stake) > 0)} options={options} on={net} disabled={disabled} onChange={setNet} />;
   const bet = (stake: number, label: string, press: () => void, testId: string) => (
     <button key={stake} className="btn huge" disabled={disabled} onClick={press} data-testid={testId}>
       {label}
       <small>
-        {outcome(coins + stake * pays, coins - stake)}
+        {outcome(coins + stake * pays, coins - stake + (covered(stake) ? netReturns(stake) : 0))}
       </small>
     </button>
   );
@@ -285,8 +298,9 @@ function Wager({ s, choice, coins, disabled, onAnswer, forMate }: { s: MatchPubl
       <div data-testid="all-in">
         <p className="big">Bet everything?</p>
         <p className="muted">These are your whole team’s coins.</p>
+        {useNet}
         <div className="gb-buttons">
-          {bet(coins, `Bet all ${coins}`, () => onAnswer(`bet/${coins}`), 'bet-all')}
+          {bet(coins, `Bet all ${coins}`, () => place(coins), 'bet-all')}
           <button className="btn wide" onClick={() => setSure(false)} data-testid="not-all">
             Go back
           </button>
@@ -305,13 +319,16 @@ function Wager({ s, choice, coins, disabled, onAnswer, forMate }: { s: MatchPubl
       <p className="muted">
         Bet {wager} of up to {CASINO_RULES.wagers}.{wager === 1 && ' You have to make this one.'}
       </p>
+      {useNet}
       <div className="gb-buttons">
         {stakes.map((stake) => {
           const all = stake === coins;
           const size = sizes[ladder.indexOf(stake)];
-          return bet(stake, all ? `All in: ${stake}` : `${size} bet: ${stake}`, all && stakes.length > 1 ? () => setSure(true) : () => onAnswer(`bet/${stake}`), `bet-${stake}`);
+          // Betting everything takes a second press, unless it is the only thing the player may do.
+          const only = stakes.length === 1 && !options.includes('leave');
+          return bet(stake, all ? `All in: ${stake}` : `${size} bet: ${stake}`, all && !only ? () => setSure(true) : () => place(stake), `bet-${stake}`);
         })}
-        {choice.options.includes('leave') && (
+        {options.includes('leave') && (
           <button className="btn huge" disabled={disabled} onClick={() => onAnswer('leave')} data-testid="leave-casino">
             Leave with {coinsText(coins)}
           </button>
@@ -321,8 +338,10 @@ function Wager({ s, choice, coins, disabled, onAnswer, forMate }: { s: MatchPubl
   );
 }
 
-function Credit({ choice, coins, disabled, onAnswer, forMate }: { choice: Extract<CasinoQuestion, { kind: 'credit' }>; coins: number; disabled: boolean; onAnswer: (option: string) => void; forMate: ReactNode }) {
+function Credit({ s, me, choice, coins, disabled, onAnswer, forMate }: { s: MatchPublicState; me: MatchPrivateState; choice: Extract<CasinoQuestion, { kind: 'credit' }>; coins: number; disabled: boolean; onAnswer: (option: string) => void; forMate: ReactNode }) {
   const [stake, setStake] = useState(choice.most);
+  const [net, setNet] = useState(false);
+  const covered = (pays: number) => (net ? netFor(choice.options, `credit/${pays}/${stake}`) : undefined);
   return (
     <div data-testid="credit-choice">
       {forMate}
@@ -336,13 +355,14 @@ function Credit({ choice, coins, disabled, onAnswer, forMate }: { choice: Extrac
           </button>
         ))}
       </div>
+      <NetChoice s={s} me={me} needed={netReturns(choice.most) > 0} options={choice.options} on={net} disabled={disabled} onChange={setNet} />
       <p className="muted">Now choose how much risk. The game is drawn after that, and its result is made up for now.</p>
       <div className="gb-buttons">
         {CREDIT_RISKS.map(({ pays, name, odds }) => (
-          <button key={pays} className="btn huge" disabled={disabled} onClick={() => onAnswer(`credit/${pays}/${stake}`)} data-testid={`credit-${pays}`}>
+          <button key={pays} className="btn huge" disabled={disabled} onClick={() => onAnswer(covered(pays) ?? `credit/${pays}/${stake}`)} data-testid={`credit-${pays}`}>
             {name}: +{pays * stake}
             <small>
-              {odds} · {outcome(coins + pays * stake, coins - stake)}
+              {odds} · {outcome(coins + pays * stake, coins - stake + (covered(pays) ? netReturns(stake) : 0))}
             </small>
           </button>
         ))}

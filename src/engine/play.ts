@@ -34,8 +34,7 @@ export type Pending =
   /** At the casino. What it is about is in `Play.visit`. */
   | { kind: CasinoStep };
 
-/** `net` is whether to use a Safety Net on the wager that was just lost. */
-export type CasinoStep = 'wager' | 'net' | 'invite' | 'vault' | 'swap' | 'again' | 'credit';
+export type CasinoStep = 'wager' | 'invite' | 'vault' | 'swap' | 'again' | 'credit';
 
 /**
  * A team at the casino, or offered a wager on credit where it stands. It is settled completely before the pawn takes
@@ -56,8 +55,6 @@ export interface Visit {
   draws: number[];
   /** Coin wagers made. */
   wagers: number;
-  /** What the last wager cost, for a Safety Net. */
-  lost: number;
   /** The star wager in progress. */
   vaults: Vaults | null;
 }

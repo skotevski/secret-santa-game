@@ -86,6 +86,12 @@ export function restock(inv: Inventory, round: number, rounds: number, seed: num
   return true;
 }
 
+/** Everything an Item space could offer in this round. */
+export function freeItems(round: number, rounds: number): ItemId[] {
+  const tier = Math.min(2, Math.floor(((round - 1) * 3) / rounds));
+  return [...COMMON_ITEMS, ...SHOPS.flatMap((shop) => SHELVES[shop].slice(0, TIER_SIZE * (tier + 1)))];
+}
+
 /**
  * Up to three different free items for an Item space. `behind` is how many stars the team trails the leader by.
  * Items that could never be used are drawn again (Q254), so near the end there can be fewer than three.
@@ -95,8 +101,7 @@ export function drawFree(
   draw: () => number,
   usable: (id: ItemId) => boolean = () => true,
 ): ItemId[] {
-  const tier = Math.min(2, Math.floor(((round - 1) * 3) / rounds));
-  const pool = [...COMMON_ITEMS, ...SHOPS.flatMap((shop) => SHELVES[shop].slice(0, TIER_SIZE * (tier + 1)))];
+  const pool = freeItems(round, rounds);
   const rare = behind >= ITEM_RULES.behindStars ? ITEM_RULES.behindBoost : 1;
   const weight = (id: ItemId) => (isPowerful(id) ? rare : ITEMS[id].price >= 7 ? 3 : 5);
   const picked: ItemId[] = [];

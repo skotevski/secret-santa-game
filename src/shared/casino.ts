@@ -52,6 +52,9 @@ export function stakesFor(starPrice: number, coins: number): number[] {
   return [...stakeLadder(starPrice).filter((stake) => stake < coins), coins];
 }
 
+/** What a Safety Net gives back of a lost stake: half, rounded down. Nothing for a single coin. */
+export const netReturns = (stake: number): number => (stake >= CASINO_RULES.netLoss ? Math.floor(stake / 2) : 0);
+
 /** The most a team can stake on credit, or 0 if it has no debt or no room left above the floor. */
 export const creditRoom = (coins: number): number => (coins < 0 ? Math.max(0, Math.min(CASINO_RULES.creditStake, coins - CASINO_RULES.debtFloor)) : 0);
 

@@ -102,14 +102,14 @@ About 45 minutes. Start each scenario with the command above, join on four phone
 
 - [ ] **S. Smallest bet** (`casino`). Roll. Before anyone answers, the TV and the phone should say "at least one bet, of 5 coins or more". The rival phones should only say who is deciding.
 - [ ] **T. Three bets** (`casino`). Go in. There should be no **Leave** button for the first bet, and one for the second and third. Bet 5 each time. After every bet the coins should change by what the TV said. After the third the pawn should walk on by itself, with the steps it had left.
-- [ ] **U. All in** (`casino`). With the second team, press **All in**. The phone should ask again. **Go back** should change nothing. Try it once more and confirm. How does the teammate feel about it?
+- [ ] **U. All in** (`casino`). With the second team, press **All in**. The phone should ask again. **Go back** should change nothing. Try it once more and confirm. A compulsory bet that is the only choice isn't asked twice. How does the teammate feel about it?
 - [ ] **V. Few coins** (`casino-low`). The first team should only be able to bet all 3 coins. The second team has none, so its pawn should walk past without a question.
 - [ ] **W. Star, three vaults** (`casino-stars`). Choose **Three vaults**, then vault 1. Vault 2 or 3 should open empty. Keep vault 1. The team should go from 2 stars to 4. Bet one more, or leave. The star's price and place on the board shouldn't change.
 - [ ] **X. Star, lost at once** (`casino-reveal`). Choose **Three vaults**, then vault 1. Vault 2 should open with the stars in it, and the team should have none left. Does everyone understand why?
 - [ ] **Y. Keep the star** (`casino-stars`). Choose **Keep the star**. A coin bet should follow, without a **Leave** button.
 - [ ] **Z. Credit** (`casino-credit`). The first team owes 4. Press **Not now**, roll, and take the casino road. The same offer should be back, now without **Not now**. Bet 2 on **Bold**. The team should end on 0 or −6, plus what its space pays. The second team owes 9, so it can only bet 1.
-- [ ] **AA. Safety Net** (`safety-net`). Bet 15 and lose. Only that phone should mention the net. The TV should say "Deciding what to do next". Use it. 7 coins should come back at once, to 32, and they can be bet.
-- [ ] **AB. The teammate's net** (`safety-net`). The second team's net is in the other bag. After the loss, the teammate passes it over, and the player uses it. Can they find how?
+- [ ] **AA. Safety Net** (`safety-net`). Tick **Use a Safety Net if this loses** and bet 15. Only that phone should mention the net until the bet loses. Then 7 coins should come back at once, to 32, and they can be bet.
+- [ ] **AB. The teammate's net** (`safety-net`). The second team's net is in the other bag. The player's phone should say who has to pass it over before the bet. Can they find how?
 - [ ] **AC. Free ticket** (`free-ticket`). The first team should win 5 coins as its turn starts, and the second should win nothing and lose nothing.
 - [ ] **AD. Last turn** (`casino-last`). The first team can use its net. The second passes the South shop, which shouldn't sell one any more.
 - [ ] **AE. Lose a phone** (`casino`). Turn on airplane mode during the first bet. The TV should wait. Press **Let … answer** and bet on the teammate's phone. For the second bet the TV should ask you again. Turn airplane mode off, and that bet should be back on the first phone.

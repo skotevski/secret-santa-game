@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q376 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 4 are merged, with physical testing of Stages 3 and 4 outstanding. Stage 5A, the casino, is [built](handoff.md#stage-5a--casino-credit-and-safety-net--built-awaiting-review) and awaits independent review.
+**Approved through Q377 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 4 are merged, with physical testing of Stages 3 and 4 outstanding. Stage 5A, the casino, is [built](handoff.md#stage-5a--casino-credit-and-safety-net--built-awaiting-review) and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -414,4 +414,4 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 Stage 5A is built. Read its [outcome and limits](handoff.md#stage-5a--casino-credit-and-safety-net--built-awaiting-review), then wait for Steve to approve it and authorise Stage 5B. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q377** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q378** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

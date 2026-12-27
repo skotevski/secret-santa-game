@@ -206,7 +206,7 @@ The period from a team's coin balance falling below zero until it returns to zer
 One opportunity per **debt episode** to risk borrowed coins. The team chooses a risk level before learning the game.
 
 **Safety Net**
-A reactive item that gives back half of one casino coin loss, rounded down. The coins can be bet again in the same **casino visit** (Q376 A).
+A reactive item that gives back half of one casino coin loss, rounded down. The player decides to use it with the bet, before knowing the result (Q377 A). The coins can be bet again in the same **casino visit** (Q376 A).
 
 **Free casino ticket**
 A Duel prize. The bank pays a bet of the smallest ordinary stake for the **team**, which keeps any profit and can't lose.

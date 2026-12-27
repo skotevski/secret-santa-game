@@ -17,10 +17,10 @@ export interface GreyboxPhone {
 /** The TV's line while it waits for the player whose turn it is. */
 const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet)| rolled \d+: | is at the .* shop$| picks a free item$)/;
 
-const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit', 'net'] as const;
+const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] as const;
 type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk' | (typeof CASINO)[number];
 /** The button that changes nothing, or as little as it can, for each kind of choice except a road or a bet. */
-const NOTHING: Record<Exclude<Stop, 'route' | 'wager'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk', invite: 'decline-star', vault: 'vault-1', swap: 'keep-vault', again: 'stop-stars', credit: 'credit-1', net: 'keep-net' };
+const NOTHING: Record<Exclude<Stop, 'route' | 'wager'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk', invite: 'decline-star', vault: 'vault-1', swap: 'keep-vault', again: 'stop-stars', credit: 'credit-1' };
 
 /** A real greybox server in its own process, so tests can stop and restart it like the host's laptop. */
 export class Greybox {

@@ -1,12 +1,13 @@
 import { kindOf, LEVERS, STAR_SITES, type BoardState, type SpaceId } from '../shared/board';
-import { CASINO_RULES, creditRoom, stakesFor } from '../shared/casino';
+import { CASINO_RULES, creditRoom, netReturns, stakesFor } from '../shared/casino';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ShopId } from '../shared/items';
 import { MATCH_RULES } from '../shared/match';
 import { GAME_PRIZE } from './foundation/games';
+import { freeItems, holds } from './foundation/inventory';
 import { available } from './foundation/ledger';
 import { fewestSteps, stepsFrom } from './foundation/reach';
 import { moveAt, nextMove, type Move } from './foundation/schedule';
-import { CASINO, netReturns } from './casino';
+import { CASINO } from './casino';
 import { currentMove, doubled, otherPawn, type Play } from './play';
 
 export const halfPrice = (price: number): number => Math.ceil(price / 2);
@@ -51,7 +52,7 @@ export function worthHaving(play: Play, id: ItemId, cost = 0, shop: ShopId | nul
   // Only an attack on a star can use a policy, so a later turn of the team's own isn't enough.
   // A Shield may have nothing left to block that the team's others can't.
   if (id === ITEM.insurance || id === ITEM.shield) return worksOnThisWalk(play, id, cost, shop);
-  if (id === ITEM.safetyNet) return casinoLater(play, own, shop) || worksOnThisWalk(play, id, cost, shop);
+  if (id === ITEM.safetyNet) return casinoLater(play, own, cost, shop) || worksOnThisWalk(play, id, cost, shop);
   // Everything else works by itself or answers something, which any later turn of the team could bring.
   return !!own || worksOnThisWalk(play, id, cost, shop);
 }
@@ -61,32 +62,80 @@ export function worthHaving(play: Play, id: ItemId, cost = 0, shop: ShopId | nul
 /** The most a single wager can turn a coin into: the stake and four times as much again. */
 const BEST_WAGER = 5;
 const BEST_VISIT = BEST_WAGER ** CASINO_RULES.wagers;
+/** The furthest that a Gust pushes a pawn back. */
+const GUST_STEPS = 6;
 
 const toCasino = fewestSteps(CASINO.from);
 /** Whether a roll from here can take the casino road. It takes one more step than reaching the fork. */
 const nearCasino = (space: SpaceId): boolean => toCasino[space] < MATCH_RULES.dieSides;
 
-const anyItems = ({ inv }: Play): boolean => inv.bags.some((bag) => bag.length > 0) || inv.bonus.some((n) => n > 0);
-
 /**
- * Whether a later turn of the team's own could take a pawn to the casino. With one turn left and no items about, that
- * pawn has only the die. Coins can still come from many places by then.
+ * Whether a later turn of the team's own could take a pawn to the casino with something to bet. More than one later turn
+ * counts as enough. With only one, its pawn has to get there from where it stands, or where a rival could still put it,
+ * with its die and the one item it may use.
  */
-function casinoLater(play: Play, own: Move | undefined, shop: ShopId | null): boolean {
+function casinoLater(play: Play, own: Move | undefined, cost: number, shop: ShopId | null): boolean {
   if (!own) return false;
-  const { opening, totalRounds, race } = play;
-  const last = !nextMove(opening, totalRounds, own.turn, (m) => m.team === own.team);
-  // Whoever is walking now can end up anywhere, and a shop sells things that move pawns.
-  return !last || shop !== null || anyItems(play) || own.pawn === currentMove(play).pawn || nearCasino(race.pawns[own.pawn]);
+  const { opening, totalRounds, race, inv, turn } = play;
+  if (nextMove(opening, totalRounds, own.turn, (m) => m.team === own.team)) return true;
+  if (!mayBetBy(play, own)) return false;
+  // Teams alternate their pawns, so this is never the pawn that walks now.
+  const { pawn: last } = own;
+  const reach = (extra = 0) => Math.max(1, Math.min(inv.tripped[last] ? 3 : Infinity, MATCH_RULES.dieSides + inv.bonus[last] + extra));
+  const near = (space: SpaceId, extra = 0) => toCasino[space] < reach(extra);
+
+  // Anything a rival holds could swap places with a pawn or push it back. Which item it is stays unknown.
+  const ahead = turnsAhead(play);
+  const armed = ahead.filter((m) => m.turn < own.turn && mayBeArmed(play, ahead, m));
+  const spaces = armed.length ? [last, ...armed.map((m) => m.pawn)].flatMap((p) => race.trails[p].slice(-1 - GUST_STEPS).concat(race.pawns[p])) : [race.pawns[last]];
+  if (spaces.some((space) => near(space))) return true;
+
+  /** Whether this item, used on that turn, could make the difference. */
+  const helps = (id: ItemId): boolean => {
+    switch (id) {
+      case ITEM.stride:
+        return spaces.some((space) => near(space, 2));
+      case ITEM.doubleDice:
+        return spaces.some((space) => near(space, MATCH_RULES.dieSides));
+      case ITEM.portal:
+        // It jumps to wherever this walk ends, or wherever a rival moves that pawn to.
+        return armed.length > 0 || endsOf(race.board, race.pawns[otherPawn(last)], turn.stepsLeft).some((space) => near(space));
+      case ITEM.switcheroo:
+        // Any other pawn may have walked anywhere by then.
+        return true;
+      default:
+        return false;
+    }
+  };
+  // Either pawn's items count, since they can be passed over. So does one that this walk could still bring.
+  return [...inv.bags[last], ...inv.bags[otherPawn(last)]].some((c) => helps(c.id)) || (turn.stepsLeft > 0 && worksOnThisWalk(play, ITEM.safetyNet, cost, shop, helps));
 }
 
-/** The most losses one visit could bring that a Safety Net would help with. */
+/** Whether a team could have something to bet by this turn. Only a debt with its credit used can rule it out. */
+function mayBetBy(play: Play, at: Move): boolean {
+  const { ledger, inv, turn } = play;
+  const cash = ledger.cash[at.team];
+  if (cash >= 0 || !ledger.creditUsed[at.team] || turn.stepsLeft > 0) return true;
+  const heist = [2 * at.team, 2 * at.team + 1].some((p) => holds(inv, p, ITEM.heist));
+  const capsules = inv.capsules.filter((c) => c.team === at.team && c.due <= at.turn).length;
+  return cash + GAME_PRIZE * (at.round - currentMove(play).round) + ITEM_RULES.capsulePays * capsules + (heist ? ITEM_RULES.heistCoins : 0) > 0;
+}
+
+/** Every space where a walk of this many steps could end, whatever is pulled on the way. */
+function endsOf(board: BoardState, from: SpaceId, steps: number): SpaceId[] {
+  let ends = new Map([['', { board, at: from }]]);
+  for (let i = 0; i < steps; i++)
+    ends = new Map([...ends.values()].flatMap((x) => stepsFrom(x.board, x.at).flatMap(({ to, boards }) => boards.map((b) => [JSON.stringify([to, b]), { board: b, at: to }] as const))));
+  return [...ends.values()].map((x) => x.at);
+}
+
+/** The most losses one visit could bring that a Safety Net would help with. A single coin can't be one, but it can win more. */
 function lossesFor(price: number, coins: number, wagers = CASINO_RULES.wagers): number {
-  if (!wagers || coins < CASINO_RULES.netLoss) return 0;
+  if (!wagers || coins <= 0) return 0;
   return Math.max(
     ...stakesFor(price, coins).map((stake) => {
-      const helps = stake >= CASINO_RULES.netLoss;
-      return Math.max(Number(helps) + lossesFor(price, coins - stake + (helps ? netReturns(stake) : 0), wagers - 1), lossesFor(price, coins + stake * (BEST_WAGER - 1), wagers - 1));
+      const back = netReturns(stake);
+      return Math.max(Number(back > 0) + lossesFor(price, coins - stake + back, wagers - 1), lossesFor(price, coins + stake * (BEST_WAGER - 1), wagers - 1));
     }),
   );
 }
@@ -223,15 +272,17 @@ interface Stand {
   bought: string[];
 }
 
-/** What a walk is searched for: something for this item to do, a star it can pay for, a Star Challenge to pick up, or a lever trap to block. */
-type Goal = ItemId | 'star' | 'challenge' | 'trap';
+/** What a walk is searched for: something for this item to do, a star it can pay for, a Star Challenge to pick up, a lever trap to block, or an item for a later turn. */
+type Goal = ItemId | 'star' | 'challenge' | 'trap' | 'later';
 
 /**
  * Tries every road, lever and purchase that is left, and says whether any of them gives the item something to do.
  * Except for an Insurance Policy or a Shield it is the team's last walk, so what it can't do here it never will. Coins are
  * really spent on the way: something on a shelf only helps once it has been paid for.
+ *
+ * With `later` it says instead whether this walk could still bring one of those items, after paying for this one.
  */
-function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | null): boolean {
+function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | null, later?: (id: ItemId) => boolean): boolean {
   const { opening, totalRounds, turn, race, inv, ledger, stars } = play;
   const { team, pawn } = currentMove(play);
   const count = (id: ItemId, ...pawns: number[]) => pawns.flatMap((p) => inv.bags[p]).filter((c) => c.id === id).length;
@@ -285,8 +336,9 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
       // The next purchase uses up a Loyalty Card, whatever it is. It has to be worth making.
       if (id === ITEM.loyaltyCard) return x.id !== id && ITEMS[x.id].type !== 'active' && works(x.id, then, older(x.id));
       if (id === 'challenge' && x.id === ITEM.starChallenge) return true;
+      if (id === 'later' && later!(x.id)) return true;
       // Only these need coins for something else.
-      if (id !== 'star' && id !== 'challenge' && id !== ITEM.counterfeit) return false;
+      if (id !== 'star' && id !== 'challenge' && id !== 'later' && id !== ITEM.counterfeit) return false;
       if (x.id === ITEM.loyaltyCard) return !s.cards && works(id, { ...then, cards: 1 }, before);
       if (x.id === ITEM.payday) return !s.payday && works(id, { ...then, payday: true }, before);
       return x.id === ITEM.counterfeit && id === 'star' && !s.fakes && works(id, { ...then, fakes: 1 }, before);
@@ -308,6 +360,7 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
     const kind = left ? null : kindOf(to);
     if (kind === 'blue' && id === ITEM.payday) return before === 0;
     if (kind === 'item' && id === 'challenge') return true;
+    if (kind === 'item' && id === 'later') return freeItems(currentMove(play).round, totalRounds).some(later!);
     // Without coins there is nothing to lose.
     if (kind === 'red' && id === ITEM.rainBoots) return before === 0 && paid > 0;
     // Landing on Blue pays before the star is offered.
@@ -348,7 +401,7 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
     cards: count(ITEM.loyaltyCard, ...both) - used + (item === ITEM.loyaltyCard ? 1 : 0),
     bought: shop ? [`${shop}/${item}`] : [],
   };
-  return works(item, start, older(item));
+  return later ? works('later', start, 0) : works(item, start, older(item));
 }
 
 /** Whether a rival still moves after this turn, for things that only a rival's turn can set off. */

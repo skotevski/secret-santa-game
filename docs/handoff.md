@@ -1,4 +1,4 @@
-# Party board handoff · Q1–376
+# Party board handoff · Q1–377
 
 **Milestone 2 Stages 1 to 4 are merged. Stage 5A, the casino, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks) and [Stage 5A](greybox-guide.md#stage-5a-checks) is still outstanding. Stage 5B, Duels and Solo challenges, needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
@@ -10,7 +10,9 @@ A pawn can take the casino road, bet coins or a star, and walk on with the rest 
 
 ![A coin bet at the casino](greybox-stage-5a/tv-wager.png)
 
-**Q376 A · A Safety Net pays at once.** The coins can be bet again in the same visit. No product question is open. The next one is Q377.
+**Q376 A · A Safety Net pays at once.** The coins can be bet again in the same visit.
+
+**Q377 A · A Safety Net is decided with the bet.** The player privately ticks **Use a Safety Net if this loses**. Nothing stops after a loss any more, so nobody can tell that a team holds one until it pays. No product question is open. The next one is Q378.
 
 **Taken from what was already approved**
 
@@ -22,31 +24,40 @@ A pawn can take the casino road, bet coins or a star, and walk on with the rest 
 
 **Also fixed.** A Stage 4 check held back an Insurance Policy when a rival with empty bags could still buy a star on its only walk left, and then win the team's own Star Challenge. It now counts that.
 
-**Saves and open pages.** The rules version is now `greybox-11`. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+**Saves and open pages.** The rules version is now `greybox-12`. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### Fixed after the review of `5256b4f`
+
+| Finding | Cause | Now |
+| --- | --- | --- |
+| The South shop sold a Safety Net that could never be used | With one turn left, any shop visit or any item in the match counted as a way to the casino | It checks whether that pawn can really get there: its roll, the team's own items, what is left to spend, and what a rival's unknown item could do. [Rules](greybox-stage-5a/casino.md#safety-net) |
+| Rivals could tell that a team held a Safety Net | The game stopped after a loss only for a team with one. After an all-in, third or credit loss, a team without one walked on at once | Q377 A |
+| A Safety Net was refused to a team with one coin | The check stopped counting below 2 coins, but one coin can win up to 5 and then lose | It counts every bet that is left. A single coin still can't be refunded |
+| The phone asked twice before an all-in bet only if there was another stake | It ignored that the player could leave instead | It asks twice unless the bet is compulsory and the only one |
+
+The new tests for the first three fail on `5256b4f`. The fourth has a new browser test that wasn't run there. As a one-off check of the first fix, 14,304 simulated endings gave a team the net it had been refused. None of them could ever use it.
 
 ### Evidence for Stage 5A
 
 | Kind | Result |
 | --- | --- |
-| **Automated** | 890 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
-| **Browser** | 61 of 63 tests pass in the latest full run of `npm run test:e2e`, with nothing else running. All 8 casino tests pass. The two failures are described below. No full run of this stage has passed completely. |
+| **Automated** | 913 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | All 64 browser tests pass in one run of `npm run test:e2e` with nothing else running: 54 for the greybox, including 9 for the casino, and 10 for the original game. |
 | **Screens** | Checked in Chromium only. [Screenshots](greybox-stage-5a/casino.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
-**Browser failures.** Neither failing test was changed in this stage.
+**Tests that failed in earlier runs.** None of them was changed, so they may fail again.
 
-- **Tap Frenzy, known issue.** Blue receives 0 coins instead of 4. It failed in all three full runs.
-- **Phones ask nothing until the TV has shown the move** (TV with motion, phones without), in `greybox-sync.spec.ts`. The TV showed the next player, but the test's own frame-by-frame log had no entry for it yet. The test probably reads the log before the next frame is added. That isn't proven. Repeated alone, it passed 10 of 10 times on this branch and 10 of 10 on `main`.
-- **Sharing the phone view steers the TV**, in the same file, failed once in the first full run (61 of 63) and passed in the two after it. Repeated alone, it passed 10 of 10 times on both this branch and `main`. The cause is unknown.
-
-A second full run had 6 failures while macOS was overloading the laptop, so it isn't counted either way.
+- **Tap Frenzy, known issue.** Blue receives 0 coins instead of 4. It failed in all three full runs before the review and passed in the latest. The reviewer found that Blue's first tap came about 1.9 seconds after Red's, outside the 1.5-second window. It needs its own fix.
+- **Phones ask nothing until the TV has shown the move** (TV with motion, phones without), in `greybox-sync.spec.ts`, failed once. The test probably reads its log of the TV before the last frame is added. That isn't proven. Repeated alone, it passed 10 of 10 times on this branch and on `main`.
+- **Sharing the phone view steers the TV**, in the same file, failed once. Repeated alone, it also passed 10 of 10 times on both. The cause is unknown.
 
 **Risks to watch**
 
 - **Pace.** A visit can take six decisions. The TV needs about six seconds from the fork to an invitation. Time it with people.
-- **Losing everything.** One player can bet all the team's coins. The phone asks twice, but see how teammates feel about it.
-- **A pause can be a hint.** The game stops after a loss only if the team holds a Safety Net, so a careful rival can guess it. The TV never names it before it is used.
-- **Small phones.** All bets fit on a 320 × 568 phone, but **Leave** can need a scroll.
+- **Losing everything.** One player can bet all the team's coins. The phone asks twice if there was another choice, but see how teammates feel about it.
+- **Forgetting the net.** It has to be ticked before each bet, and a teammate's has to be passed over before that. See whether people remember.
+- **Small phones.** On a 320 × 568 phone the last bets and **Leave** need a scroll, more so with the Safety Net box above them.
 
 **For Stage 5B.** The [reference](greybox-stage-5a/casino.md#for-stage-5b) names the two functions a Duel calls, and three points to confirm.
 

@@ -25,7 +25,7 @@ One to three bets on the same game. The first is compulsory. The player can leav
 | 45–54 | 15 | 25 | 45 |
 | Higher | From the study's formula | | |
 
-Going all in is always possible, and the phone asks twice. A team below the smallest bet can only bet everything. What a team can afford is worked out again after every bet, so ordinary bets never cause debt. Stakes go by the ordinary star price. The code has one place to keep them there once Price Surge exists.
+Going all in is always possible. The phone asks twice, unless the all-in bet is the compulsory first one and the only one the team can make. Then there is nothing else to choose. A team below the smallest bet can only bet everything. What a team can afford is worked out again after every bet, so ordinary bets never cause debt. Stakes go by the ordinary star price. The code has one place to keep them there once Price Surge exists.
 
 ### Stars
 
@@ -58,19 +58,26 @@ Until Duels exist, nothing in an ordinary match can cause debt. Only test scenar
 
 The South shop sells it for 7, and Item spaces offer it, with the study's stock and rarity.
 
-- After a loss of 2 or more, the phone asks whether to use one. It gives back half, rounded down.
+- **Q377 A:** the player decides with the bet, by ticking **Use a Safety Net if this loses** on their own phone. If the bet loses, the net gives back half, rounded down. If it wins or ties, the net stays in the bag.
 - **Q376 A:** the coins come back at once and can be bet again in the same visit.
-- One net covers one loss. Keeping it means the next loss asks again. It also works for a bet on credit, but not for stars.
-- It has to be in the bag of the pawn that moves. A teammate can pass theirs over first.
-- There is no time limit. The room only sees that the player is deciding what to do next, until a net is used.
+- One net covers one loss of 2 or more. The box starts empty for every bet. It also works for a bet on credit, but not for stars.
+- It has to be in the bag of the pawn that moves. A teammate has to pass theirs over before the bet, and the phone says so.
+- **Nobody else can tell.** The game never stops for a net, so other phones and the TV get exactly the same whether a team holds a Safety Net or, say, a Shield. A net only shows once it pays.
+
+![Deciding with the bet](phone-net.png)
 
 ![The TV after a refund](tv-refund.png)
 
 **When it is on offer (Q254).** It is left out only when the team can never use it any more:
 
-- **On the last walk,** the casino road must still be ahead, with enough to lose, and more losses possible than older nets would cover.
-- **With one more turn,** if nobody holds an item, the pawn that moves then must be close enough to reach the casino with one roll.
-- **Otherwise** it is always on offer.
+- **On the last walk,** the casino road must still be ahead, with more losses of 2 or more possible than older nets would cover. One coin is enough, since a win can make it 5.
+- **With one more turn,** the pawn that moves then must be able to reach the casino road with that roll. What counts:
+  - its die, and any bonus or Tripwire already waiting for it
+  - one Stride, Double Dice, Portal or Switcheroo from either bag, or one that this walk could still bring after paying for the net
+  - being swapped or pushed back by a rival who may hold an item by then. Which item that is stays secret, so any item counts.
+
+  A debt that can't be paid by then, with its credit used, also rules it out.
+- **With more turns** it is always on offer. That is a simplification: it doesn't look two turns ahead.
 
 Other items count casino winnings too. An item for a star is still worth having if a win on the way could pay for that star.
 
@@ -140,6 +147,7 @@ With fewer teams, only the first rows of each list appear. `casino-credit` needs
 
 - **Falling into debt.** Call `offerCredit(play, team, seats)` after a Duel is settled. It checks everything else, and it can ask a team that isn't moving.
 - **Tickets.** Call `redeemTicket(s, play, team, id)` with a name for the ticket.
+- **Safety Nets.** The check for the last turns doesn't count credit offered on the spot, because only test scenarios offer it now. Once a Duel can cause debt, it has to.
 - **To confirm then:** who decides on credit after a team Duel, whether a team that isn't moving may use a Safety Net (now it can't, as in the study), and whether tickets should play a real game.
 
 ## Code

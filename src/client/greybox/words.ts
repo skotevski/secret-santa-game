@@ -39,7 +39,6 @@ const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> =
   swap: { the: 'The star wager', doing: 'deciding whether to change vaults' },
   again: { the: 'The star wager', doing: 'deciding whether to bet one more star' },
   credit: { the: 'The bet on credit', doing: 'deciding on a bet on credit' },
-  between: { the: 'The casino visit', doing: 'deciding what to do next at the casino' },
 };
 export const decisionWords = (d: MatchDecision) => DECISIONS[d.kind];
 

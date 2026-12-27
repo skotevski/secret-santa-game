@@ -10,7 +10,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-11',
+  version: 'greybox-12',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -130,9 +130,7 @@ export type MatchDecision =
   | { kind: 'item' }
   /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
   | { kind: 'defend'; threat: MatchThreat }
-  | CasinoDecision
-  /** Something at the casino that only the team is told about: whether to use a Safety Net. */
-  | { kind: 'between' };
+  | CasinoDecision;
 
 /** Decisions at the casino that everyone may follow. */
 export type CasinoDecision =
@@ -189,10 +187,9 @@ export interface BagItem {
  * - item: `take/<item>`, `take/<item>/<uid>` or `pass`
  * - defend: `block/<uid>` or `take`
  * - transfer: `swap/<uid>` to throw that copy out and accept, or `decline`
- * - wager: `bet/<coins>`, or `leave` once one has been made
+ * - wager: `bet/<coins>`, `bet/<coins>/<uid>` to use that Safety Net if it loses (Q377), or `leave` once one has been made
  * - invite: `vaults/2`, `vaults/3` or `decline`; vault: `pick/<vault>`; swap: `keep` or `switch`; again: `risk` or `stop`
- * - credit: `credit/<pays>/<coins>`, or `later` if it may wait
- * - net: `use/<uid>` or `keep`
+ * - credit: `credit/<pays>/<coins>`, `credit/<pays>/<coins>/<uid>` with a Safety Net, or `later` if it may wait
  */
 export type MatchQuestion = { options: string[] } & (
   | { kind: 'star'; price: number; half: number | null }
@@ -205,8 +202,6 @@ export type MatchQuestion = { options: string[] } & (
   /** A teammate wants to pass this on, and the bag it would go into is full. */
   | { kind: 'transfer'; item: ItemId; from: number }
   | CasinoDecision
-  /** The last wager cost `lost` coins. A Safety Net in the pawn's bag would give `back` of them back. */
-  | { kind: 'net'; lost: number; back: number }
 );
 
 /**
