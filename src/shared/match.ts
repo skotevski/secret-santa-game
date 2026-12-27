@@ -9,7 +9,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-9',
+  version: 'greybox-10',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],

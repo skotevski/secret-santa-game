@@ -597,6 +597,200 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
     }, 60_000);
   });
 
+  describe('a Shield needs something left to block that the team’s other Shields can’t', () => {
+    type Change = (play: Table['play'], rivals: number[]) => void;
+    const arm = (play: Table['play'], team: number, items: number[]) => void (play.inv.bags[2 * team] = items.map((id) => ({ uid: ++play.inv.made, id, since: 1 })));
+    const shields = (n: number) => Array<number>(n).fill(ITEM.shield);
+    /**
+     * The reported case: the first of two teams in the last round, beside the South shop. Its rival holds one item,
+     * and no lever is near. `mine` and `mates` are the Shields that the moving pawn and its partner hold.
+     */
+    const look = ([mine, mates]: [number, number], place: Place & { stock?: number[] } = {}, change: Change = () => {}) => {
+      const { stock = [ITEM.shield], ...rest } = place;
+      return visit(stock, { last: false, shop: 'southShop', face: 2, bag: shields(mine), mate: shields(mates), ...rest }, (play) => {
+        const rivals = play.opening.order.filter((x) => x !== currentMove(play).team);
+        for (const rival of rivals) arm(play, rival, [ITEM.gust]);
+        change(play, rivals);
+      });
+    };
+    const sold = (have: [number, number], place?: Parameters<typeof look>[1], change?: Change) => look(have, place, change).items.includes(ITEM.shield);
+    const disarmed: Change = (play, rivals) => rivals.forEach((r) => arm(play, r, []));
+    const LEVER: Place = { face: 5 };
+
+    it('the reported case: both pawns protected, one attack left and no lever to pull', () => {
+      const { t, items } = look([1, 1], { stock: [ITEM.shield, ITEM.payday] });
+      expect(t.pub).toMatchObject({ round: 20, turn: { turnId: 39 } });
+      expect(items).toEqual([ITEM.payday]);
+      t.show();
+      expect(t.try(t.mover, { type: 'answer', choiceId: t.me(t.mover).choice!.id, option: `buy/${ITEM.shield}` })).toEqual(no('invalid_option'));
+      expect(t.pub.teams[t.pub.turn!.team].coins).toBe(30);
+    });
+
+    it.each<[string, [number, number], Place, Change | undefined, boolean]>([
+      ['no Shield yet', [0, 0], {}, undefined, true],
+      ['one on the moving pawn, so its partner is open', [1, 0], {}, undefined, true],
+      ['one on the partner, so the moving pawn is open', [0, 1], {}, undefined, true],
+      // It can pass one over just as well as a new one.
+      ['two on the moving pawn', [2, 0], {}, undefined, false],
+      // Only the partner's controller can pass one back, and may not.
+      ['two on the partner', [0, 2], {}, undefined, true],
+      ['a rival with nothing to use', [0, 0], {}, disarmed, false],
+      ['no rival turns left', [0, 0], { last: true }, undefined, false],
+      ['a lever ahead and nobody left to attack', [0, 0], { ...LEVER, last: true }, undefined, true],
+      ['a lever ahead that the moving pawn’s Shield covers', [1, 0], { ...LEVER, last: true }, undefined, false],
+      ['a lever ahead that the partner’s Shield covers', [0, 1], { ...LEVER, last: true }, undefined, false],
+      ['a lever ahead as well as an attack', [1, 1], LEVER, undefined, true],
+      ['a third Shield for that lever', [2, 1], LEVER, undefined, false],
+      ['a third Shield for that lever, with the partner', [1, 2], LEVER, undefined, false],
+      ['that lever locked', [1, 1], { ...LEVER, board: { locked: ['platform'] } }, undefined, false],
+      ['that lever ahead, and one coin left for a trap to take', [1, 1], { ...LEVER, cash: 6 }, undefined, true],
+      ['that lever ahead, and no coins left', [1, 1], { ...LEVER, cash: 5 }, undefined, false],
+    ])('with %s', (_, have, place, change, offered) => {
+      expect(sold(have, place, change)).toBe(offered);
+    });
+
+    it('two attacks can need two Shields on each pawn', () => {
+      const three = { players: 6 };
+      const all: [number, number][] = [[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [3, 1]];
+      expect(all.map((have) => sold(have, three))).toEqual([true, true, true, false, true, false]);
+      // Only one of the two rivals has something to use.
+      for (const i of [0, 1]) expect(all.map((have) => sold(have, three, (play, rivals) => arm(play, rivals[i], [])))).toEqual([false, false, false, false, false, false]);
+    });
+
+    it('a later turn of its own adds the two levers and a chance to pass Shields over', () => {
+      // The last team of round 19: one attack, then its own last turn.
+      const late: Place = { round: 19, turn: 38 };
+      expect(([[1, 1], [2, 1], [1, 2]] as [number, number][]).map((have) => sold(have, late))).toEqual([true, false, false]);
+      expect(([[0, 1], [1, 0], [1, 1], [0, 2]] as [number, number][]).map((have) => sold(have, late, disarmed))).toEqual([true, true, false, false]);
+      // The first team: one attack before its last turn and one after it. An empty-handed rival only has the second.
+      const early: Place = { round: 19, turn: 37 };
+      expect(([[2, 2], [2, 3], [1, 3]] as [number, number][]).map((have) => sold(have, early))).toEqual([true, false, true]);
+      expect(([[2, 1], [2, 2], [1, 3]] as [number, number][]).map((have) => sold(have, early, disarmed))).toEqual([true, false, false]);
+      // Early in the match only full bags are enough.
+      expect(sold([2, 3], { round: 10, turn: 19 })).toBe(true);
+      expect(sold([3, 3], { round: 10, turn: 19 })).toBe(false);
+    });
+
+    it('buying one closes the offer when one was all it could use, and a Loyalty Card isn’t sold for it', () => {
+      const { t } = look([1, 0], { stock: [ITEM.shield, ITEM.payday] });
+      t.answer(`buy/${ITEM.shield}`);
+      const { choice } = t.me(t.mover);
+      expect(choice?.kind === 'shop' ? choice.offers.map((o) => o.item) : []).toEqual([ITEM.payday]);
+      expect(look([1, 1], { stock: [ITEM.loyaltyCard, ITEM.shield] }).items).toEqual([]);
+      expect(look([1, 0], { stock: [ITEM.loyaltyCard, ITEM.shield] }).items).toEqual([ITEM.loyaltyCard, ITEM.shield]);
+    });
+
+    it('a free item follows the same rule', () => {
+      const land = (have: [number, number], rounds = 20) => {
+        const base = setUp({ at: into('p35'), face: 1, star: 't7', round: rounds }).with((play) => {
+          const { team, pawn } = currentMove(play);
+          play.inv.bags = play.inv.bags.map(() => []);
+          play.stars.fill(0);
+          arm(play, play.opening.order.find((x) => x !== team)!, [ITEM.gust]);
+          for (const [p, n] of [[pawn, have[0]], [pawn ^ 1, have[1]]]) play.inv.bags[p] = shields(n).map((id) => ({ uid: ++play.inv.made, id, since: 1 }));
+        });
+        base.roll();
+        if (base.pub.choice?.kind === 'route') base.answer('p35');
+        const { choice } = base.me(base.mover);
+        return choice?.kind === 'item' ? choice.items : [];
+      };
+      expect(([[0, 0], [1, 0], [0, 1], [1, 1], [2, 0]] as [number, number][]).map((have) => land(have))).toEqual([[ITEM.shield], [ITEM.shield], [ITEM.shield], [], []]);
+    });
+
+    it('says the same whatever rivals hide', () => {
+      const places: Place[] = [{}, LEVER, { ...LEVER, last: true }, { players: 6 }, { round: 19, turn: 38 }];
+      for (const place of places)
+        for (const have of [[0, 0], [1, 0], [1, 1], [2, 1]] as [number, number][])
+          for (const size of [0, 1, 2]) {
+            const seen = (items: number[], hide: Change = () => {}) => {
+              const { t, items: offers } = look(have, { ...place, stock: [ITEM.shield, ITEM.payday, ITEM.rainBoots] }, (play, rivals) => {
+                for (const r of rivals) arm(play, r, items.slice(0, size));
+                hide(play, rivals);
+              });
+              return [offers, t.events, t.me(t.mover).choice];
+            };
+            const plain = seen([ITEM.gust, ITEM.heist]);
+            for (const other of [[ITEM.payday, ITEM.payday], [ITEM.sabotage, ITEM.bagSnatch], [ITEM.stride, ITEM.shield]]) expect(seen(other)).toEqual(plain);
+            for (const lever of ['platform', 'bridge'] as const) expect(seen([ITEM.gust, ITEM.heist], (play, [r]) => void play.inv.traps.push({ lever, team: r }))).toEqual(plain);
+            expect(seen([ITEM.gust, ITEM.heist], (play) => (play.race.star.next = 't3'))).toEqual(plain);
+          }
+    });
+
+    it('agrees with what the real match lets rivals attack and the team block, whoever holds the Shields', () => {
+      /**
+       * For each way rivals and levers could attack in the rest of the match, the fewest attacks that get through. The
+       * team first settles how many Shields to pass over, and whose Shield a trap uses, since it can't know what comes.
+       */
+      const losses = (t: Table, me: number, sends: number, first: number, out: Map<string, number> = new Map(), path = '', lost = 0): Map<string, number> => {
+        t.show();
+        const { phase, turn, choice } = t.pub;
+        if (phase === 'scheduledGame') return out.set(path, Math.min(lost, out.get(path) ?? Infinity));
+        const on = (act: (next: Table) => void, sent = sends, name = '', more = 0) => {
+          const next = copy(t);
+          act(next);
+          losses(next, me, sent, first, out, path + name, lost + more);
+        };
+        if (choice?.kind === 'defend') {
+          let shielded = false;
+          for (const pawn of [first, first ^ 1]) {
+            if (shielded && choice.threat.item === ITEM.sabotage) break;
+            const copyOf = t.play.inv.bags[pawn].find((c) => c.id === ITEM.shield);
+            const option = `block/${copyOf?.uid}`;
+            if (!copyOf || !t.me(t.owner(pawn)).choice?.options.includes(option)) continue;
+            shielded = true;
+            on((next) => expect(next.say(next.owner(pawn), option)).toEqual(ok));
+          }
+          if (!shielded) on((next) => next.m.tick(next.pub.endsAt!), sends, '', 1);
+        } else if (turn!.team === me) {
+          if (choice?.kind === 'lever') {
+            on((next) => next.answer('pass'));
+            on((next) => next.answer(t.me(t.mover).choice!.options.find((o) => o !== 'pass')!), sends, 'trap ');
+          } else if (choice) on((next) => next.answer(choice.kind === 'shop' ? 'leave' : t.me(t.mover).choice!.options[0]));
+          else if (sends && t.bag(turn!.pawn).includes(ITEM.shield) && t.bag(turn!.pawn ^ 1).length < ITEM_RULES.bagSize) on((next) => expect(next.send(turn!.pawn, ITEM.shield)).toEqual(ok), sends - 1);
+          else on((next) => next.step());
+        } else if (phase === 'awaitRoll' && !t.play.turn.used && t.bag(turn!.pawn).length) {
+          const [a, b] = t.pub.teams[me].pawns.map((p) => p.id);
+          for (const [id, target] of [[ITEM.gust, `pawn/${a}`], [ITEM.gust, `pawn/${b}`], [ITEM.heist, `coins/${me}`]] as const) on((next) => expect(next.use(id, target)).toEqual(ok), sends, `${target} `);
+        } else {
+          // What rivals do on their walks doesn't matter here, so their turns end at once.
+          const next = t.with((play, s) => {
+            play.choice = null;
+            Object.assign(play.turn, { roll: 1, stepsLeft: 0, walking: true, todo: [] });
+            s.phase = 'handoff';
+          });
+          next.step();
+          losses(next, me, sends, first, out, path, lost);
+        }
+        return out;
+      };
+      const answers = { true: 0, false: 0 };
+      for (const [mine, mates] of [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [0, 2], [2, 1], [1, 2]] as [number, number][])
+        for (const attacks of [0, 1, 2])
+          for (const lever of [false, true]) {
+            const { t, items } = look([mine, mates], { players: attacks > 1 ? 6 : 4, ...(lever ? LEVER : {}), stock: [ITEM.shield, ITEM.payday] }, (play, rivals) => {
+              // Both weapons, in either pawn's bag, for the rivals that may attack.
+              rivals.forEach((r) => (play.inv.bags[2 * r] = play.inv.bags[2 * r + 1] = []));
+              for (const r of rivals.slice(0, attacks)) for (const p of [2 * r, 2 * r + 1]) play.inv.bags[p] = [ITEM.gust, ITEM.heist].map((id) => ({ uid: ++play.inv.made, id, since: 1 }));
+              play.inv.traps = [{ lever: 'platform', team: rivals[0] }];
+            });
+            const { team: me, pawn } = t.pub.turn!;
+            const futures = (extra: number) => {
+              const start = t.with((play) => {
+                for (let i = 0; i < extra; i++) play.inv.bags[pawn].push({ uid: ++play.inv.made, id: ITEM.shield, since: 1 });
+                play.ledger.cash[me] -= ITEMS[ITEM.shield].price;
+              });
+              return Array.from({ length: 2 * (mine + extra + 1) }, (_, i) => losses(start, me, i >> 1, pawn ^ (i & 1)));
+            };
+            const without = futures(0);
+            // Useful if some way of passing Shields over then blocks something that no single way without the new one does.
+            const useful = futures(1).some((x) => !without.some((y) => [...x].every(([path, lost]) => y.get(path)! <= lost)));
+            expect(items.includes(ITEM.shield), JSON.stringify({ mine, mates, attacks, lever })).toBe(useful);
+            answers[`${useful}`]++;
+          }
+      expect(Math.min(answers.true, answers.false)).toBeGreaterThan(9);
+    }, 120_000);
+  });
+
   it('a Loyalty Card follows the same coins and the same road', () => {
     // 3 for the card, then 6 for the coin: 3 must be left for the star.
     const card = (cash: number) => secondCase({ cash, stock: [ITEM.loyaltyCard, ITEM.counterfeit] }).items.includes(ITEM.loyaltyCard);

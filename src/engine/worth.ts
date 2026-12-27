@@ -1,11 +1,11 @@
-import { kindOf, STAR_SITES, type BoardState, type SpaceId } from '../shared/board';
+import { kindOf, LEVERS, STAR_SITES, type BoardState, type SpaceId } from '../shared/board';
 import { ITEM, ITEM_RULES, ITEMS, NOT_YET, type ItemId, type ShopId } from '../shared/items';
 import { MATCH_RULES } from '../shared/match';
 import { GAME_PRIZE } from './foundation/games';
 import { available } from './foundation/ledger';
 import { stepsFrom } from './foundation/reach';
 import { moveAt, nextMove, type Move } from './foundation/schedule';
-import { currentMove, doubled, otherPawn, teamOfPawn, type Play } from './play';
+import { currentMove, doubled, otherPawn, type Play } from './play';
 
 export const halfPrice = (price: number): number => Math.ceil(price / 2);
 
@@ -47,13 +47,55 @@ export function worthHaving(play: Play, id: ItemId, cost = 0, shop: ShopId | nul
       return !!own && (own.pawn === pawn || race.trails[own.pawn].length > 1 || !!next(own.turn, (m) => m.team === team));
   }
   if (ITEMS[id].type === 'active') return !!own;
-  // Only an attack on a star can use it, so a later turn of the team's own isn't enough.
-  if (id === ITEM.insurance) return worksOnThisWalk(play, id, cost, shop);
+  // Only an attack on a star can use a policy, so a later turn of the team's own isn't enough.
+  // A Shield may have nothing left to block that the team's others can't.
+  if (id === ITEM.insurance || id === ITEM.shield) return worksOnThisWalk(play, id, cost, shop);
   // Everything else works by itself or answers something, which any later turn of the team could bring.
   return !!own || worksOnThisWalk(play, id, cost, shop);
 }
 
-// ---------- attacks on a star ----------
+// ---------- attacks still to come ----------
+
+/**
+ * Every turn after this one, up to ten rounds ahead. By then there are always more attacks than a team's six slots
+ * could hold protection for.
+ */
+function turnsAhead({ opening, totalRounds, turn }: Play): Move[] {
+  const last = Math.min(totalRounds, moveAt(opening, turn.turnId).round + 10) * opening.order.length;
+  return Array.from({ length: last - turn.turnId }, (_, i) => moveAt(opening, turn.turnId + 1 + i));
+}
+
+const carried = ({ inv }: Play, team: number): number => inv.bags[2 * team].length + inv.bags[2 * team + 1].length;
+
+/** A rival attacks with an active item before it walks, so it needs one now, or an earlier turn to get one. */
+const mayBeArmed = (play: Play, ahead: Move[], at: Move): boolean => carried(play, at.team) > 0 || ahead.some((m) => m.turn < at.turn && m.team === at.team);
+
+/**
+ * How many Shields could be used after this walk: `mine` by the moving pawn alone, and `all` by the whole team. Each
+ * rival turn that may be armed is one attack, on either pawn or on the coins they share. Each later turn of the
+ * team's own could set off a trap on every lever, and lets Shields change bags again.
+ *
+ * A pawn that holds a Shield can always be attacked, if only by a Bag Snatch.
+ */
+function shieldsNeeded(play: Play): { mine: number; all: number } {
+  const { team } = currentMove(play);
+  const ahead = turnsAhead(play);
+  let attacks = 0;
+  let sinceOwn = 0;
+  let later = 0;
+  // Either pawn could take every attack until Shields can change bags, and what is left must last from there.
+  const needed = () => Math.max(2 * sinceOwn, sinceOwn + later);
+  for (const m of [...ahead].reverse()) {
+    if (m.team === team) {
+      later = Object.keys(LEVERS).length + needed();
+      sinceOwn = 0;
+    } else if (mayBeArmed(play, ahead, m)) {
+      attacks++;
+      sinceOwn++;
+    }
+  }
+  return { mine: Math.min(ITEM_RULES.bagSize, attacks), all: Math.min(2 * ITEM_RULES.bagSize, needed()) };
+}
 
 /** What the team can still do on this walk, asked only when it matters. */
 interface OnThisWalk {
@@ -65,23 +107,19 @@ interface OnThisWalk {
  * The turns on which somebody could still try to take a star from the team that moves, one attack each. It uses
  * the turn order, wallets, stars, pawns, Time Capsules that everyone saw being buried, and how many items a rival
  * holds, never which. Whatever a rival might be holding or might win counts, so this can only be too many.
- *
- * It looks ten rounds ahead. By then there are always more attacks than a team's six slots could hold policies.
  */
 function starAttacks(play: Play, walk: OnThisWalk): Move[] {
-  const { opening, totalRounds, turn, race, inv, ledger, stars, price } = play;
+  const { opening, totalRounds, race, inv, ledger, stars, price } = play;
   const now = currentMove(play);
   const { site, next, revealed, waiting } = race.star;
-  const last = Math.min(totalRounds, now.round + 10) * opening.order.length;
-  const ahead = Array.from({ length: last - now.turn }, (_, i) => moveAt(opening, now.turn + 1 + i));
+  const ahead = turnsAhead(play);
   const before = (at: Move, team: number) => ahead.filter((m) => m.turn < at.turn && m.team === team);
-  const carried = (team: number) => inv.bags[2 * team].length + inv.bags[2 * team + 1].length;
 
   /** The most coins a team could have as this turn begins. */
   const coinsBy = (at: Move, team: number): number => {
     const walks = before(at, team);
     // With empty bags, one walk brings an item or the coins of a Blue space, never both.
-    const paid = walks.length === 1 && !carried(team) ? [] : walks;
+    const paid = walks.length === 1 && !carried(play, team) ? [] : walks;
     const blue = (m: Move) => MATCH_RULES.blueCoins * (m.round > totalRounds - MATCH_RULES.doubledRounds ? 2 : 1);
     return (
       available(ledger, team) +
@@ -96,7 +134,7 @@ function starAttacks(play: Play, walk: OnThisWalk): Move[] {
     const space = race.pawns[at.pawn];
     if (waiting.includes(at.pawn)) return true;
     // Another team may sell the star, move it, or swap this pawn onto it.
-    if (ahead.some((m) => m.turn < at.turn && m.team !== at.team && (carried(m.team) > 0 || STAR_SITES.includes(space)))) return true;
+    if (ahead.some((m) => m.turn < at.turn && m.team !== at.team && (carried(play, m.team) > 0 || STAR_SITES.includes(space)))) return true;
     // Or this team buys the star on this walk, which raises the price of the next one.
     const nextHere = revealed ? next === space : space !== site && STAR_SITES.includes(space);
     return nextHere && coinsBy(at, at.team) >= halfPrice(price + MATCH_RULES.starPriceRise) && walk.buyStar();
@@ -108,13 +146,13 @@ function starAttacks(play: Play, walk: OnThisWalk): Move[] {
     // It takes at least half the price, with a Counterfeit Coin.
     if (coinsBy(at, team) < halfPrice(price)) return false;
     const walks = before(at, team).length;
-    if (walks > 1 || (walks && carried(team))) return true;
+    if (walks > 1 || (walks && carried(play, team))) return true;
     // Bought as its turn begins, which leaves the Star Challenge as a second item.
-    return at.team === team && carried(team) > 1 && startsOnStar(at);
+    return at.team === team && carried(play, team) > 1 && startsOnStar(at);
   };
 
   return ahead.filter((m) => {
-    if (m.team !== now.team) return (carried(m.team) > 0 || before(m, m.team).length > 0) && (coinsBy(m, m.team) >= ITEM_RULES.heistFee || mayOwnStar(m, m.team));
+    if (m.team !== now.team) return mayBeArmed(play, ahead, m) && (coinsBy(m, m.team) >= ITEM_RULES.heistFee || mayOwnStar(m, m.team));
     // Losing its own Star Challenge costs a star too.
     if (!opening.order.some((rival) => rival !== m.team && mayOwnStar(m, rival))) return false;
     const held = [now.pawn, otherPawn(now.pawn)].some((p) => inv.bags[p].some((c) => c.id === ITEM.starChallenge));
@@ -141,12 +179,12 @@ interface Stand {
   bought: string[];
 }
 
-/** What a walk is searched for: something for this item to do, a star it can pay for, or a Star Challenge to pick up. */
-type Goal = ItemId | 'star' | 'challenge';
+/** What a walk is searched for: something for this item to do, a star it can pay for, a Star Challenge to pick up, or a lever trap to block. */
+type Goal = ItemId | 'star' | 'challenge' | 'trap';
 
 /**
  * Tries every road, lever and purchase that is left, and says whether any of them gives the item something to do.
- * Except for an Insurance Policy it is the team's last walk, so what it can't do here it never will. Coins are
+ * Except for an Insurance Policy or a Shield it is the team's last walk, so what it can't do here it never will. Coins are
  * really spent on the way: something on a shelf only helps once it has been paid for.
  */
 function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | null): boolean {
@@ -156,13 +194,6 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
   const both = [pawn, otherPawn(pawn)];
   const times = doubled(play) ? 2 : 1;
 
-  /** A rival attacks with an active item, so it needs one now, or a turn to use what it gets on another. */
-  const attackers = opening.order.some((rival) => {
-    const next = (from: number) => nextMove(opening, totalRounds, from, (m) => m.team === rival);
-    const first = rival === team ? undefined : next(turn.turnId);
-    const armed = inv.bags.some((bag, p) => teamOfPawn(p) === rival && bag.length > 0);
-    return first && (armed || next(first.turn));
-  });
   const own = nextMove(opening, totalRounds, turn.turnId, (m) => m.team === team);
   /** Copies that would be used up first. Shared coins and stars may be protected from either bag. */
   const older = (id: ItemId) => (id === ITEM.shield || id === ITEM.insurance ? count(id, ...both) : count(id, pawn));
@@ -175,13 +206,24 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
     return stars[team] > 0 || (!!own && attacks.filter((m) => m.turn >= own.turn).length > before) || works('star', s, 0);
   };
 
+  /**
+   * A new Shield goes into the moving pawn's bag. It helps if that pawn could take more attacks than it has Shields,
+   * since its partner may not pass one back, or if the team as a whole has too few. Shields that are spare after all
+   * that can still run out on the levers ahead.
+   */
+  const shields = (s: Stand, before: number): boolean => {
+    const { mine, all } = shieldsNeeded(play);
+    if (before === 2 * ITEM_RULES.bagSize) return false;
+    return count(ITEM.shield, pawn) < mine || before < all || works('trap', s, before - all);
+  };
+
   const known = new Map<string, boolean>();
   /** `before` counts the chances that older copies would take. */
   const works = (id: Goal, s: Stand, before: number): boolean => {
     // With turns left, an item that costs too much now stays on show.
     if (id === ITEM.insurance && (own || s.cash >= 0)) return insures(s, before);
+    if (id === ITEM.shield && (own || s.cash >= 0)) return shields(s, before);
     if (s.cash < 0) return false;
-    if (id === ITEM.shield && attackers) return true;
     const key = JSON.stringify([id, s, before]);
     if (!known.has(key)) known.set(key, shopping(id, s, before) || (s.left > 0 && stepsFrom(s.board, s.at).some((step) => walking(id, s, before, step))));
     return known.get(key)!;
@@ -232,7 +274,7 @@ function worksOnThisWalk(play: Play, item: ItemId, cost: number, shop: ShopId | 
       }
     }
     // Any open lever could be trapped, as far as anyone may know. The trap takes coins, if there are any.
-    if (id === ITEM.shield && lever && s.cash > 0) {
+    if (id === 'trap' && lever && s.cash > 0) {
       if (!before) return true;
       if (works(id, { ...here, board: boards[1] }, before - 1)) return true;
     }

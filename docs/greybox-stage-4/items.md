@@ -21,7 +21,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | --- | --- | --- | --- | --- | --- |
 | Stride | 4 | Active, before or after the roll | Own roll | +2. | Next turn |
 | Second Chance | 5 | Active, after the roll | Own roll | Replaces the die with a fresh one. Bonuses stay. | Next turn |
-| Shield | 5 | Reactive | An item attack | Stops Dead Weight, Tripwire, Detour, Bag Snatch, Gust, a rival's Switcheroo, a Heist for coins and a lever trap. Not a star loss. | Next turn, a rival who can still attack, or an open lever on this walk |
+| Shield | 5 | Reactive | An item attack | Stops Dead Weight, Tripwire, Detour, Bag Snatch, Gust, a rival's Switcheroo, a Heist for coins and a lever trap. Not a star loss. | [More left to block](#shield) than your team's Shields cover |
 
 ### West · Movement
 
@@ -101,7 +101,7 @@ Round 39 only counted turns, so it could sell something the last walk could neve
 | Payday | Any steps left | The walk can end on Blue | It only works on landing |
 | Rain Boots | Any steps left | The walk can end on Red with a coin left | Without coins there is nothing to save |
 | Loyalty Card | Any steps left | Something else worth buying is affordable, here or further on | It needs a second purchase |
-| Shield | Any turn left in the match | A rival can still attack, or an open lever lies ahead and a coin is left | Without either, nothing can trigger it. A lever trap counts even on the match's last turn, but takes nothing from a team without coins. |
+| Shield | Any turn left in the match | [More could still need blocking](#shield) than the team's Shields cover | Sold when both pawns had one, one attack was left and no lever was near |
 | Insurance Policy | Any turn left in the match | [More star attacks are still legal](#insurance-policy) than the team holds policies | The reported case: sold for 14 while the only rival had 14 coins and no star |
 | A second copy | Any steps left | There can be a second chance to use it | One landing uses one Payday |
 | Sabotaged Lever | Two rounds left | A rival still moves after the team's next turn | One later rival is enough |
@@ -109,7 +109,30 @@ Round 39 only counted turns, so it could sell something the last walk could neve
 
 These apply only when they matter, which is mostly a team's last turn. Tests compare every other case with the study, which hasn't changed. Another test plays 150 random last turns through the real match, trying every choice, and the shop agrees each time.
 
-The check leans towards selling. For a Shield it only asks whether a rival with an item still moves, so it can still sell a second Shield when one attack is left.
+The check leans towards selling: it says no only when the rules leave no way at all.
+
+### Shield
+
+Shops and Item spaces offer one only while it could block something that the team's other Shields can't. This holds all match. What counts as something to block:
+
+- **A rival's turn, if it can hold an item by then.** That is one attack. Which items it has is secret, so any item counts.
+- **An open lever this walk can still reach,** if a coin is left for a trap to take. Any open lever could be trapped.
+- **Both levers on each later turn of the team's own.**
+
+An attack can be on one pawn, which only a Shield in that pawn's own bag stops, or on the coins they share, which either pawn's Shield stops. A lever trap is always about shared coins. So each pawn may need as many Shields as there are attacks before the team's next turn, when Shields can change bags again.
+
+A new Shield goes to the pawn that moves. On the last round, with one attack left and no lever near:
+
+| Moving pawn has | Partner has | Offered? | Why |
+| --- | --- | --- | --- |
+| 0 | 0 or more | Yes | The moving pawn is open. Its partner's controller could pass a Shield over, but doesn't have to. |
+| 1 | 0 | Yes | The partner is open |
+| 1 | 1 | No | Both are covered |
+| 2 | 0 | No | One of the two can be passed over, just like a new one |
+
+An open lever ahead adds one. A test plays 48 such endings through the real match, with every attack, trap and way to pass Shields over, and the shop agrees each time.
+
+With a later turn left, the team gets the benefit of the doubt. The check doesn't work out whether that later walk could really reach both levers, so it may sell a Shield that turns out not to matter.
 
 ### Insurance Policy
 
