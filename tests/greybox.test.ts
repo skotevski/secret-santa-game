@@ -8,6 +8,8 @@ import { currentPointerPath, journalsDir, readJournal } from '../src/server/jour
 import { HealthMonitor, summarise } from '../src/server/health';
 import { GREYBOX_EV, type HealthReport, type MatchSnapshot } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
+import { MatchEngine } from '../src/engine/match';
+import { ITEM } from '../src/shared/items';
 import { setUpMatch } from '../scripts/setup-match';
 import { towardsStar } from '../scripts/steer';
 import { NO_ANIM } from './instantRules';
@@ -51,17 +53,22 @@ function crashCopy(dataDir: string): string {
   return copy;
 }
 
-async function serve(dataDir: string, greybox = true): Promise<Srv> {
-  const srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'GREY', seed: 1, dataDir, greybox, rules: NO_ANIM });
+async function serve(dataDir: string, greybox = true, scenario?: string): Promise<Srv> {
+  const srv = await startGameServer({ port: 0, lanAddress: '127.0.0.1', hostKey: 'hk', roomCode: 'GREY', seed: 1, dataDir, greybox, scenario, rules: NO_ANIM });
   servers.push(srv);
   return srv;
 }
 
 class Client {
   snap: MatchSnapshot | null = null;
+  /** Every view it was ever sent, exactly as it arrived. */
+  heard: string[] = [];
   events: string[] = [];
   private constructor(readonly socket: Socket) {
-    socket.on(EV.snapshot, (s: MatchSnapshot) => (this.snap = s));
+    socket.on(EV.snapshot, (s: MatchSnapshot) => {
+      this.snap = s;
+      this.heard.push(JSON.stringify(s));
+    });
     for (const e of [EV.authError, EV.sessionEnded, EV.replaced, EV.removed]) socket.on(e, () => this.events.push(e));
   }
   static async open(srv: Srv, auth: object): Promise<Client> {
@@ -405,6 +412,23 @@ describe('damaged and mismatched saves', () => {
     expect(host.pub).toMatchObject({ phase: 'lobby', players: [] });
     expect(readdirSync(journalsDir(copy))).toContain(saved);
   });
+
+  it.each([
+    [undefined, 'shops'],
+    ['shops', undefined],
+    ['shops', 'bags'],
+  ])('never carries a match opened as "%s" on as "%s", and keeps its file', async (saved, now) => {
+    const dataDir = tmp();
+    const phone = await Client.open(await serve(dataDir, true, saved), seat());
+    await phone.socket.timeout(2000).emitWithAck(EV.join, { name: 'P1' });
+    const again = await Client.open(await serve(crashCopy(dataDir), true, saved), hostAuth);
+    expect(again.pub).toMatchObject({ scenario: saved ?? null, players: [{ name: 'P1' }] });
+    const copy = crashCopy(dataDir);
+    const file = path.basename(journalOf(copy));
+    const host = await Client.open(await serve(copy, true, now), hostAuth);
+    expect(host.pub).toMatchObject({ scenario: now ?? null, players: [] });
+    expect(readdirSync(journalsDir(copy))).toContain(file);
+  });
 });
 
 it.each([true, false])('a slow restart does not use up the turn timer (greybox: %s)', async (greybox) => {
@@ -450,13 +474,103 @@ it('names the pending decision to the host only', async () => {
   const { host, phones } = t;
   const { playerId } = (await host.sync()).pub.choice!;
   const { decisionId } = (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host;
-  expect(decisionId).toMatch(/^GREY\/decision\/\d+$/);
+  expect(decisionId).toMatch(/^GREY\/decision\/\d+\/0$/);
   for (const phone of phones.values()) expect(JSON.stringify(await phone.view())).not.toContain(decisionId);
   // It identifies the decision without letting anyone answer it.
   expect(await phones.get(playerId)!.send({ type: 'answer', choiceId: decisionId, option: 'buy' })).toEqual({ ok: false, error: 'stale' });
   phones.get(playerId)!.socket.close();
   await vi.waitFor(async () => expect((await host.sync()).pub.players.find((p) => p.id === playerId)!.connected).toBe(false));
   expect(await host.send({ type: 'letTeammateAnswer', decisionId })).toEqual({ ok: true });
+});
+
+describe('Stage 4 review, over the network', () => {
+  /** Round 1 of a prepared test situation, with the TV and four phones. */
+  const opened = async (dataDir: string, scenario: string): Promise<Table> => {
+    const srv = await serve(dataDir, true, scenario);
+    const host = await Client.open(srv, hostAuth);
+    const phones = new Map<string, Client>();
+    const tokens = new Map<string, string>();
+    for (let i = 1; i <= 4; i++) {
+      const c = await Client.open(srv, seat());
+      const r: JoinResult = await c.socket.timeout(2000).emitWithAck(EV.join, { name: `P${i}` });
+      if (!r.ok) throw new Error(r.error);
+      phones.set(r.playerId, c);
+      tokens.set(r.playerId, r.token);
+    }
+    await setUpMatch(host, phones, { length: 'test' });
+    await host.sync();
+    return { srv, host, phones, tokens };
+  };
+  const decision = (host: Client) => (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host.decisionId;
+
+  it('a missing player with a full bag: help works, and neither the TV nor a rival hears what it is about', async () => {
+    const dataDir = tmp();
+    const { host, phones, tokens } = await opened(dataDir, 'bags');
+    const { activePlayerId: ana, team, turnId } = host.pub.turn!;
+    const ben = host.pub.teams[team].members.find((id) => id !== ana)!;
+    const rivals = [...phones].filter(([id]) => id !== ana && id !== ben).map(([, c]) => c);
+    const helper = phones.get(ben)!;
+    const mine = (await helper.view()).me.bags.find((b) => b.playerId === ben)!;
+    const { uid, sends } = mine.items.find((i) => i.item === ITEM.secondChance)!;
+    const send = { type: 'sendItem', turnId, from: mine.pawn, uid, sends };
+    for (const c of [host, ...rivals]) c.heard = [];
+    expect(await helper.send(send)).toEqual({ ok: true });
+    phones.get(ana)!.socket.close();
+    await vi.waitFor(async () => expect((await host.sync()).pub.recovery).toEqual([{ playerId: ana, what: 'team', helpers: [ben], allowed: false }]));
+    expect(await host.send({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'item_waiting' });
+    expect(await host.send({ type: 'letTeammateAnswer', decisionId: decision(await host.sync()) })).toEqual({ ok: true });
+
+    // A crash keeps the permission. Ana stays away, and comes back only at the very end.
+    const copy = crashCopy(dataDir);
+    const srv = await serve(copy, true, 'bags');
+    const tv = await Client.open(srv, hostAuth);
+    const again = await Client.open(srv, seat(tokens.get(ben)));
+    expect(await tv.send({ type: 'resume' })).toEqual({ ok: true });
+    for (const c of [helper, again]) {
+      const { choice, bags } = (await c.view()).me;
+      expect(choice).toMatchObject({ kind: 'transfer', playerId: ana, item: ITEM.secondChance });
+      const out = bags.find((b) => b.playerId === ana)!.items[0].uid;
+      expect(await c.send({ type: 'answer', choiceId: choice!.id, option: `swap/${out}` })).toEqual({ ok: true });
+      expect((await c.view()).me.bags.map((b) => b.items.length).sort()).toEqual([2, 3]);
+      expect(await c.send(send)).toMatchObject({ ok: false });
+    }
+    expect((await host.sync()).pub.recovery).toEqual([{ playerId: ana, what: 'roll', helpers: [ben], allowed: false }]);
+
+    const heard = [host, ...rivals].flatMap((c) => c.heard);
+    expect(heard.length).toBeGreaterThan(6);
+    for (const text of heard) expect(text).not.toMatch(/transfer|swap\/|sending":\{|full bag|passed .* to pawn/i);
+    for (const text of host.heard) expect(text).not.toMatch(/"uid"|"bags":|"sends"/);
+    const back = await Client.open(srv, seat(tokens.get(ana)));
+    expect((await back.view()).me.actions).toContain('roll');
+  }, 15_000);
+
+  it('a press that comes too late settles the attack, and everyone is told at once', async () => {
+    const { host, phones } = await opened(tmp(), 'attacks');
+    // Let the turns go by until an attack on a shielded pawn is possible, and make it.
+    const attack = async () => {
+      const { turnId, activePlayerId } = (await host.sync()).pub.turn!;
+      const { usable } = (await phones.get(activePlayerId)!.view()).me;
+      const shielded = host.pub.teams.flatMap((t, i) => (i === host.pub.turn!.team ? [] : [`pawn/${t.pawns[0].id}`]));
+      const pick = usable.flatMap((u) => u.targets.filter((x) => shielded.includes(x)).map((target) => ({ uid: u.uid, target })))[0];
+      expect(await phones.get(activePlayerId)!.send({ type: 'useItem', turnId, ...pick })).toEqual({ ok: true });
+    };
+    await attack();
+    const { playerId } = (await host.sync()).pub.choice!;
+    const defender = phones.get(playerId)!;
+    const { choice } = (await defender.view()).me;
+    const bag = JSON.stringify((await defender.view()).me.bags);
+    const option = choice!.options.find((o) => o.startsWith('block/'))!;
+    expect(option).toBeTruthy();
+    // The timer sleeps through the deadline.
+    vi.spyOn(MatchEngine.prototype, 'tick').mockReturnValue(false);
+    const now = Date.now;
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + 5100);
+    const others = [host, ...phones.values()].filter((c) => c !== defender);
+    for (const c of others) c.snap = null;
+    expect(await defender.send({ type: 'answer', choiceId: choice!.id, option })).toEqual({ ok: false, error: 'stale' });
+    await vi.waitFor(() => others.forEach((c) => expect(c.snap?.public.choice).toBeNull()));
+    expect(JSON.stringify((await defender.view()).me.bags)).toBe(bag);
+  }, 15_000);
 });
 
 describe('joining and connection health', () => {

@@ -8,127 +8,15 @@ import { rollOpening } from '../src/engine/foundation/schedule';
 import { stream, type StreamState } from '../src/engine/foundation/streams';
 import { simulateGame } from '../src/engine/simulatedGames';
 import { distancesTo, exitsFrom, kindOf, LEVERS, SPACES, STAR_SITES, START, type SpaceId } from '../src/shared/board';
-import { COVERABLE, MATCH_RULES } from '../src/shared/match';
+import { choiceId as idOf } from '../src/engine/play';
+import { MATCH_RULES } from '../src/shared/match';
 import type { TurnEvent } from '../src/shared/turnEvents';
+import { answersTo, into, kinds, ROSTERS, setUp, Table, valueFor } from './table';
 
 const require = createRequire(import.meta.url);
 const study = require('../docs/round-39/historical.cjs')(40);
 const { run } = require('../docs/round-39/match.cjs');
 const { scheduleGames } = require('../docs/round-39/competition.cjs');
-
-const ROSTERS: [number, boolean][] = [[3, false], [4, false], [5, false], [6, false], [7, false], [7, true], [8, false], [9, false], [9, true], [10, false]];
-
-/** One match in memory, with every accepted input kept as a journal would. */
-class Table {
-  private ids = 0;
-  saved: { input: MatchInput; after: MatchState }[] = [];
-  constructor(readonly m: MatchEngine) {
-    m.onSave = (input, after) => void this.saved.push(structuredClone({ input, after }));
-  }
-  static open(players = 4, { trio = false, rounds = 40, seed = 1 } = {}): Table {
-    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed }));
-    t.m.setHostConnected(true, 1);
-    for (let i = 1; i <= players; i++) t.m.addPlayer(`P${i}`, 1, `t${i}`);
-    t.host({ type: 'setMatch', settings: { trio, length: 'custom', customRounds: rounds } });
-    const { drawId } = t.pub;
-    t.host({ type: 'startDraw', drawId });
-    for (let spin = 1; spin <= players; spin++) t.host({ type: 'spin', drawId, spin });
-    t.host({ type: 'startIntro', drawId });
-    t.host({ type: 'startOpening' });
-    while (t.pub.phase === 'opening') {
-      const id = t.pub.waitingFor[0];
-      t.phone(id, { type: 'openingRoll', die: t.m.privateState(id)!.openingDie });
-    }
-    t.host({ type: 'startRounds' });
-    return t;
-  }
-  /** The same match with its saved state changed, to set up a situation directly. */
-  with(change: (play: NonNullable<MatchState['play']>, s: MatchState) => void): Table {
-    const state = this.m.checkpoint();
-    change(state.play!, state);
-    return new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state }));
-  }
-  /** As after a crash: reloaded from text, everyone back, and the host has confirmed. */
-  restarted(): Table {
-    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) }));
-    t.m.apply({ kind: 'recovered', now: t.m.clock });
-    t.m.setHostConnected(true, t.m.clock);
-    for (const p of t.pub.players) t.m.setPlayerConnected(p.id, true, t.m.clock);
-    expect(t.pub).toMatchObject({ paused: true, pauseReason: 'recovered' });
-    t.host({ type: 'resume' });
-    return t;
-  }
-  get pub() {
-    return this.m.publicState();
-  }
-  get play() {
-    return this.m.checkpoint().play!;
-  }
-  get mover() {
-    return this.pub.turn!.activePlayerId;
-  }
-  get events(): TurnEvent[] {
-    return this.pub.turn!.events;
-  }
-  host(command: object) {
-    expect(this.m.hostCommand({ commandId: `h${++this.ids}/${this.m.version}`, command }, this.m.clock)).toEqual({ ok: true });
-  }
-  try(id: string, command: object) {
-    return this.m.playerCommand(id, { commandId: `c${++this.ids}/${this.m.version}`, command }, this.m.clock);
-  }
-  phone(id: string, command: object) {
-    expect(this.try(id, command)).toEqual({ ok: true });
-  }
-  /** Lets the screens finish showing the move so far. */
-  show() {
-    const readyAt = this.pub.turn?.readyAt;
-    if (readyAt) this.m.tick(readyAt);
-  }
-  roll() {
-    this.show();
-    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId });
-  }
-  answer(option: string) {
-    this.show();
-    this.phone(this.pub.choice!.playerId, { type: 'answer', choiceId: this.play.choice!.id, option });
-  }
-  /** The next obvious step. */
-  step(option = towardsStar(this.pub)) {
-    const { phase, turn, round } = this.pub;
-    if (phase === 'scheduledGame') this.host({ type: 'finishRound', round });
-    else if (phase === 'choice') this.answer(option);
-    else if (phase === 'awaitRoll') this.roll();
-    else {
-      this.show();
-      this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
-    }
-  }
-}
-
-/** A position of the dice sequence that shows `face` next. */
-function valueFor(face: number, sides: number): number {
-  for (let value = 0; ; value++) if (1 + Math.floor(stream({ dice: { value, draws: 0 } }, 'dice', 0)() * sides) === face) return value;
-}
-
-/** Puts the pawn that moves next on `at`, with the star on `star`, and makes the dice show `face`. */
-function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number }): Table {
-  const base = Table.open(players, { rounds: 20, trio });
-  while (base.pub.round < round) base.step();
-  // `team` is a team size: wait for the turn of a team like that.
-  while (team && !(base.pub.phase === 'awaitRoll' && base.pub.teams[base.pub.turn!.team].members.length === team)) base.step();
-  return base.with((play, s) => {
-    const { pawn } = base.pub.turn!;
-    play.race.pawns[pawn] = at;
-    play.turn.from = at;
-    Object.assign(play.race.board, board);
-    Object.assign(play.race.star, { site: star, next, revealed: false, waiting: [] });
-    play.price = 15;
-    play.ledger.cash.fill(cash);
-    s.streams.dice = { value: valueFor(face, 6), draws: 0 };
-  });
-}
-
-const kinds = (events: TurnEvent[]) => events.map((e) => (e.type === 'star' ? `star ${e.result}` : e.type));
 
 describe('the live match against the verified study', () => {
   /** Makes the study's own choices on the phones, with wallets too full to matter, and compares every turn. */
@@ -154,6 +42,7 @@ describe('the live match against the verified study', () => {
         if (!choice) t = withRoll(t, f.path.length - 1);
         else if (choice.kind === 'route') t.answer(choice.options.find((s) => place(s) === f.path[walked + 1])!);
         else if (choice.kind === 'lever') t.answer(pulls.get(String(turn * 20 + walked)) ? 'pull' : 'pass');
+        else if (choice.kind !== 'star') t.answer(towardsStar(t.pub));
         else {
           const check = checks.shift();
           expect(check, label).toMatchObject({ step: walked, activation: t.play.race.star.activation });
@@ -202,7 +91,7 @@ describe('settling a move', () => {
     expect(t.pub).toMatchObject({ phase: 'choice', choice: { kind: 'route', from: 'A', options: ['p16', 'p47'] }, turn: { stepsLeft: 3 } });
     t.show();
     const before = t.m.checkpoint();
-    const { id } = t.play.choice!;
+    const id = idOf(t.play);
     for (const option of ['p46', 'A', 'start', 'p17', 'buy', '', undefined])
       expect(t.try(t.mover, { type: 'answer', choiceId: id, option })).toEqual({ ok: false, error: 'invalid_option' });
     expect(t.m.checkpoint()).toEqual(before);
@@ -248,29 +137,27 @@ describe('settling a move', () => {
       const blue = setUp({ at: START, face: 1, round });
       expect(blue.pub.doubled).toBe(round === 15);
       blue.roll();
-      expect(blue.events.at(-1)).toEqual({ type: 'land', space: 'p46', kind: 'blue', coins });
+      expect(blue.events.at(-1)).toEqual({ type: 'land', space: 'p46', kind: 'blue', coins, item: null });
       const red = setUp({ at: into('p31'), face: 1, round, cash: 4 });
       red.roll();
       if (red.pub.choice) red.answer('p31');
-      expect(red.events.at(-1)).toEqual({ type: 'land', space: 'p31', kind: 'red', coins: -Math.min(4, coins) });
+      expect(red.events.at(-1)).toEqual({ type: 'land', space: 'p31', kind: 'red', coins: -Math.min(4, coins), item: null });
       expect(red.pub.teams[red.pub.turn!.team].coins).toBe(4 - Math.min(4, coins));
     }
   });
 
   it('spaces for later stages do nothing yet', () => {
-    for (const space of SPACES.filter((s) => !['blue', 'red'].includes(kindOf(s)))) {
+    for (const space of SPACES.filter((s) => !['blue', 'red', 'item'].includes(kindOf(s)))) {
       const t = setUp({ at: into(space), face: 1 });
       t.roll();
       if (t.pub.choice?.kind === 'route') t.answer(space);
-      expect(t.events.at(-1), space).toEqual({ type: 'land', space, kind: kindOf(space), coins: 0 });
+      if (t.pub.choice?.kind === 'shop') t.answer('leave');
+      expect(t.events.at(-1), space).toEqual({ type: 'land', space, kind: kindOf(space), coins: 0, item: null });
       expect(t.pub).toMatchObject({ phase: 'handoff' });
       expect(t.pub.teams.map((x) => x.coins)).toEqual([15, 15]);
     }
   });
 });
-
-/** Some space that leads to this one on the opening board. */
-const into = (space: SpaceId): SpaceId => SPACES.find((s) => exitsFrom({ quarter: 0, bridgeReversed: false, locked: [] }, s).includes(space))!;
 
 /** The team that moves second has a pawn on t0 when the star arrives there. */
 const waiting = (cash: number, change: (play: NonNullable<MatchState['play']>) => void = () => {}) => {
@@ -288,7 +175,7 @@ describe('early arrivals', () => {
     const t = waiting(20);
     t.step();
     t.step();
-    expect(t.pub).toMatchObject({ phase: 'choice', choice: { kind: 'star', price: 15 }, turn: { roll: null, from: 't0' } });
+    expect(t.pub).toMatchObject({ phase: 'choice', choice: { kind: 'star', price: 15 }, turn: { roll: null, before: { pawns: expect.arrayContaining(['t0']) } } });
     t.answer('buy');
     expect(kinds(t.events).filter((k) => k !== 'preview')).toEqual(['star bought']);
     expect(t.pub).toMatchObject({ phase: 'awaitRoll', star: { site: 't5', price: 17 } });
@@ -325,7 +212,7 @@ describe('levers', () => {
     const t = setUp({ at: 'p16', face: 3, star: 't7' }).with((play) => (play.race.pawns[3 - play.opening.teams[play.opening.order[0]].pawns[0]] = 'p60'));
     t.roll();
     expect(t.pub).toMatchObject({ choice: { kind: 'lever', lever: 'platform', options: ['pull', 'pass'] }, turn: { stepsLeft: 2 } });
-    const choiceId = t.play.choice!.id;
+    const choiceId = idOf(t.play);
     t.answer('pull');
     expect(t.pub.board).toEqual({ quarter: 1, bridgeReversed: false, locked: ['platform'] });
     expect(t.try(t.mover, { type: 'answer', choiceId, option: 'pull' })).toEqual({ ok: false, error: 'stale' });
@@ -392,7 +279,7 @@ describe('missing players at a road or lever (Q371)', () => {
     const { team } = t.pub.turn!;
     const mates = t.pub.teams[team].members.filter((id) => id !== missingId);
     const rivals = t.pub.players.filter((p) => p.team !== team).map((p) => p.id);
-    return { t, missingId, mates, rivals, choiceId: t.play.choice!.id };
+    return { t, missingId, mates, rivals, choiceId: idOf(t.play) };
   }
   const answer = (choiceId: string, option: string) => ({ type: 'answer', choiceId, option });
   const allow = (t: Table) => ({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
@@ -489,9 +376,9 @@ describe('missing players at a road or lever (Q371)', () => {
     });
     const road = allow(t);
     t.host(road);
-    expect(t.try(mates[0], answer(t.play.choice!.id, 'p16'))).toEqual({ ok: true });
+    expect(t.try(mates[0], answer(idOf(t.play), 'p16'))).toEqual({ ok: true });
     expect(t.pub).toMatchObject({ choice: { kind: 'lever', playerId: missingId, cover: false } });
-    const lever = t.play.choice!.id;
+    const lever = idOf(t.play);
     expect(t.try(mates[0], answer(lever, 'pull'))).toEqual({ ok: false, error: 'not_your_choice' });
     expect(tryHost(t, road)).toEqual({ ok: false, error: 'stale' });
     // Even with permission, nobody can answer before the TV has shown the pawn getting there.
@@ -542,9 +429,6 @@ describe('missing players at a road or lever (Q371)', () => {
     expect(answered.play.race).toEqual(allowed.play.race);
   });
 
-  it('covers stars, levers and roads, and nothing that comes later without a decision', () => {
-    expect([...COVERABLE].sort()).toEqual(['lever', 'route', 'star']);
-  });
 });
 
 describe('scheduled games', () => {
@@ -595,7 +479,8 @@ describe('recovery and secrets', () => {
     let n = 0;
     while (t.pub.phase !== 'finished') {
       const { choice } = t.pub;
-      const option = choice?.kind === 'route' ? choice.options[n % choice.options.length] : choice?.options[Number(n % 3 === 0)];
+      const options = answersTo(t);
+      const option = options[n % options.length];
       // Once in the middle of showing the move, and once after it.
       const early = t.restarted();
       t.show();
@@ -628,7 +513,7 @@ describe('recovery and secrets', () => {
     for (const { round } = t.pub; t.pub.round === round && t.pub.phase !== 'finished'; ) {
       phases.add(t.pub.phase);
       const { choice } = t.pub;
-      const option: string = choice?.kind === 'route' ? (choice.options.includes(LEVERS.bridge) ? LEVERS.bridge : towardsStar(t.pub)) : choice && (choice.options as string[]).includes(answers[0]) ? answers.shift()! : 'pass';
+      const option: string = choice?.kind === 'route' ? (choice.options.includes(LEVERS.bridge) ? LEVERS.bridge : towardsStar(t.pub)) : answersTo(t).includes(answers[0]) ? answers.shift()! : towardsStar(t.pub);
       const back = t.restarted();
       t.show();
       expect(back.play).toEqual(t.play);

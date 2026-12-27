@@ -14,6 +14,13 @@ export interface GreyboxPhone {
   ctx: BrowserContext;
 }
 
+/** The TV's line while it waits for the player whose turn it is. */
+const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way)| rolled \d+: | is at the .* shop$| picks a free item$)/;
+
+type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk';
+/** The button that changes nothing, for each kind of choice except a road. */
+const NOTHING: Record<Exclude<Stop, 'route'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk' };
+
 /** A real greybox server in its own process, so tests can stop and restart it like the host's laptop. */
 export class Greybox {
   readonly port: number;
@@ -24,6 +31,8 @@ export class Greybox {
   phones: GreyboxPhone[] = [];
   /** Tests normally skip animations, as someone who asked for reduced motion would. */
   reducedMotion: 'reduce' | 'no-preference' = 'reduce';
+  /** Restart with this set to open a prepared test situation. */
+  scenario: string | null = null;
   tv!: Page;
 
   constructor(
@@ -37,7 +46,7 @@ export class Greybox {
   }
 
   async start(): Promise<void> {
-    this.process = spawn('node', ['dist/server.js', '--greybox', '--port', String(this.port), '--address', '127.0.0.1'], {
+    this.process = spawn('node', ['dist/server.js', '--greybox', '--port', String(this.port), '--address', '127.0.0.1', ...(this.scenario ? ['--scenario', this.scenario] : [])], {
       // The same dice every time. With this seed the first turn can reach the centre lever, and the sixth a star.
       env: { ...process.env, HOST_KEY, DATA_DIR: this.dataDir, GAME_SEED: '1' },
       stdio: 'ignore',
@@ -136,8 +145,8 @@ export class Greybox {
   /** The player whose turn it is, once the TV has caught up with it. */
   async active(): Promise<string> {
     const headline = this.tv.getByTestId('headline');
-    await expect(headline).toHaveText(/ to roll$|: /);
-    return (await headline.textContent())!.replace(/ to roll$|: .*$/, '');
+    await expect(headline).toHaveText(TURN);
+    return (await headline.textContent())!.match(TURN)![1];
   }
 
   /** The road button that leads soonest to `target`, or to the star. */
@@ -150,20 +159,22 @@ export class Greybox {
   }
 
   /**
-   * Plays one turn, heading for `towards` or else the star, and passing on stars and levers. Stops early, and
+   * Plays one turn, heading for `towards` or else the star, and passing on everything else. Stops early, and
    * returns true, when it reaches the kind of choice named by `stopAt`.
    */
-  async turn({ stopAt, towards }: { stopAt?: 'star' | 'lever' | 'route'; towards?: SpaceId } = {}): Promise<boolean> {
+  async turn({ stopAt, towards }: { stopAt?: Stop; towards?: SpaceId } = {}): Promise<boolean> {
     return this.finishTurn(await this.active(), { stopAt, towards });
   }
 
   /** The rest of this player's turn, from wherever it stands. */
-  async finishTurn(name: string, { stopAt, towards }: { stopAt?: 'star' | 'lever' | 'route'; towards?: SpaceId } = {}): Promise<boolean> {
+  async finishTurn(name: string, { stopAt, towards }: { stopAt?: Stop; towards?: SpaceId } = {}): Promise<boolean> {
     const page = this.phone(name);
-    const [roll, end, star, lever, route] = ['roll', 'end-turn', 'star-choice', 'lever-choice', 'route-choice'].map((id) => page.getByTestId(id));
-    const any = roll.or(end).or(star).or(lever).or(route);
+    const [roll, end] = ['roll', 'end-turn'].map((id) => page.getByTestId(id));
+    const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk'];
+    const any = kinds.reduce((found, kind) => found.or(page.getByTestId(`${kind}-choice`)), roll.or(end));
     for (;;) {
-      await expect(any).toBeVisible();
+      // Six steps, an item and a new star can take longer to show than the usual five seconds.
+      await expect(any).toBeVisible({ timeout: 15_000 });
       if (await end.isVisible()) {
         await end.click();
         await expect(end).toBeHidden();
@@ -174,9 +185,11 @@ export class Greybox {
         await expect(roll).toBeHidden();
         continue;
       }
-      const kind = (await star.isVisible()) ? 'star' : (await lever.isVisible()) ? 'lever' : 'route';
+      const shown = await Promise.all(kinds.map((kind) => page.getByTestId(`${kind}-choice`).isVisible()));
+      const kind = kinds[shown.indexOf(true)];
+      if (!kind) continue;
       if (stopAt === kind) return true;
-      const answer = kind === 'star' ? page.getByTestId('pass') : kind === 'lever' ? page.getByTestId('leave') : await this.road(page, towards);
+      const answer = kind === 'route' ? await this.road(page, towards) : page.getByTestId(NOTHING[kind]);
       const left = await page.getByTestId(`${kind}-choice`).elementHandle();
       await answer.click();
       // The next question can be of the same kind, so wait for this one to go.
@@ -185,11 +198,11 @@ export class Greybox {
   }
 
   /** Plays on until someone reaches this kind of choice. Returns their name. */
-  async playUntil(stopAt: 'star' | 'lever' | 'route', towards?: SpaceId): Promise<string> {
+  async playUntil(stopAt: Stop, towards?: SpaceId): Promise<string> {
     for (let i = 0; i < 78; i++) {
       if (await this.tv.getByTestId('finish-round').isVisible()) await this.tv.getByTestId('finish-round').click();
       if (await this.turn({ stopAt, towards })) return this.active();
-      await expect(this.tv.getByTestId('finish-round').or(this.tv.getByTestId('headline').filter({ hasText: / to roll$|: / }))).toBeVisible();
+      await expect(this.tv.getByTestId('finish-round').or(this.tv.getByTestId('headline').filter({ hasText: TURN }))).toBeVisible();
     }
     throw new Error(`nobody reached a ${stopAt} choice`);
   }

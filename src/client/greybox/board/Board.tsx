@@ -20,7 +20,7 @@ import type { MatchPublicTeam } from '../../../shared/match';
 import type { TurnEvent } from '../../../shared/turnEvents';
 import { Mark } from '../parts';
 import { along, curvePath, LEVER_SPOTS, PLATFORM_CENTRE, PLATFORM_RADIUS, road, roads, SIGNS, SPACE_R, spot, type Curve, type Point, type Road } from './layout';
-import type { Scene } from './playback';
+import { applyEvent, type Scene } from './playback';
 
 const STAR = 'M 0 -50 L 14 -18 L 48 -15 L 22 8 L 30 41 L 0 23 L -30 41 L -22 8 L -48 -15 L -14 -18 Z';
 
@@ -86,7 +86,7 @@ function Sign({ id }: { id: keyof typeof SIGNS }) {
       <text x={sign.x} y={sign.y + 7}>
         {casino ? 'CASINO' : 'SHOP'}
       </text>
-      <title>{STOP_NAMES[id]}, opens in a later stage</title>
+      <title>{casino ? `${STOP_NAMES[id]}, opens in a later stage` : STOP_NAMES[id]}</title>
     </g>
   );
 }
@@ -223,9 +223,15 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
   const lit = routes?.options.filter((o) => !routes.chosen || o.exit === routes.chosen) ?? [];
   const glow = routes ? routeLines(routes.from, lit, board).map(curvePath).join(' ') : '';
 
-  const moving = event?.type === 'step' && active !== null ? { id: active, at: along(road(scene.pawns[active], event.to, board.quarter), ease) } : null;
+  const walked = active === null ? null : event?.type === 'step' ? along(road(scene.pawns[active], event.to, board.quarter), ease) : event?.type === 'back' ? along(road(event.to, scene.pawns[active], board.quarter), 1 - ease) : null;
+  // Pawns that jump, swap or are blown back go straight there.
+  const jumping = event?.type === 'warp' ? event.moves.map(({ pawn, to }) => ({ id: pawn, at: between(spot(scene.pawns[pawn], quarters), spot(to, quarters), ease) })) : [];
+  const moves = walked ? [{ id: active!, at: walked as Point }] : jumping;
   const pawns = teams.flatMap((team) => team.pawns.map((p) => ({ id: p.id, team, space: scene.pawns[p.id] })));
-  const starAt = star.price ? spot(star.site, quarters) : null;
+  // A pawn that has reached the end of its step stands there, though the step stays on screen a little longer.
+  const standing = event && active !== null && progress === 1 ? applyEvent(scene, event, active).pawns : scene.pawns;
+  const site = event?.type === 'signal' && progress > 0.5 ? event.site : star.site;
+  const starAt = star.price ? spot(site, quarters) : null;
   const nextAt = star.next ? spot(star.next, quarters) : null;
   const sold = event?.type === 'star' && event.result === 'bought';
   return (
@@ -242,15 +248,16 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
         </g>
       )}
       {starAt && (
-        <g transform={`translate(${starAt.x} ${starAt.y - (sold ? 90 * ease : 0)})`} style={{ opacity: sold ? 1 - ease : 1 }} className="gbb-star" data-testid="star" data-space={star.site}>
+        <g transform={`translate(${starAt.x} ${starAt.y - (sold ? 90 * ease : 0)})`} style={{ opacity: sold ? 1 - ease : 1 }} className="gbb-star" data-testid="star" data-space={site}>
           <path d={STAR} transform="scale(1.12)" />
           <text y={12}>{star.price}</text>
         </g>
       )}
       {pawns
         .map((p) => {
-          if (moving?.id === p.id) return { ...p, x: moving.at.x, y: moving.at.y - 40 - 26 * Math.sin(Math.PI * progress), on: moving.at, stem: true };
-          const here = pawns.filter((q) => q.space === p.space && q.id !== moving?.id);
+          const moving = moves.find((m) => m.id === p.id);
+          if (moving) return { ...p, x: moving.at.x, y: moving.at.y - 40 - 26 * Math.sin(Math.PI * progress), on: moving.at, stem: true };
+          const here = pawns.filter((q) => q.space === p.space && !moves.some((m) => m.id === q.id));
           const base = spot(p.space, quarters);
           const at = (i: number) => pawnOffset(i, here.length, p.space === star.site || p.space === star.next);
           const off = at(here.indexOf(p));
@@ -262,7 +269,7 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
         // Lower on the screen is nearer, and the pawn that is playing stands in front.
         .sort((a, b) => Number(a.id === active) - Number(b.id === active) || a.y - b.y)
         .map((p) => (
-          <g key={p.id} className={`gbb-pawn${p.id === active ? ' active' : ''}`} data-testid={`pawn-${p.id}`} data-space={p.space}>
+          <g key={p.id} className={`gbb-pawn${p.id === active ? ' active' : ''}`} data-testid={`pawn-${p.id}`} data-space={standing[p.id]}>
             {p.stem && <path d={`M ${p.on.x} ${p.on.y + 4} L ${p.x - 7} ${p.y + 10} H ${p.x + 7} Z`} className="stem" />}
             <g transform={`translate(${p.x} ${p.y})`}>
               {p.id === active && <circle r={34} className="halo" />}
@@ -277,6 +284,8 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
     </svg>
   );
 }
+
+const between = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
 function smoothstep(t: number): number {
   const k = Math.min(1, Math.max(0, t));

@@ -35,6 +35,8 @@ export interface GameServerOptions {
   rules?: Partial<Rules>;
   /** Run the greybox match instead of the original game, with its own TV (`/tv`) and phone (`/play`) screens. */
   greybox?: boolean;
+  /** Greybox only: open every match as this test scenario. */
+  scenario?: string;
   /** Serve over https with this certificate. */
   tls?: { key: Buffer; cert: Buffer };
 }
@@ -58,6 +60,7 @@ export async function startGameServer(opts: GameServerOptions) {
     fresh: opts.fresh,
     rules: opts.rules,
     greybox: opts.greybox,
+    scenario: opts.scenario,
   });
   await rooms.start();
 

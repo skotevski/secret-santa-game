@@ -1,0 +1,258 @@
+import type { LeverId, SpaceId } from '../shared/board';
+import type { ItemId, ShopId } from '../shared/items';
+import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
+import { playbackMs, type TurnEvent } from '../shared/turnEvents';
+import type { PlayerId } from '../shared/types';
+import { rule } from './foundation/errors';
+import type { Attendance, GameSlot } from './foundation/games';
+import type { Inventory } from './foundation/inventory';
+import type { Ledger } from './foundation/ledger';
+import type { Race } from './foundation/race';
+import { moveAt, pawnControllers, type Move, type Opening } from './foundation/schedule';
+import type { StreamState } from './foundation/streams';
+
+/** The state of a match, and the small steps that the turn flow, the shops and the items all share. */
+
+/** What a defender may stop, and what happens next either way. */
+export interface Attack extends MatchThreat {
+  /** For a trapped lever: the lever that is being pulled. */
+  lever: LeverId | null;
+  /** For a contest that is already decided: the team that won it. */
+  winner: number | null;
+}
+
+/** What is being decided. The answers are worked out from the live state each time, in `questions.ts`. */
+export type Pending =
+  | { kind: 'star'; price: number }
+  | { kind: 'lever'; lever: LeverId }
+  | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null }
+  | { kind: 'walk' }
+  | { kind: 'shop'; shop: ShopId }
+  | { kind: 'item'; items: ItemId[] }
+  | { kind: 'defend'; attack: Attack };
+
+/** A decision the match is waiting for, with everything needed to settle it after a restart. */
+export type Choice = Pending & {
+  /** Counts every decision of the match from 1. */
+  number: number;
+  /**
+   * Goes up when a purchase or a transfer changes what this decision offers, so an answer to how it looked before
+   * is out of date.
+   */
+  edition: number;
+  /** Seats that may answer. More than one only when a whole team may defend itself. */
+  seats: number[];
+  /** Seats that have decided not to defend. */
+  passed: number[];
+  pawn: number;
+} & Permission;
+
+/**
+ * Whether the host has let a teammate answer while the player is missing (Q368, Q371, Q372). It lives and ends with
+ * the one decision, so permission for one can never carry over to the next.
+ */
+export interface Permission {
+  cover: boolean;
+  /** Times permission ran out while this stayed open, so the host's old press can't bring it back. */
+  lapses: number;
+}
+
+/** An item on its way to a full bag. Nothing has moved yet, and nothing else can happen until it is answered. */
+export interface Offer extends Permission {
+  number: number;
+  uid: number;
+  from: number;
+  sender: number;
+  receiver: number;
+}
+
+/**
+ * Something still to settle where the pawn stands. `arrival` is a star that appeared under it between turns.
+ * Each entry is removed before it is acted on, so nothing here can happen twice.
+ */
+export type Todo = 'arrival' | 'land' | 'star' | 'lever';
+
+export interface Turn {
+  turnId: number;
+  before: BoardScene;
+  /** The die and what changes it. Items used before the roll are kept here until it. */
+  dice: { face: number | null; bonus: number; capped: boolean };
+  roll: number | null;
+  stepsLeft: number;
+  /** An active item has been used. One is allowed, before or after the roll. */
+  used: boolean;
+  /** The pawn has set off, so the time for active items is over. */
+  walking: boolean;
+  /** Reverse Gear: this roll goes backwards. */
+  reverse: boolean;
+  /** The shop beside the next step has been dealt with. */
+  shopped: boolean;
+  todo: Todo[];
+  /** By copy: how often it was passed to the other pawn this turn. See `send` in `shop.ts`. */
+  sends: Record<number, number>;
+  events: TurnEvent[];
+  /** Events from before the last roll or answer. Screens have already played these. */
+  seen: number;
+  /**
+   * When every screen has shown the events since then, or null once that time has come. Until it is null,
+   * nobody can roll, answer or end the turn, whatever their own device shows or claims.
+   */
+  readyAt: number | null;
+}
+
+/** The team wheel, from locking the roster until the match ends. */
+export interface Draw {
+  /** Which draw this is, so a new one after a cancel is never mistaken for the old one. */
+  number: number;
+  sizes: number[];
+  picks: { playerId: PlayerId; team: number; candidates: PlayerId[] }[];
+  names: string[];
+}
+
+/**
+ * Created when the introduction starts. The whole opening is drawn at once by the Round 39 rules, and stays
+ * hidden: each player's roll only turns over their own die, so timing and reconnects can't change it.
+ */
+export interface Play {
+  totalRounds: number;
+  opening: Opening;
+  /** Opening dice each seat has turned over. */
+  rolled: number[];
+  /** Player holding each seat. Seat 1 is index 0. */
+  seats: PlayerId[];
+  ledger: Ledger;
+  stars: number[];
+  race: Race;
+  /** Price of the star that is for sale now. */
+  price: number;
+  inv: Inventory;
+  turn: Turn;
+  /** Who plays the scheduled game of each round, drawn at the start and hidden until then. */
+  games: GameSlot[];
+  attendance: Attendance[];
+  /** The scheduled game whose result is on screen. */
+  game: MatchPublicGame | null;
+  choice: Choice | null;
+  offer: Offer | null;
+  /** Decisions and offers made so far. */
+  decisions: number;
+  /** By team, what happened to its bags. Never sent to anyone else. */
+  bagLogs: string[][];
+}
+
+/** The whole match as plain data, including hidden draws. Saved as checkpoints and never sent to a client. */
+export interface MatchState {
+  roomCode: string;
+  seed: number;
+  /** The test scenario this match was opened with. Null in every ordinary match. */
+  scenario: string | null;
+  version: number;
+  now: number;
+  phase: MatchPhase;
+  hostConnected: boolean;
+  pausedByHost: boolean;
+  recovered: boolean;
+  pausedAt: number | null;
+  /** Everyone who ever joined, so an id is never given out twice. */
+  joined: number;
+  players: { id: PlayerId; name: string; connected: boolean; ready: boolean }[];
+  settings: GreyboxSettings;
+  draws: number;
+  draw: Draw | null;
+  /** When the phase moves on by itself, or when time to defend runs out. */
+  endsAt: number | null;
+  streams: StreamState;
+  play: Play | null;
+  /** Recently accepted commands per sender, oldest first. */
+  accepted: Record<string, { id: string; command: string }[]>;
+  log: string[];
+}
+
+const LOG_LIMIT = 12;
+const BAG_LOG_LIMIT = 8;
+
+export const currentMove = (play: Play): Move => moveAt(play.opening, play.turn.turnId);
+export const teamOfPawn = (pawn: number): number => pawn >> 1;
+export const otherPawn = (pawn: number): number => pawn ^ 1;
+
+/** Blue and Red count double in the last rounds. */
+export const doubled = (play: Play): boolean => currentMove(play).round > play.totalRounds - MATCH_RULES.doubledRounds;
+
+/** Names what a decision offers right now, so an answer to an earlier version of it is refused. */
+export const choiceId = ({ choice, turn }: Pick<Play, 'choice' | 'turn'>) => `${turn.turnId}/${choice!.kind}/${choice!.number}/${choice!.edition}`;
+export const offerId = ({ offer, turn }: Play) => `${turn.turnId}/transfer/${offer!.number}`;
+
+/** Seat that decides for a pawn's bag right now (Q250). */
+export const controllerOf = (play: Play, pawn: number): number => pawnControllers(play.opening, play.turn.turnId, teamOfPawn(pawn))[pawn];
+
+export const nameOf = (s: MatchState, id: PlayerId): string => s.players.find((p) => p.id === id)!.name;
+export const seatName = (s: MatchState, seat: number): string => nameOf(s, s.play!.seats[seat - 1]);
+export const teamName = (s: MatchState, team: number): string => s.draw!.names[team];
+
+/** Public commentary only. Everyone in the room can read this. */
+export function note(s: MatchState, line: string): void {
+  s.log.push(line);
+  if (s.log.length > LOG_LIMIT) s.log.shift();
+}
+
+/** For one team only. */
+export function bagNote(play: Play, team: number, line: string): void {
+  play.bagLogs[team].push(line);
+  if (play.bagLogs[team].length > BAG_LOG_LIMIT) play.bagLogs[team].shift();
+}
+
+/** The public picture of the match at this moment. */
+export function sceneNow({ race, price, ledger, stars }: Pick<Play, 'race' | 'price' | 'ledger' | 'stars'>): BoardScene {
+  return structuredClone({
+    board: race.board,
+    pawns: race.pawns,
+    star: { site: race.star.site, price, next: race.star.revealed ? race.star.next : null },
+    coins: ledger.cash,
+    stars,
+  });
+}
+
+export const newTurn = (turnId: number, before: BoardScene): Turn => ({
+  turnId,
+  before,
+  dice: { face: null, bonus: 0, capped: false },
+  roll: null,
+  stepsLeft: 0,
+  used: false,
+  walking: false,
+  reverse: false,
+  shopped: false,
+  todo: [],
+  sends: {},
+  events: [],
+  seen: 0,
+  readyAt: null,
+});
+
+/** Stops the match for a decision. Without `seats` it belongs to whoever's turn it is. */
+export function ask(s: MatchState, play: Play, pending: Pending, seats?: number[]): void {
+  const { pawn, seat } = currentMove(play);
+  play.choice = { ...pending, number: ++play.decisions, edition: 1, seats: seats ?? [seat], passed: [], pawn, cover: false, lapses: 0 };
+  s.phase = 'choice';
+  s.endsAt = null;
+  showFirst(s, play.turn);
+}
+
+/** Permission is over: the player is back, or a purchase settled what it was for. */
+export function lapse(open: Permission): void {
+  if (open.cover) open.lapses++;
+  open.cover = false;
+}
+
+/** The turn has stopped for someone. Holds them back until the screens have shown how it got here. */
+export function showFirst(s: MatchState, turn: Turn): void {
+  const ms = playbackMs(turn.events.slice(turn.seen));
+  turn.readyAt = ms ? s.now + ms : null;
+}
+
+export const requireShown = (play: Play): void => rule(play.turn.readyAt === null, 'still_moving');
+
+/** Tells everyone where the queued star is. Only call this once the rules have revealed it. */
+export function revealNext(play: Play): void {
+  play.turn.events.push({ type: 'preview', site: play.race.star.next });
+}

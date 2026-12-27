@@ -16,8 +16,10 @@ export const routeOptions = (scene: Scene, from: SpaceId, exits: SpaceId[], step
 
 /** Steps still to walk at this point of the playback. Null before the roll has been shown. */
 export function stepsLeftIn(done: TurnEvent[]): number | null {
-  const roll = done.find((e) => e.type === 'roll');
-  return roll ? roll.face - done.filter((e) => e.type === 'step').length : null;
+  // An item can change the roll before the first step, and Reverse Gear can run out of path.
+  const roll = done.flatMap((e) => (e.type === 'roll' ? [e.total] : [])).at(-1);
+  if (roll === undefined) return null;
+  return done.some((e) => e.type === 'land') ? 0 : roll - done.filter((e) => e.type === 'step' || e.type === 'back').length;
 }
 
 export function useTvBoard(s: MatchPublicState) {
@@ -70,7 +72,7 @@ function useTaken(options: RouteOption[], event: TurnEvent | null) {
 function useMoveSounds({ event, done }: Playback): void {
   const type = event?.type;
   useEffect(() => {
-    if (type === 'step') sfx.hop();
+    if (type === 'step' || type === 'back') sfx.hop();
     if (type === 'roll') sfx.diceRoll();
   }, [type, done.length]);
 }

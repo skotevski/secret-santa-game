@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
+import { choiceId } from '../src/engine/play';
 import { rollOpening } from '../src/engine/foundation/schedule';
 import { MATCH_RULES, nextDrawTeam, roundsFor, teamSizes, type GreyboxSettings } from '../src/shared/match';
 import { towardsStar } from '../scripts/steer';
@@ -56,7 +57,8 @@ class Table {
   }
   /** The pending choice's own id, which only those who may answer receive. */
   get choiceId() {
-    return this.m.checkpoint().play?.choice?.id ?? null;
+    const { play } = this.m.checkpoint();
+    return play?.choice ? choiceId(play) : null;
   }
   /** A command about the current draw, or in the lobby the next one. */
   draw(command: { type: string; [k: string]: unknown }, commandId?: string) {
@@ -419,9 +421,9 @@ describe('Q368: permission covers one decision', () => {
 
   it('finds a turn with two purchases', () => {
     const t = twoStars(4, false, 2, 25);
-    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/14', 15]);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/21/1', 15]);
     t.phone(t.pub.choice!.playerId, buy(t.choiceId));
-    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/15', 17]);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/22/1', 17]);
   });
 
   it.each(cases)('a second purchase needs fresh permission ($name)', ({ players, trio, size, seed }) => {

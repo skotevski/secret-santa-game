@@ -1,0 +1,199 @@
+import { expect } from 'vitest';
+import { towardsStar } from '../scripts/steer';
+import { stream } from '../src/engine/foundation/streams';
+import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
+import { choiceId as idOf, sceneNow } from '../src/engine/play';
+import { exitsFrom, SPACES, START, STOPS, type SpaceId } from '../src/shared/board';
+import type { ShopId } from '../src/shared/items';
+import type { TurnEvent } from '../src/shared/turnEvents';
+
+/** Helpers for tests that play a greybox match in memory. */
+
+export const ROSTERS: [number, boolean][] = [[3, false], [4, false], [5, false], [6, false], [7, false], [7, true], [8, false], [9, false], [9, true], [10, false]];
+
+/** One match in memory, with every accepted input kept as a journal would. */
+export class Table {
+  private ids = 0;
+  saved: { input: MatchInput; after: MatchState }[] = [];
+  constructor(readonly m: MatchEngine) {
+    m.onSave = (input, after) => void this.saved.push(structuredClone({ input, after }));
+  }
+  static open(players = 4, { trio = false, rounds = 40, seed = 1, scenario }: { trio?: boolean; rounds?: number; seed?: number; scenario?: string } = {}): Table {
+    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed, scenario }));
+    t.m.setHostConnected(true, 1);
+    for (let i = 1; i <= players; i++) t.m.addPlayer(`P${i}`, 1, `t${i}`);
+    t.host({ type: 'setMatch', settings: { trio, length: 'custom', customRounds: rounds } });
+    const { drawId } = t.pub;
+    t.host({ type: 'startDraw', drawId });
+    for (let spin = 1; spin <= players; spin++) t.host({ type: 'spin', drawId, spin });
+    t.host({ type: 'startIntro', drawId });
+    t.host({ type: 'startOpening' });
+    while (t.pub.phase === 'opening') {
+      const id = t.pub.waitingFor[0];
+      t.phone(id, { type: 'openingRoll', die: t.m.privateState(id)!.openingDie });
+    }
+    t.host({ type: 'startRounds' });
+    return t;
+  }
+  /** The same match with its saved state changed, to set up a situation directly. */
+  with(change: (play: NonNullable<MatchState['play']>, s: MatchState) => void): Table {
+    const state = this.m.checkpoint();
+    change(state.play!, state);
+    return new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state }));
+  }
+  /** As after a crash: reloaded from text, everyone back, and the host has confirmed. */
+  restarted(): Table {
+    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) }));
+    t.m.apply({ kind: 'recovered', now: t.m.clock });
+    t.m.setHostConnected(true, t.m.clock);
+    for (const p of t.pub.players) t.m.setPlayerConnected(p.id, true, t.m.clock);
+    expect(t.pub).toMatchObject({ paused: true, pauseReason: 'recovered' });
+    t.host({ type: 'resume' });
+    return t;
+  }
+  get pub() {
+    return this.m.publicState();
+  }
+  get play() {
+    return this.m.checkpoint().play!;
+  }
+  get mover() {
+    return this.pub.turn!.activePlayerId;
+  }
+  get events(): TurnEvent[] {
+    return this.pub.turn!.events;
+  }
+  host(command: object) {
+    expect(this.m.hostCommand({ commandId: `h${++this.ids}/${this.m.version}`, command }, this.m.clock)).toEqual({ ok: true });
+  }
+  try(id: string, command: object) {
+    return this.m.playerCommand(id, { commandId: `c${++this.ids}/${this.m.version}`, command }, this.m.clock);
+  }
+  phone(id: string, command: object) {
+    expect(this.try(id, command)).toEqual({ ok: true });
+  }
+  me(id: string) {
+    return this.m.privateState(id)!;
+  }
+  /** What this pawn carries, in order. */
+  bag(pawn: number): number[] {
+    return this.play.inv.bags[pawn].map((c) => c.id);
+  }
+  /** Whoever decides for this pawn's bag. */
+  owner(pawn: number): string {
+    return this.me(this.pub.teams[pawn >> 1].members[0]).bags.find((b) => b.pawn === pawn)!.playerId;
+  }
+  /** The same match with these items in these pawns' bags. */
+  carrying(bags: Record<number, number[]>): Table {
+    return this.with(({ inv }) => {
+      for (const [pawn, ids] of Object.entries(bags)) inv.bags[Number(pawn)] = ids.map((id) => ({ uid: ++inv.made, id, since: 1 }));
+    });
+  }
+  /** Uses an item from the moving pawn's bag. */
+  use(id: number, target = '') {
+    this.show();
+    return this.try(this.mover, { type: 'useItem', turnId: this.pub.turn!.turnId, uid: this.play.inv.bags[this.pub.turn!.pawn].find((c) => c.id === id)?.uid, target });
+  }
+  send(from: number, id: number, by = this.owner(from)) {
+    this.show();
+    const { uid, sends } = this.me(this.owner(from)).bags.find((b) => b.pawn === from)!.items.find((i) => i.item === id)!;
+    return this.try(by, { type: 'sendItem', turnId: this.pub.turn!.turnId, from, uid, sends });
+  }
+  /** Answers with whatever this player is being asked. */
+  say(id: string, option: string) {
+    this.show();
+    return this.try(id, { type: 'answer', choiceId: this.me(id).choice?.id, option });
+  }
+  /** Lets the screens finish showing the move so far. */
+  show() {
+    const readyAt = this.pub.turn?.readyAt;
+    if (readyAt) this.m.tick(readyAt);
+  }
+  roll() {
+    this.show();
+    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId });
+  }
+  answer(option: string) {
+    this.show();
+    this.phone(this.pub.choice!.playerId, { type: 'answer', choiceId: idOf(this.play), option });
+  }
+  /** The next obvious step. */
+  step(option = towardsStar(this.pub)) {
+    const { phase, turn, round } = this.pub;
+    if (phase === 'scheduledGame') this.host({ type: 'finishRound', round });
+    else if (phase === 'choice') this.answer(option);
+    else if (phase === 'awaitRoll') this.roll();
+    else {
+      this.show();
+      this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
+    }
+  }
+}
+
+/** A position of the dice sequence that shows `face` next. */
+export function valueFor(face: number, sides: number): number {
+  for (let value = 0; ; value++) if (1 + Math.floor(stream({ dice: { value, draws: 0 } }, 'dice', 0)() * sides) === face) return value;
+}
+
+/** Puts the pawn that moves next on `at`, with the star on `star`, and makes the dice show `face`. */
+export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team, turn, last = false }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number; turn?: number; last?: boolean }): Table {
+  const base = Table.open(players, { rounds: 20, trio });
+  while (base.pub.round < round) base.step();
+  // `team` is a team size: wait for the turn of a team like that.
+  while (team && !(base.pub.phase === 'awaitRoll' && base.pub.teams[base.pub.turn!.team].members.length === team)) base.step();
+  while (turn && !(base.pub.phase === 'awaitRoll' && base.pub.turn!.turnId === turn)) base.step();
+  // Nobody moves after this turn.
+  while (last && !(base.pub.phase === 'awaitRoll' && base.pub.turn!.turnId === 20 * base.pub.order.length)) base.step();
+  return base.with((play, s) => {
+    const { pawn } = base.pub.turn!;
+    play.race.pawns[pawn] = at;
+    Object.assign(play.race.board, board);
+    Object.assign(play.race.star, { site: star, next, revealed: false, waiting: [] });
+    play.price = 15;
+    play.ledger.cash.fill(cash);
+    s.streams.dice = { value: valueFor(face, 6), draws: 0 };
+    play.turn.before = sceneNow(play);
+  });
+}
+
+/** Every answer the match would take from whoever is asked. */
+export const answersTo = (t: Table): string[] => {
+  const { choice } = t.pub;
+  return choice ? t.m.privateState(choice.playerId)!.choice!.options : [];
+};
+
+export const kinds = (events: TurnEvent[]) => events.map((e) => (e.type === 'star' ? `star ${e.result}` : e.type));
+
+/** Some space that leads to this one on the opening board. */
+export const into = (space: SpaceId): SpaceId => SPACES.find((s) => exitsFrom({ quarter: 0, bridgeReversed: false, locked: [] }, s).includes(space))!;
+
+/** The moving pawn, its partner, and one rival team's two pawns with whoever decides for each. */
+export function sides(t: Table) {
+  const { pawn, team } = t.pub.turn!;
+  const rival = t.pub.teams.findIndex((_, i) => i !== team);
+  const [first, second] = t.pub.teams[rival].pawns.map((p) => p.id);
+  return { pawn, team, mate: pawn ^ 1, rival, first, second, defender: t.owner(first), bench: t.owner(second) };
+}
+/** Someone about to roll `face` from Start, far from the star, holding `items`. */
+export const holding = (items: number[], { face = 3, at = START, ...rest }: Partial<Parameters<typeof setUp>[0]> = {}) => {
+  const t = setUp({ at, face, star: 't7', ...rest });
+  return t.carrying({ [t.pub.turn!.pawn]: items });
+};
+/** A position of the sequence whose next number in [0, 1) falls in this range. */
+export const draws = (t: Table, name: string, low: number, high: number) =>
+  t.with((_, s) => {
+    for (let value = 0; ; value++) {
+      const next = stream({ x: { value, draws: 0 } }, 'x', 0)();
+      if (next >= low && next < high) return void (s.streams[name] = { value, draws: 0 });
+    }
+  });
+/** Rolls so that the pawn stands beside a shop with steps to go. The shelf holds exactly `shelf`. */
+export function atShop(shelf: [item: number, left: number | null][], { bag = [], mate = [], shop = 'westShop', face = 3, ...rest }: { bag?: number[]; mate?: number[]; shop?: ShopId; face?: number } & Partial<Parameters<typeof setUp>[0]> = {}) {
+  const { from } = STOPS.find((x) => x.id === shop)!;
+  const base = setUp({ at: from, face, star: 't7', cash: 30, ...rest });
+  const { pawn } = base.pub.turn!;
+  const t = base.with(({ inv }) => void (inv.shelves[shop] = shelf.map(([id, left]) => ({ id, left })))).carrying({ [pawn]: bag, [pawn ^ 1]: mate });
+  t.roll();
+  if (t.pub.choice?.kind === 'walk') t.answer('walk');
+  return t;
+}

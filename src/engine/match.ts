@@ -1,8 +1,8 @@
-import { exitsFrom, kindOf, LEVER_NAMES, leverAt, routeName, STAR_SITES, START, type SpaceId } from '../shared/board';
+import { exitsFrom, kindOf, LEVER_NAMES, leverAt, routeName, STAR_SITES, STOPS, START, type SpaceId } from '../shared/board';
 import { teamDef } from '../shared/config';
+import { ITEM, ITEM_RULES, SHOPS, type ShopId } from '../shared/items';
 import { checkName } from '../shared/lobby';
 import {
-  COVERABLE,
   MATCH_RULES,
   TEAM_SHAPES,
   drawProblem,
@@ -10,24 +10,52 @@ import {
   roundsFor,
   teamSizes,
   type GreyboxSettings,
-  type MatchDecision,
   type MatchHostCommand,
   type MatchPauseReason,
-  type MatchPhase,
   type MatchPlayerCommand,
   type MatchPrivateState,
-  type MatchPublicGame,
   type MatchPublicState,
+  type MatchRecovery,
 } from '../shared/match';
-import { playbackMs, type TurnEvent } from '../shared/turnEvents';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { RuleError, rule } from './foundation/errors';
-import { available, closeRound, openLedger, post, type Ledger } from './foundation/ledger';
-import { gameStream, planGames, settleGame, type Attendance, type GameSlot } from './foundation/games';
-import { atStar, canPull, openRace, pullLever, sellStar, step, takeEarlyArrival, unlockLevers, type Race } from './foundation/race';
-import { moveAt, pawnControllers, rollOpening, type Move, type Opening } from './foundation/schedule';
-import { stream, type StreamState } from './foundation/streams';
+import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
+import { available, closeRound, openLedger, post } from './foundation/ledger';
+import { gameStream, planGames, settleGame } from './foundation/games';
+import { atStar, canPull, openRace, sellStar, step, stepBack, takeEarlyArrival, unlockLevers } from './foundation/race';
+import { moveAt, pawnControllers, rollOpening } from './foundation/schedule';
+import { stream } from './foundation/streams';
+import {
+  ask,
+  bagNote,
+  choiceId,
+  currentMove,
+  doubled,
+  lapse,
+  nameOf,
+  newTurn,
+  note,
+  offerId,
+  requireShown,
+  revealNext,
+  sceneNow,
+  showFirst,
+  teamName,
+  type Choice,
+  type Draw,
+  type MatchState,
+  type Permission,
+  type Play,
+  type Todo,
+} from './play';
+import { block, counterfeitCaught, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
+import { decisionOf, offerQuestion, questionOf } from './questions';
+import { applyScenario } from './scenarios';
+import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
 import { simulateGame } from './simulatedGames';
+import { halfPrice } from './worth';
+
+export type { MatchState } from './play';
 
 /** Everything that can change a match. These are what the journal stores and replays. */
 export type MatchInput =
@@ -40,117 +68,20 @@ export type MatchInput =
   /** The server restarted: nobody is connected and the match waits for the host. */
   | { kind: 'recovered'; now: number };
 
-/** A decision the match is waiting for, with everything needed to settle it after a restart. */
-type Choice = MatchDecision & {
-  id: string;
-  /** Counts every decision of the match from 1. */
-  number: number;
-  seat: number;
-  pawn: number;
-  /**
-   * The host has let a teammate answer this decision while its player is missing (Q368, Q371). It lives and ends
-   * with the decision, so permission for one can never carry over to the next.
-   */
-  cover: boolean;
-};
-
-/**
- * Something still to settle where the pawn stands. `arrival` is a star that appeared under it between turns.
- * Each entry is removed before it is acted on, so nothing here can happen twice.
- */
-type Todo = 'arrival' | 'land' | 'star' | 'lever';
-
-interface Turn {
-  turnId: number;
-  from: SpaceId;
-  roll: number | null;
-  stepsLeft: number;
-  todo: Todo[];
-  events: TurnEvent[];
-  /** Events from before the last roll or answer. Screens have already played these. */
-  seen: number;
-  /**
-   * When every screen has shown the events since then, or null once that time has come. Until it is null,
-   * nobody can roll, answer or end the turn, whatever their own device shows or claims.
-   */
-  readyAt: number | null;
-}
-
-/** The team wheel, from locking the roster until the match ends. */
-interface Draw {
-  /** Which draw this is, so a new one after a cancel is never mistaken for the old one. */
-  number: number;
-  sizes: number[];
-  picks: { playerId: PlayerId; team: number; candidates: PlayerId[] }[];
-  names: string[];
-}
-
-/**
- * Created when the introduction starts. The whole opening is drawn at once by the Round 39 rules, and stays
- * hidden: each player's roll only turns over their own die, so timing and reconnects can't change it.
- */
-interface Play {
-  totalRounds: number;
-  opening: Opening;
-  /** Opening dice each seat has turned over. */
-  rolled: number[];
-  /** Player holding each seat. Seat 1 is index 0. */
-  seats: PlayerId[];
-  ledger: Ledger;
-  stars: number[];
-  race: Race;
-  /** Price of the star that is for sale now. */
-  price: number;
-  turn: Turn;
-  /** Who plays the scheduled game of each round, drawn at the start and hidden until then. */
-  games: GameSlot[];
-  attendance: Attendance[];
-  /** The scheduled game whose result is on screen. */
-  game: MatchPublicGame | null;
-  choice: Choice | null;
-  /** Decisions offered so far. */
-  decisions: number;
-}
-
-/** The whole match as plain data, including hidden draws. Saved as checkpoints and never sent to a client. */
-export interface MatchState {
-  roomCode: string;
-  seed: number;
-  version: number;
-  now: number;
-  phase: MatchPhase;
-  hostConnected: boolean;
-  pausedByHost: boolean;
-  recovered: boolean;
-  pausedAt: number | null;
-  /** Everyone who ever joined, so an id is never given out twice. */
-  joined: number;
-  players: { id: PlayerId; name: string; connected: boolean; ready: boolean }[];
-  settings: GreyboxSettings;
-  draws: number;
-  draw: Draw | null;
-  /** When the phase moves on by itself. */
-  endsAt: number | null;
-  streams: StreamState;
-  play: Play | null;
-  /** Recently accepted commands per sender, oldest first. */
-  accepted: Record<string, { id: string; command: string }[]>;
-  log: string[];
-}
-
 type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
 
 /** Older ids can be forgotten: a draw, turn or choice command that old names one that is over, so it is stale. */
 const REMEMBERED_COMMANDS = 64;
 const MAX_COMMAND_ID = 64;
 const MAX_COMMAND_LENGTH = 500;
-const LOG_LIMIT = 12;
 /** How often the clock is saved while a timer runs. A crash can give back at most this much of the timer. */
 const CLOCK_SAVE_MS = 1000;
 
 export interface MatchOptions {
   roomCode: string;
   seed: number;
+  /** Opens the match in a prepared test situation instead of an ordinary start. See `scenarios.ts`. */
+  scenario?: string;
   /** Continue from a checkpoint instead of an empty lobby. */
   state?: MatchState;
 }
@@ -166,10 +97,11 @@ export class MatchEngine {
   private state: MatchState;
   private now: number;
 
-  constructor({ roomCode, seed, state }: MatchOptions) {
+  constructor({ roomCode, seed, scenario, state }: MatchOptions) {
     this.state = state ?? {
       roomCode,
       seed,
+      scenario: scenario ?? null,
       version: 0,
       now: 0,
       phase: 'lobby',
@@ -208,8 +140,21 @@ export class MatchEngine {
     return structuredClone(this.state);
   }
 
+  /**
+   * A deadline that has passed is settled before anything else, whether or not the timer has looked yet. What a
+   * player pressed too late then meets the match as it really is. The timeout is saved as an input of its own, so
+   * the timeline may move on even when `input` itself is refused: compare `version` to find out.
+   */
   apply(input: MatchInput): CommandResult {
     this.now = Math.max(this.now, input.now);
+    if (input.kind !== 'tick' && input.kind !== 'recovered' && timerDue(this.state, this.now)) {
+      const settled = this.commit({ kind: 'tick', now: this.now });
+      if (!settled.ok) return settled;
+    }
+    return this.commit(input);
+  }
+
+  private commit(input: MatchInput): CommandResult {
     const next = structuredClone(this.state);
     next.now = this.now;
     let result: Applied;
@@ -295,7 +240,14 @@ export class MatchEngine {
         members: membersOf(draw!, i),
         coins: play?.ledger.cash[i] ?? MATCH_RULES.startingCoins,
         stars: play?.stars[i] ?? 0,
-        pawns: [2 * i, 2 * i + 1].map((id) => ({ id, space: play?.race.pawns[id] ?? START })),
+        pawns: [2 * i, 2 * i + 1].map((id) => ({
+          id,
+          space: play?.race.pawns[id] ?? START,
+          items: play?.inv.bags[id].length ?? 0,
+          bonus: play?.inv.bonus[id] ?? 0,
+          tripwire: play?.inv.tripped[id] ?? false,
+          detour: play?.inv.detours[id]?.team ?? null,
+        })),
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
@@ -325,7 +277,7 @@ export class MatchEngine {
               activePlayerId: play.seats[move.seat - 1],
               roll: play.turn.roll,
               stepsLeft: play.turn.stepsLeft,
-              from: play.turn.from,
+              before: structuredClone(play.turn.before),
               events: structuredClone(play.turn.events),
               seen: play.turn.seen,
               readyAt: play.turn.readyAt,
@@ -337,13 +289,18 @@ export class MatchEngine {
       choice: play?.choice
         ? {
             ...decisionOf(play.choice),
-            playerId: play.seats[play.choice.seat - 1],
+            playerId: play.seats[play.choice.seats[0] - 1],
+            playerIds: play.choice.seats.map((seat) => play.seats[seat - 1]),
             pawn: play.choice.pawn,
             cover: play.choice.cover,
           }
         : null,
+      shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
+      newStock: play && known ? newStock(play) : null,
+      scenario: s.scenario,
       game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
+      recovery: recovery(s),
       log: [...s.log],
     };
   }
@@ -359,7 +316,7 @@ export class MatchEngine {
     const player = s.players.find((p) => p.id === playerId);
     if (!player) return null;
     const team = teamOf(s, playerId);
-    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null };
+    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
     const running = !pauseReason(s);
     if (phase === 'lobby') me.actions = ['rename'];
     if (running && canRenameTeam(s) && team !== null) me.actions.push('renameTeam');
@@ -367,13 +324,28 @@ export class MatchEngine {
 
     const seat = play.seats.indexOf(playerId) + 1;
     if (phase === 'opening' && play.rolled[seat - 1] < openingDice(play, seat).length) me.openingDie = play.rolled[seat - 1] + 1;
-    if (orderKnown(s))
-      me.pawns = Object.entries(pawnControllers(play.opening, play.turn.turnId, team!))
-        .filter(([, controller]) => controller === seat)
-        .map(([pawn]) => Number(pawn));
-    if (play.choice && mayAnswer(s, play, playerId)) {
-      const { id, seat: chooser, pawn } = play.choice;
-      me.choice = { ...decisionOf(play.choice), id, playerId: play.seats[chooser - 1], pawn };
+    if (orderKnown(s)) {
+      const { inv, race, turn } = play;
+      const controllers = Object.entries(pawnControllers(play.opening, turn.turnId, team!)).map(([pawn, controller]) => ({ pawn: Number(pawn), controller }));
+      me.pawns = controllers.filter((c) => c.controller === seat).map((c) => c.pawn);
+      me.bags = controllers.map(({ pawn, controller }) => ({ pawn, playerId: play.seats[controller - 1], items: inv.bags[pawn].map(({ uid, id }) => ({ uid, item: id, sends: sendsOf(play, uid) })) }));
+      me.secrets = {
+        nextStar: inv.compass.includes(team!) ? race.star.next : null,
+        traps: inv.traps.filter((t) => t.team === team).map((t) => t.lever),
+        capsules: inv.capsules.filter((c) => c.team === team).map((c) => moveAt(play.opening, c.due).round),
+      };
+      me.bagLog = [...play.bagLogs[team!]];
+    }
+    const { offer } = play;
+    if (offer) {
+      const receiver = play.seats[offer.receiver - 1];
+      if (mayAccept(s, play, playerId)) me.choice = { ...offerQuestion(play, offer), id: offerId(play), playerId: receiver, pawn: offer.from ^ 1 };
+      // Someone who plays alone just answers.
+      if (offer.sender === seat && offer.receiver !== seat)
+        me.sending = { choiceId: offerId(play), item: play.inv.bags[offer.from].find((c) => c.uid === offer.uid)!.id, playerId: receiver };
+    } else if (play.choice && mayAnswer(s, play, playerId)) {
+      const { seats, pawn } = play.choice;
+      me.choice = { ...questionOf(play, play.choice), id: choiceId(play), playerId: seats.includes(seat) ? playerId : play.seats[seats[0] - 1], pawn };
     }
     if (!running || play.turn.readyAt !== null) return me;
     const mine = currentMove(play).seat === seat;
@@ -382,6 +354,13 @@ export class MatchEngine {
     if (phase === 'awaitRoll' && mine) me.actions = ['roll'];
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
     if (me.choice) me.actions = ['answer'];
+    if (offer) {
+      if (me.sending) me.actions = me.choice ? ['answer', 'withdraw'] : ['withdraw'];
+      return me;
+    }
+    if (mayUse(s, play, playerId)) me.usable = usableNow(s, play);
+    if (me.usable.length) me.actions.push('useItem');
+    if (maySend(s, play) && sendableFrom(play, seat).some((pawn) => play.inv.bags[pawn].length)) me.actions.push('sendItem');
     return me;
   }
 }
@@ -410,7 +389,11 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       if (player.connected === input.connected) return { ok: true, unchanged: true };
       player.connected = input.connected;
       // Back in time to decide for themselves, so nobody covers for them any more.
-      if (input.connected && s.play?.choice && s.play.seats[s.play.choice.seat - 1] === player.id) s.play.choice.cover = false;
+      if (input.connected && s.play) {
+        const { offer, choice, seats } = s.play;
+        if (offer && seats[offer.receiver - 1] === player.id) lapse(offer);
+        if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
+      }
       return { ok: true };
     }
     case 'recovered':
@@ -427,7 +410,8 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       if (s.endsAt !== null && s.now >= s.endsAt) {
         if (s.phase === 'order') beginTurn(s, s.play!, 1);
         else if (s.phase === 'scheduledGame') finishRound(s, s.play!);
-        else nextTurn(s, s.play!);
+        else if (s.phase === 'handoff') nextTurn(s, s.play!);
+        else timeUp(s, s.play!);
       }
       return { ok: true };
     case 'hostCommand':
@@ -514,6 +498,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
       rule(cmd.turnId === play.turn.turnId, 'stale');
       requireShown(play);
+      rule(!play.offer, 'item_waiting');
       const playerId = play.seats[currentMove(play).seat - 1];
       requireMissing(s, playerId);
       note(s, `The host rolls for ${nameOf(s, playerId)}`);
@@ -521,13 +506,14 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     }
     case 'letTeammateAnswer': {
       const { play } = s;
-      rule(play?.choice && cmd.decisionId === decisionId(s), 'stale');
-      rule(COVERABLE.includes(play.choice.kind), 'must_wait');
-      const playerId = play.seats[play.choice.seat - 1];
+      const open = play && openDecision(play);
+      rule(open && cmd.decisionId === decisionId(s), 'stale');
+      // Defending has its own five seconds, and belongs to those who carry the protection (Q374).
+      rule(play.offer || play.choice!.kind !== 'defend', 'must_wait');
+      const { playerId } = open;
       requireMissing(s, playerId);
-      const mates = membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId);
-      rule(mates.some((id) => isConnected(s, id)), 'no_teammate');
-      play.choice.cover = true;
+      rule(helpersOf(s, playerId).length, 'no_teammate');
+      open.permission.cover = true;
       note(s, `A teammate can answer for ${nameOf(s, playerId)}`);
       return;
     }
@@ -577,30 +563,56 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   }
   if (cmd.type === 'openingRoll') return openingRoll(s, playerId, cmd.die);
   const seat = play.seats.indexOf(playerId) + 1;
+  if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
   switch (cmd.type) {
     case 'roll': {
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'awaitRoll', 'wrong_phase');
       requireShown(play);
+      rule(!play.offer, 'item_waiting');
       return roll(s, play, playerId);
     }
     case 'answer': {
       const { choice } = play;
-      rule(choice && cmd.choiceId === choice.id, 'stale');
+      rule(choice && cmd.choiceId === choiceId(play), 'stale');
       rule(mayAnswer(s, play, playerId), 'not_your_choice');
-      rule((choice.options as string[]).includes(cmd.option), 'invalid_option');
       requireShown(play);
+      rule(!play.offer, 'item_waiting');
+      rule(questionOf(play, choice).options.includes(cmd.option), 'invalid_option');
+      if (choice.kind === 'defend' && cmd.option === 'take') {
+        choice.passed.push(seat);
+        // Someone else on the team may still step in.
+        if (choice.passed.length < choice.seats.length) return;
+      }
       play.choice = null;
       play.turn.seen = play.turn.events.length;
       settle(s, play, choice, cmd.option);
       return proceed(s, play);
     }
+    case 'useItem': {
+      rule(cmd.turnId === play.turn.turnId, 'stale');
+      rule(mayUse(s, play, playerId), 'not_now');
+      requireShown(play);
+      rule(!play.offer, 'item_waiting');
+      play.choice = null;
+      useItem(s, play, cmd.uid, cmd.target);
+      return proceed(s, play);
+    }
+    case 'sendItem':
+      rule(cmd.turnId === play.turn.turnId, 'stale');
+      rule(maySend(s, play), 'not_now');
+      requireShown(play);
+      rule(!play.offer, 'item_waiting');
+      return send(s, play, seat, cmd.from, cmd.uid, cmd.sends);
+    case 'withdraw':
+      return rule(false, 'stale');
     case 'endTurn':
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'handoff', 'wrong_phase');
       requireShown(play);
+      rule(!play.offer, 'item_waiting');
       return nextTurn(s, play);
     default:
       rule(false, 'unknown_command');
@@ -642,22 +654,30 @@ function startIntro(s: MatchState, draw: Draw): void {
   const opening = rollOpening({ players: s.players.length, trio, seed: s.seed }, s.streams);
   const members = opening.teams.map((t) => [...t.controllers]);
   const totalRounds = roundsFor(s.settings, draw.sizes.length);
+  const ledger = openLedger(members, MATCH_RULES.startingCoins);
+  const stars = opening.teams.map(() => 0);
+  const pawns = 2 * opening.teams.length;
+  const race = openRace(pawns, s.seed, s.streams);
+  const price = MATCH_RULES.starPrice;
   s.play = {
     totalRounds,
     opening,
     rolled: s.players.map(() => 0),
     // Seats run through the teams in order, and within a team in the order the wheel picked.
     seats: draw.sizes.flatMap((_, team) => membersOf(draw, team)),
-    ledger: openLedger(members, MATCH_RULES.startingCoins),
-    stars: opening.teams.map(() => 0),
-    race: openRace(2 * opening.teams.length, s.seed, s.streams),
-    price: MATCH_RULES.starPrice,
-    turn: newTurn(1, START),
+    ledger,
+    stars,
+    race,
+    price,
+    inv: openInventory(pawns),
+    turn: newTurn(1, sceneNow({ race, price, ledger, stars })),
     games: planGames(totalRounds, gameStream(s.streams, s.seed, members, 0)),
     attendance: s.players.map(() => ({ games: 0, last: 0 })),
     game: null,
     choice: null,
+    offer: null,
     decisions: 0,
+    bagLogs: opening.teams.map(() => []),
   };
   s.phase = 'intro';
 }
@@ -674,35 +694,50 @@ function openingRoll(s: MatchState, playerId: PlayerId, die: number): void {
   s.endsAt = s.now + MATCH_RULES.orderMs;
 }
 
-const newTurn = (turnId: number, from: SpaceId): Turn => ({ turnId, from, roll: null, stepsLeft: 0, todo: [], events: [], seen: 0, readyAt: null });
-
 function beginTurn(s: MatchState, play: Play, turnId: number): void {
-  const { race } = play;
+  const { race, inv } = play;
   s.endsAt = null;
   play.ledger.turn = turnId;
-  play.turn = newTurn(turnId, START);
-  play.turn.from = race.pawns[currentMove(play).pawn];
+  play.turn.turnId = turnId;
+  const { round } = currentMove(play);
+  // Levers free up, and new stock comes in, as the first team of a round begins.
+  if ((turnId - 1) % play.opening.order.length === 0) {
+    unlockLevers(race);
+    if (restock(inv, round, play.totalRounds, s.seed) && round > 1) note(s, 'The shops have new stock');
+  }
+  if (turnId === 1 && s.scenario) applyScenario(s.scenario, play);
+  play.turn = newTurn(turnId, sceneNow(play));
   play.turn.todo = ['arrival'];
-  // Levers free up when the first team of the round begins.
-  if ((turnId - 1) % play.opening.order.length === 0) unlockLevers(race);
+  openCapsules(s, play);
   proceed(s, play);
 }
 
+/** Rolls the die. Effects that were waiting for this pawn's next roll are used up by it. */
 function roll(s: MatchState, play: Play, playerId: PlayerId): void {
+  const { inv, turn } = play;
+  const { pawn } = currentMove(play);
   const dice = stream(s.streams, 'dice', 1839632 + (s.seed + 34) * 997);
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
-  play.turn.roll = face;
-  play.turn.stepsLeft = face;
-  play.turn.seen = play.turn.events.length;
-  play.turn.events.push({ type: 'roll', face });
-  note(s, `${nameOf(s, playerId)} rolled ${face}`);
+  const capped = inv.tripped[pawn];
+  turn.dice = { face: turn.dice.face ?? (capped ? uniform(movementDraw(s), 1, 3) : face), bonus: turn.dice.bonus + inv.bonus[pawn], capped };
+  inv.bonus[pawn] = 0;
+  inv.tripped[pawn] = false;
+  turn.seen = turn.events.length;
+  showRoll(turn, null);
+  note(s, `${nameOf(s, playerId)} rolled ${turn.roll}`);
   proceed(s, play);
 }
+
+const SHOP_STOPS = STOPS.filter((stop) => stop.id !== 'casino');
+const CASINO_FORK = STOPS.find((stop) => stop.id === 'casino')!.from;
 
 /** Carries the turn on from exactly where it stands, until it needs someone or nothing is left to settle. */
 function proceed(s: MatchState, play: Play): void {
-  const { turn, race } = play;
+  const { turn, race, inv } = play;
   const { pawn } = currentMove(play);
+  // An item or a trap left something to decide first.
+  if (play.choice) return;
+  s.endsAt = null;
   for (;;) {
     const job = turn.todo.shift();
     if (job) {
@@ -713,33 +748,57 @@ function proceed(s: MatchState, play: Play): void {
       s.phase = 'awaitRoll';
       return showFirst(s, turn);
     }
+    if (!turn.walking) {
+      if (mayUseAfterRoll(s, play)) return ask(s, play, { kind: 'walk' });
+      setOff(play);
+      continue;
+    }
     if (turn.stepsLeft === 0) {
       s.phase = 'handoff';
       showFirst(s, turn);
       s.endsAt = (turn.readyAt ?? s.now) + MATCH_RULES.handoffMs;
       return;
     }
-    const exits = exitsFrom(race.board, race.pawns[pawn]);
-    if (exits.length > 1) return ask(s, play, { kind: 'route', from: race.pawns[pawn], options: [...exits] });
+    const from = race.pawns[pawn];
+    const exits = exitsFrom(race.board, from);
+    if (exits.length > 1) {
+      // Whether to go to the casino always stays with the player who moves.
+      const detour = from === CASINO_FORK ? null : inv.detours[pawn];
+      return ask(s, play, { kind: 'route', from, options: [...exits], detour: detour?.team ?? null }, detour ? [detour.seat] : undefined);
+    }
+    const shop = SHOP_STOPS.find((stop) => stop.from === from && stop.to === exits[0]);
+    if (shop && !turn.shopped) {
+      turn.shopped = true;
+      if (visitShop(s, play, shop.id as ShopId)) return;
+    }
     walk(play, exits[0]);
   }
 }
 
-function ask(s: MatchState, play: Play, decision: MatchDecision): void {
-  const { pawn, seat, turn } = currentMove(play);
-  const number = ++play.decisions;
-  play.choice = { ...decision, id: `${turn}/${decision.kind}/${number}`, number, seat, pawn, cover: false };
-  s.phase = 'choice';
-  showFirst(s, play.turn);
+/** The pawn starts walking. With Reverse Gear it goes back along its own path at once, and only the end counts. */
+function setOff(play: Play): void {
+  const { turn, race } = play;
+  const { pawn } = currentMove(play);
+  turn.walking = true;
+  if (!turn.reverse) return;
+  for (; turn.stepsLeft > 0 && race.trails[pawn].length > 1; turn.stepsLeft--) {
+    const shown = stepBack(race, pawn);
+    turn.events.push({ type: 'back', to: race.pawns[pawn] });
+    if (shown) revealNext(play);
+  }
+  turn.stepsLeft = 0;
+  turn.todo = ['land', 'star'];
 }
 
-/** The turn has stopped for someone. Holds them back until the screens have shown how it got here. */
-function showFirst(s: MatchState, turn: Turn): void {
-  const ms = playbackMs(turn.events.slice(turn.seen));
-  turn.readyAt = ms ? s.now + ms : null;
+/** Nobody defended in time, so their items are kept and the attack takes effect. Nothing else ever runs out. */
+function timeUp(s: MatchState, play: Play): void {
+  const { choice, turn } = play;
+  if (choice?.kind !== 'defend') return;
+  play.choice = null;
+  turn.seen = turn.events.length;
+  strike(s, play, choice.attack);
+  proceed(s, play);
 }
-
-const requireShown = (play: Play) => rule(play.turn.readyAt === null, 'still_moving');
 
 /**
  * After a restart every screen starts from the settled board, so there is nothing left to wait for. The end of
@@ -752,34 +811,74 @@ function skipPlayback(s: MatchState): void {
   turn.readyAt = null;
 }
 
-/** Applies the answer to a decision. The turn then carries on by itself. */
+/** Applies the answer to a decision. The turn then carries on by itself, or asks again if the decision is still open. */
 function settle(s: MatchState, play: Play, choice: Choice, option: string): void {
   const { team } = currentMove(play);
   const { events } = play.turn;
-  const teamName = s.draw!.names[team];
+  const [what, first, second] = option.split('/');
+  const replace = second === undefined ? null : Number(second);
   switch (choice.kind) {
     case 'route':
       events.push({ type: 'route', to: option });
-      note(s, `${teamName} took a turning: ${routeName(option)}`);
+      note(s, `${teamName(s, team)} ${choice.detour === null ? 'took a turning' : `was sent another way by ${teamName(s, choice.detour)}`}: ${routeName(option)}`);
+      if (choice.detour !== null) play.inv.detours[choice.pawn] = null;
       return walk(play, option);
-    case 'lever': {
-      const pulled = option === 'pull';
-      events.push({ type: 'lever', lever: choice.lever, pulled });
-      note(s, `${teamName} ${pulled ? 'pulled' : 'left'} the ${LEVER_NAMES[choice.lever].name}`);
-      if (pulled && pullLever(play.race, choice.lever)) revealNext(play);
+    case 'lever':
+      if (option === 'pull') return pull(s, play, choice.lever);
+      events.push({ type: 'lever', lever: choice.lever, pulled: false });
+      note(s, `${teamName(s, team)} left the ${LEVER_NAMES[choice.lever].name}`);
       return;
-    }
     case 'star':
-      if (option === 'buy') return buyStar(s, play, team, choice.price);
+      if (option === 'buy') return buyStar(s, play, team, choice.price, false);
+      if (option === 'half') {
+        const fake = holds(play.inv, choice.pawn, ITEM.counterfeit)!;
+        bagNote(play, team, 'Tried the Counterfeit Coin');
+        if (!counterfeitCaught(s, play, fake.uid, `fine/${choice.number}`)) buyStar(s, play, team, halfPrice(choice.price), true);
+        return;
+      }
       events.push({ type: 'star', result: 'passed', price: choice.price });
-      note(s, `${teamName} passed on the star`);
+      note(s, `${teamName(s, team)} passed on the star`);
+      return;
+    case 'walk':
+      return setOff(play);
+    case 'shop': {
+      if (what === 'leave') return;
+      buy(s, play, choice.shop, Number(first), replace);
+      if (!offersAt(play, choice.shop).some((o) => canBuy(play, o))) return;
+      // The same visit goes on, with new prices and stock. Help was for that one purchase (Q372).
+      play.choice = { ...choice, edition: choice.edition + 1 };
+      lapse(play.choice);
+      return showFirst(s, play.turn);
+    }
+    case 'item':
+      if (what === 'take') return takeFree(s, play, Number(first), replace);
+      note(s, `${teamName(s, team)} left the free item`);
+      return;
+    case 'defend':
+      return what === 'block' ? block(s, play, choice.attack, Number(first)) : strike(s, play, choice.attack);
   }
+}
+
+/** The controller of a full bag answers, or the sender takes the item back. Either way the turn goes on as it was. */
+function answerSend(s: MatchState, play: Play, playerId: PlayerId, cmd: { type: 'answer'; option: string } | { type: 'withdraw' }): void {
+  const offer = play.offer!;
+  const seat = play.seats.indexOf(playerId) + 1;
+  if (cmd.type === 'withdraw') rule(offer.sender === seat, 'not_your_choice');
+  else {
+    rule(mayAccept(s, play, playerId), 'not_your_choice');
+    rule(offerQuestion(play, offer).options.includes(cmd.option), 'invalid_option');
+    const [what, uid] = cmd.option.split('/');
+    answerOffer(s, play, offer, seat, what === 'swap' ? Number(uid) : null);
+  }
+  play.offer = null;
+  if (s.phase === 'handoff') s.endsAt = s.now + MATCH_RULES.handoffMs;
 }
 
 /** One step, and what has to be settled there. Star sites land before the offer, because Blue can pay for the star. */
 function walk(play: Play, to: SpaceId): void {
   const { turn, race } = play;
   turn.stepsLeft--;
+  turn.shopped = false;
   turn.events.push({ type: 'step', to });
   if (step(race, currentMove(play).pawn, to)) revealNext(play);
   if (turn.stepsLeft > 0) turn.todo = ['star', 'lever'];
@@ -799,63 +898,67 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
     case 'lever': {
       const lever = leverAt(space);
       if (!lever || !canPull(race, lever)) return false;
-      ask(s, play, { kind: 'lever', lever, options: ['pull', 'pass'] });
+      ask(s, play, { kind: 'lever', lever });
       return true;
     }
     case 'land':
       land(s, play, space);
-      return false;
+      return kindOf(space) === 'item' && offerFree(s, play);
   }
 }
 
 function land(s: MatchState, play: Play, space: SpaceId): void {
-  const { team } = currentMove(play);
-  const { ledger, turn } = play;
+  const { team, pawn } = currentMove(play);
+  const { ledger, turn, inv } = play;
   const id = `${turn.turnId}/landing`;
   const kind = kindOf(space);
   const times = doubled(play) ? 2 : 1;
+  const passive = kind === 'blue' ? holds(inv, pawn, ITEM.payday) : kind === 'red' ? holds(inv, pawn, ITEM.rainBoots) : undefined;
+  if (passive) {
+    takeOut(inv, pawn, passive.uid);
+    bagNote(play, team, `Used ${kind === 'blue' ? 'Payday' : 'Rain Boots'} on pawn ${pawn % 2 ? 'B' : 'A'}`);
+  }
   let coins = 0;
   if (kind === 'blue') {
-    coins = MATCH_RULES.blueCoins * times;
+    // Payday is added after doubling, so it pays the same all match.
+    coins = MATCH_RULES.blueCoins * times + (passive ? ITEM_RULES.paydayCoins : 0);
     post(ledger, { id, reason: 'blue', to: team, amount: coins });
-    note(s, `${s.draw!.names[team]} gained ${coins} coins`);
+    note(s, `${teamName(s, team)} gained ${coins} coins`);
   } else if (kind === 'red') {
     // Ordinary losses take what is there and never cause debt.
-    const lost = Math.min(MATCH_RULES.redCoins * times, available(ledger, team));
+    const lost = passive ? 0 : Math.min(MATCH_RULES.redCoins * times, available(ledger, team));
     if (lost) post(ledger, { id, reason: 'red', from: team, amount: lost });
     coins = 0 - lost;
-    note(s, `${s.draw!.names[team]} lost ${lost} coins`);
+    note(s, passive ? `${teamName(s, team)}’s Rain Boots saved them from a Red space` : `${teamName(s, team)} lost ${lost} coins`);
   }
-  turn.events.push({ type: 'land', space, kind, coins });
+  turn.events.push({ type: 'land', space, kind, coins: coins || 0, item: passive?.id ?? null });
 }
 
 function offerStar(s: MatchState, play: Play): boolean {
-  const { team } = currentMove(play);
+  const { team, pawn } = currentMove(play);
   const { price } = play;
-  if (available(play.ledger, team) < price) {
+  const cash = available(play.ledger, team);
+  if (cash < price && !(holds(play.inv, pawn, ITEM.counterfeit) && cash >= halfPrice(price))) {
     play.turn.events.push({ type: 'star', result: 'short', price });
-    note(s, `${s.draw!.names[team]} could not afford the star (${price} coins)`);
+    note(s, `${teamName(s, team)} could not afford the star (${price} coins)`);
     return false;
   }
-  ask(s, play, { kind: 'star', price, options: ['buy', 'pass'] });
+  ask(s, play, { kind: 'star', price });
   return true;
 }
 
-function buyStar(s: MatchState, play: Play, team: number, price: number): void {
+function buyStar(s: MatchState, play: Play, team: number, price: number, fake: boolean): void {
   const { race } = play;
   // The activation makes a second sale of the same star impossible.
   post(play.ledger, { id: `star/${race.star.activation}`, reason: 'star', from: team, amount: price });
   play.stars[team]++;
   play.price += MATCH_RULES.starPriceRise;
-  note(s, `${s.draw!.names[team]} bought a star for ${price} coins`);
+  // The next star is a new one, so what a Star Compass showed is no longer a secret worth keeping.
+  play.inv.compass = [];
+  note(s, `${teamName(s, team)} bought a star for ${price} coins`);
   const shown = sellStar(race, s.seed, s.streams);
-  play.turn.events.push({ type: 'star', result: 'bought', price, site: race.star.site, nextPrice: play.price });
+  play.turn.events.push({ type: 'star', result: 'bought', price, site: race.star.site, nextPrice: play.price, fake });
   if (shown) revealNext(play);
-}
-
-/** Tells everyone where the queued star is. Only call this once the rules have revealed it. */
-function revealNext(play: Play): void {
-  play.turn.events.push({ type: 'preview', site: play.race.star.next });
 }
 
 function nextTurn(s: MatchState, play: Play): void {
@@ -900,23 +1003,10 @@ function finishRound(s: MatchState, play: Play): void {
 
 // ---------- helpers ----------
 
-function currentMove(play: Play): Move {
-  return moveAt(play.opening, play.turn.turnId);
-}
-
-/** Blue and Red count double in the last rounds. */
-const doubled = (play: Play) => currentMove(play).round > play.totalRounds - MATCH_RULES.doubledRounds;
-
-/** The part of a decision that anyone may see. */
-function decisionOf(choice: Choice): MatchDecision {
-  switch (choice.kind) {
-    case 'star':
-      return { kind: 'star', price: choice.price, options: [...choice.options] };
-    case 'lever':
-      return { kind: 'lever', lever: choice.lever, options: [...choice.options] };
-    case 'route':
-      return { kind: 'route', from: choice.from, options: [...choice.options] };
-  }
+/** The round in which new stock comes in, or null if the match ends first. */
+function newStock(play: Play): number | null {
+  const next = (play.inv.batch + 1) * ITEM_RULES.refreshRounds + 1;
+  return next > play.totalRounds ? null : next;
 }
 
 function teamOf(s: MatchState, playerId: PlayerId): number | null {
@@ -926,7 +1016,20 @@ function teamOf(s: MatchState, playerId: PlayerId): number | null {
 /** Includes the room, so a command from a closed room can't match either. */
 const drawId = (s: MatchState) => `${s.roomCode}/draw/${s.draw?.number ?? s.draws + 1}`;
 
-const decisionId = (s: MatchState) => (s.play?.choice ? `${s.roomCode}/decision/${s.play.choice.number}` : null);
+/**
+ * The decision everything else waits for, and whose it is. An item on its way to a full bag comes before whatever it
+ * interrupted.
+ */
+function openDecision({ offer, choice, seats }: Play): { permission: Permission & { number: number }; playerId: PlayerId } | null {
+  if (offer) return { permission: offer, playerId: seats[offer.receiver - 1] };
+  return choice && { permission: choice, playerId: seats[choice.seats[0] - 1] };
+}
+
+/** Changes when permission runs out as well, so every permission needs a new press. */
+function decisionId(s: MatchState): string | null {
+  const open = s.play && openDecision(s.play);
+  return open ? `${s.roomCode}/decision/${open.permission.number}/${open.permission.lapses}` : null;
+}
 
 const membersOf = (draw: Draw, team: number) => draw.picks.filter((p) => p.team === team).map((p) => p.playerId);
 
@@ -961,18 +1064,57 @@ function upNext(s: MatchState, play: Play): PlayerId | null {
   return turn > play.totalRounds * play.opening.order.length ? null : play.seats[moveAt(play.opening, turn).seat - 1];
 }
 
+/** Connected teammates of this player. */
+const helpersOf = (s: MatchState, playerId: PlayerId) => membersOf(s.draw!, teamOf(s, playerId)!).filter((id) => id !== playerId && isConnected(s, id));
+
+/** Whether this player may answer for `missing`: the host allowed it, and the player still isn't there. */
+const mayHelp = (s: MatchState, { cover }: Permission, missing: PlayerId, playerId: PlayerId) =>
+  cover && !isConnected(s, missing) && helpersOf(s, missing).includes(playerId);
+
 function mayAnswer(s: MatchState, play: Play, playerId: PlayerId): boolean {
-  const chooser = play.seats[play.choice!.seat - 1];
-  if (chooser === playerId) return true;
-  return play.choice!.cover && !isConnected(s, chooser) && isConnected(s, playerId) && teamOf(s, chooser) === teamOf(s, playerId);
+  const { seats, passed } = play.choice!;
+  const seat = play.seats.indexOf(playerId) + 1;
+  if (seats.includes(seat)) return !passed.includes(seat);
+  return mayHelp(s, play.choice!, play.seats[seats[0] - 1], playerId);
 }
+
+/** Whether this player may make room in the full bag that an item is waiting for. */
+function mayAccept(s: MatchState, { offer, seats }: Play, playerId: PlayerId): boolean {
+  const receiver = seats[offer!.receiver - 1];
+  return receiver === playerId || mayHelp(s, offer!, receiver, playerId);
+}
+
+/** Whether this player may use an active item now: before rolling, or between the roll and the first step. */
+function mayUse(s: MatchState, play: Play, playerId: PlayerId): boolean {
+  if (s.phase === 'awaitRoll') return play.seats[currentMove(play).seat - 1] === playerId;
+  return play.choice?.kind === 'walk' && mayAnswer(s, play, playerId);
+}
+
+/** Items can be passed over at any time in the team's turn, except while someone is defending. */
+const maySend = (s: MatchState, play: Play) => s.phase === 'awaitRoll' || s.phase === 'handoff' || (play.choice !== null && play.choice.kind !== 'defend');
 
 function waitingFor(s: MatchState): PlayerId[] {
   const { play } = s;
   if (!play) return [];
   if (s.phase === 'intro') return s.players.filter((p) => !p.ready).map((p) => p.id);
   if (s.phase === 'opening') return play.seats.filter((_, i) => play.rolled[i] < openingDice(play, i + 1).length);
-  return s.phase === 'awaitRoll' || s.phase === 'choice' ? [play.seats[currentMove(play).seat - 1]] : [];
+  const { choice, offer } = play;
+  const next = s.phase === 'awaitRoll' ? [play.seats[currentMove(play).seat - 1]] : choice && choice.kind !== 'defend' ? [play.seats[choice.seats[0] - 1]] : [];
+  if (!offer) return next;
+  // An item waiting for room is the team's own business, until someone is missing. Then it is what has to go first.
+  const receiver = play.seats[offer.receiver - 1];
+  return [receiver, ...next].every((id) => isConnected(s, id)) ? next : [receiver];
+}
+
+/** Everyone missing that the match is stuck on, with exactly what `hostCommand` would accept for them. */
+function recovery(s: MatchState): MatchRecovery[] {
+  const { play, phase } = s;
+  if (!play || phase === 'intro') return [];
+  const open = openDecision(play);
+  const what = phase === 'opening' ? 'openingRoll' : play.offer ? 'team' : open ? 'decision' : 'roll';
+  return waitingFor(s)
+    .filter((id) => !isConnected(s, id))
+    .map((playerId) => ({ playerId, what, helpers: helpersOf(s, playerId), allowed: open?.permission.cover ?? false }));
 }
 
 // ---------- opening rolls ----------
@@ -1017,14 +1159,6 @@ function tieNotes(s: MatchState, play: Play): string[] {
     }
   });
   return notes;
-}
-
-const nameOf = (s: MatchState, id: PlayerId) => s.players.find((p) => p.id === id)!.name;
-
-/** Public commentary only. Everyone in the room can read this. */
-function note(s: MatchState, line: string): void {
-  s.log.push(line);
-  if (s.log.length > LOG_LIMIT) s.log.shift();
 }
 
 const isActive = (s: MatchState) => s.phase !== 'lobby' && s.phase !== 'finished';

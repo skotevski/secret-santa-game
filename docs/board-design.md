@@ -1467,7 +1467,21 @@ The board interview is complete. The Round 38 simulator predates these answers. 
 
 ## Greybox Stage 3 · Missing players at a road or lever
 
-- **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices aren't covered.
+- **Q371 B · Teammate or wait.** The match waits by default. The host can let a connected teammate answer that one road or lever decision, and never answers it themselves. If the player returns first, the decision is theirs again. The next decision in the same roll needs a new permission. Solo players are waited for. Shops, items and other later choices weren't covered until Q372.
+
+## Greybox Stage 4 · Shops and powers
+
+No prices, stock, chances or limits changed. The [item table](greybox-stage-4/items.md) lists every rule as built, and where older notes disagreed.
+
+- **Q372 B · Teammate or wait, for the other decisions too.** For a missing player's shop, free item, full bag, item after the roll or other decision without a time limit, the match waits by default. The host can let a connected teammate answer that one decision, and never answers it. Each purchase needs a new permission. A connected bag owner is never overruled (Q250). In a pair, the sender may make room in the missing teammate's bag. If the player returns first, the decision is theirs again. Solo players are waited for.
+- **Q373 A · A trapped lever stays secret until it goes off.** Setting a trap isn't announced in any way. Only the team that set it knows.
+- **Q374 A · Every attack gives the target five seconds.** The pause is the same whether or not the target can defend, so it never gives that away. The target can let the attack happen early.
+- **Q375 A · Several teams can trap the same lever.** The traps wait in the order they were set, and each pull sets off only the oldest. A Shield uses up only that one. A team can have one trap waiting on a lever. Rivals' traps never change which levers a team can choose, so owners, places and how many are waiting stay secret. Not chosen: B the new trap replaces the old one, C the new trap does nothing, D a refund, which would reveal the trap.
+- **Q254, applied more exactly.** Shops and Item spaces also look at what the last walk can still reach, what the team can still pay for on it and which rivals still move. The [item table](greybox-stage-4/items.md#the-last-turns) lists the differences from Round 39.
+
+**Open.** Nothing. The next question is Q376.
+
+**Placeholders, not decisions.** The Heist defence uses 17.5% and the Star Challenge 50%, as in Round 39, until their contests exist. Safety Net isn't sold before the casino.
 
 ## Earlier sketches
 

@@ -86,12 +86,13 @@ describe('a team turn', () => {
     expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: true });
     while (m.publicState().phase === 'choice') step(m);
     const s = m.publicState();
-    const { roll, from, events } = s.turn!;
+    const { roll, before, events } = s.turn!;
+    const from = before.pawns[pawn];
     expect(from).toBe(START);
     const path = [from, ...events.flatMap((e) => (e.type === 'step' ? [e.to] : []))];
     expect(path).toHaveLength(roll! + 1);
     path.slice(1).forEach((to, i) => expect(exitsFrom(initialBoard(), path[i])).toContain(to));
-    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START })));
+    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START, items: 0, bonus: 0, tripwire: false, detour: null })));
     const landings = events.flatMap((e) => (e.type === 'land' ? [e] : []));
     expect(landings).toMatchObject([{ space: path.at(-1) }]);
     expect(s.teams[team].coins).toBe(15 + landings[0].coins);
@@ -272,6 +273,8 @@ describe('saving', () => {
         expect(replay(JSON.parse(JSON.stringify(after)), saved.slice(i + 1))).toEqual(final);
       });
     },
+    // Ten players make about 140 replays, which takes over four seconds even on an idle laptop.
+    20_000,
   );
 
   it('resumes a pending choice only when the host confirms, with identical later play', () => {
@@ -339,7 +342,7 @@ it('no view reveals the hidden star, seed, random sequences, saved commands or r
   const chooser = m.publicState().choice!.playerId;
   const pub = m.publicState();
   expect(Object.keys(pub.star!).sort()).toEqual(['next', 'price', 'site']);
-  expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'options', 'pawn', 'playerId', 'price']);
+  expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'options', 'pawn', 'playerId', 'playerIds', 'price']);
   const views = [pub, ...pub.players.map((p) => m.privateState(p.id))];
   const keys = new Set<string>();
   JSON.stringify(views, (k, v) => (keys.add(k), v));

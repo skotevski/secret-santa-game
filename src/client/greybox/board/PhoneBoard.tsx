@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { kindOf, KINDS, LEVER_NAMES, leverAt, leverPreview, routeName, START, STOP_NAMES, type LookAhead, type SpaceId } from '../../../shared/board';
+import { kindOf, KINDS, LEVER_NAMES, leverAt, leverPreview, routeName, START, STOP_NAMES, type LeverId, type LookAhead, type SpaceId } from '../../../shared/board';
 import { FULL_CAMERA } from '../../../shared/camera';
+import { ITEM_RULES } from '../../../shared/items';
 import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../../../shared/match';
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
 import { nameOf, TeamMark } from '../parts';
+import { ForMate, ItemDecision } from '../PhoneItems';
+import { pawnName } from '../words';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
 import { along, road, spot } from './layout';
@@ -24,71 +27,29 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
   );
   if (choice.kind === 'star') {
     const { coins } = s.teams[me.team!];
+    const { price, half, options } = choice;
     return (
       <div data-testid="star-choice">
         <p className="big">{say('Buy the star?')}</p>
         <p className="muted">
-          Your team has {coins} coins. You'd have {coins - choice.price} left.
+          Your team has {coins} coins. {options.includes('buy') ? `You'd have ${coins - price} left.` : `The star costs ${price}.`}
         </p>
         <div className="gb-buttons">
-          {button(`Buy for ${choice.price}`, 'buy', 'buy', true)}
+          {options.includes('buy') && button(`Buy for ${price}`, 'buy', 'buy', true)}
+          {half !== null && button(`Try the Counterfeit Coin: ${half}`, 'half', 'half', false)}
           {button('Pass', 'pass', 'pass', false)}
         </div>
+        {half !== null && <p className="muted">1 in 4 Counterfeit Coins is caught. Then you pay up to {ITEM_RULES.counterfeitFine} coins and get no star.</p>}
       </div>
     );
   }
-  const scene = sceneOf(s);
-  const picture = { scene, teams: s.teams, doubled: s.doubled, active: choice.pawn };
   if (choice.kind === 'lever') {
-    const { x, y, w, h } = leverShot(choice.lever);
-    const { name, pull, effect } = LEVER_NAMES[choice.lever];
-    const team = s.teams[me.team!];
-    const { ways, pawns } = leverPreview(scene.board, choice.lever, scene.star.site, team.pawns.map((p) => p.space));
-    const left = s.turn!.stepsLeft;
-    const steps = (n: number) => (n === 0 ? 'On the star' : `${n} ${n === 1 ? 'step' : 'steps'}`);
+    const { name, pull } = LEVER_NAMES[choice.lever];
     return (
       <div data-testid="lever-choice">
-        {forMate && <p className="gb-for">Decide for {nameOf(s, choice.playerId)}</p>}
+        <ForMate s={s} me={me} choice={choice} />
         <p className="big">Pull the {name}?</p>
-        <div className="gb-shot">
-          <Board {...picture} lever={choice.lever} viewBox={`${x} ${y} ${w} ${h}`} />
-        </div>
-        <p className="muted">{effect} Locks until the next round.</p>
-        <table className="gb-compare" data-testid="lever-preview">
-          <thead>
-            <tr>
-              <td />
-              <th scope="col">Leave it</th>
-              <th scope="col">Pull lever</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ways.map((way) => (
-              <tr key={way.name}>
-                <th scope="row">{way.name}</th>
-                <td>{way.now}</td>
-                <td>{way.pulled}</td>
-              </tr>
-            ))}
-            <tr className="gb-compare-title">
-              <th scope="colgroup" colSpan={3}>
-                Steps to the star
-              </th>
-            </tr>
-            {pawns.map((far, i) => (
-              <tr key={team.pawns[i].id} data-testid={`far-${pawnLetter(team.pawns[i].id)}`}>
-                <th scope="row">
-                  <TeamMark team={team} pawn={team.pawns[i].id} /> Pawn {pawnLetter(team.pawns[i].id)}
-                </th>
-                <td>{steps(far.now)}</td>
-                <td>{steps(far.pulled)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="gb-compare-note">
-          {left ? `Counted now, with ${left} ${left === 1 ? 'step' : 'steps'} left to walk.` : 'Counted now, with no steps left.'} The star and the board can still change.
-        </p>
+        <LeverCompare s={s} me={me} lever={choice.lever} />
         <div className="gb-buttons gb-either">
           {button('Leave it', 'pass', 'leave', false)}
           {button(pull, 'pull', 'pull', false)}
@@ -96,12 +57,15 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
       </div>
     );
   }
+  if (choice.kind !== 'route') return <ItemDecision s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
+  const scene = sceneOf(s);
+  const picture = { scene, teams: s.teams, doubled: s.doubled, active: choice.pawn };
   const options = routeOptions(scene, choice.from, choice.options, s.turn!.stepsLeft);
   const { x, y, w, h } = routeShot(choice.from, options, scene.board.quarter, 520);
   return (
     <div data-testid="route-choice">
       <p className="big">
-        {say('Which way?')} <span className="gb-left">{s.turn!.stepsLeft} left</span>
+        {choice.detour === me.team ? `Detour! Send ${pawnName(s, choice.pawn)} which way?` : say('Which way?')} <span className="gb-left">{s.turn!.stepsLeft} left</span>
       </p>
       <div className="gb-shot">
         <Board {...picture} routes={{ from: choice.from, options, chosen: null }} viewBox={`${x} ${y} ${w} ${h}`} />
@@ -121,6 +85,59 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
         ))}
       </div>
     </div>
+  );
+}
+
+/** Both sides of pulling a lever, for a player beside it or one with a Remote Lever. */
+export function LeverCompare({ s, me, lever }: { s: MatchPublicState; me: MatchPrivateState; lever: LeverId }) {
+  const scene = sceneOf(s);
+  const { x, y, w, h } = leverShot(lever);
+  const team = s.teams[me.team!];
+  const { ways, pawns } = leverPreview(scene.board, lever, scene.star.site, team.pawns.map((p) => p.space));
+  const left = s.turn!.stepsLeft;
+  const steps = (n: number) => (n === 0 ? 'On the star' : `${n} ${n === 1 ? 'step' : 'steps'}`);
+  return (
+    <>
+      <div className="gb-shot">
+        <Board scene={scene} teams={s.teams} doubled={s.doubled} active={s.turn!.pawn} lever={lever} viewBox={`${x} ${y} ${w} ${h}`} />
+      </div>
+      <p className="muted">{LEVER_NAMES[lever].effect} Locks until the next round.</p>
+      <table className="gb-compare" data-testid="lever-preview">
+        <thead>
+          <tr>
+            <td />
+            <th scope="col">Leave it</th>
+            <th scope="col">Pull lever</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ways.map((way) => (
+            <tr key={way.name}>
+              <th scope="row">{way.name}</th>
+              <td>{way.now}</td>
+              <td>{way.pulled}</td>
+            </tr>
+          ))}
+          <tr className="gb-compare-title">
+            <th scope="colgroup" colSpan={3}>
+              Steps to the star
+            </th>
+          </tr>
+          {pawns.map((far, i) => (
+            <tr key={team.pawns[i].id} data-testid={`far-${pawnLetter(team.pawns[i].id)}`}>
+              <th scope="row">
+                <TeamMark team={team} pawn={team.pawns[i].id} /> Pawn {pawnLetter(team.pawns[i].id)}
+              </th>
+              <td>{steps(far.now)}</td>
+              <td>{steps(far.pulled)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="gb-compare-note">
+        {left ? `Counted now, with ${left} ${left === 1 ? 'step' : 'steps'} left to walk.` : 'Counted now, with no steps left.'} The star and the board can still change.
+      </p>
+    </>
   );
 }
 
@@ -181,6 +198,9 @@ function Explorer({ s, me, scene, getSocket }: ExplorerProps) {
     };
   }, []);
 
+  // Star Compass: only this team's phones know, so only they mark it.
+  const known = me.secrets.nextStar;
+  const seen = known && !scene.star.next ? { ...scene, star: { ...scene.star, next: known } } : scene;
   const centre = (space: SpaceId) => {
     const at = spot(space, scene.board.quarter);
     setCamera((c) => centerCamera(c.w > 900 ? { ...c, w: 800, h: 450 } : c, at.x, at.y));
@@ -206,7 +226,7 @@ function Explorer({ s, me, scene, getSocket }: ExplorerProps) {
         }}
         data-testid="phone-board-view"
       >
-        <Board scene={scene} teams={s.teams} doubled={s.doubled} active={s.turn?.pawn ?? null} viewBox={`${camera.x} ${camera.y} ${camera.w} ${camera.h}`} />
+        <Board scene={seen} teams={s.teams} doubled={s.doubled} active={s.turn?.pawn ?? null} viewBox={`${camera.x} ${camera.y} ${camera.w} ${camera.h}`} />
       </div>
       <p className="gb-picked" data-testid="space-info">
         {picked ? (

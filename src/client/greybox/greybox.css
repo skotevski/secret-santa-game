@@ -25,6 +25,7 @@
 .gb-tv > main { flex: 1; min-height: 0; display: grid; gap: 0.7em; }
 .gb-top { display: flex; align-items: center; gap: 0.8em; color: #fff; text-shadow: 0 2px 0 var(--ink); font-size: 1.1em; }
 .gb-top .btn, .gb-top .pill { text-shadow: none; }
+.gb-top > b, .gb-top > span, .gb-top .btn { white-space: nowrap; }
 .gb-round { font-size: 1.25em; font-weight: 900; }
 .gb-gap { flex: 1; }
 .gb-error { cursor: pointer; margin: 0; }
@@ -108,6 +109,9 @@
 .gb-scores.many li { padding: 0.05em 0.6em; border-width: 3px; }
 .gb-scores.many h3 { font-size: 1em; }
 .gb-scores.many p { margin: 0; font-size: 0.88em; }
+/* Name, stars and coins share a line, which makes room for what the pawns carry. */
+.gb-scores.many h3 .gb-name { flex: 1 1 4em; }
+.gb-scores.many h3 [data-testid^='stars'], .gb-scores.many h3 [data-testid^='coins'] { margin-left: 0; }
 .gb-side:has(.many) .gb-race { padding: 0.15em 0.8em; }
 .gb-member.active { font-weight: 900; text-decoration: underline; }
 .gb-play footer { min-height: 4.6em; }
@@ -155,12 +159,60 @@
 .gb-pawns, .gb-mini-order, .gb-how { list-style: none; padding: 0; margin: 0 0 0.6em; }
 .gb-pawns { display: flex; flex-wrap: wrap; gap: 0.4em 1.4em; font-weight: 700; }
 .gb-yours { margin-left: 0.4em; font-size: 0.8em; background: var(--accent); border-radius: 999px; padding: 0.1em 0.6em; }
-.gb-mini-order li { display: flex; align-items: center; gap: 0.4em; padding: 0.25em 0.3em; }
+.gb-mini-order li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.4em; padding: 0.25em 0.3em; }
 .gb-mini-order li > span:not(.dot) { margin-left: auto; white-space: nowrap; }
 .gb-mini-order li.active { background: var(--card-2); border-radius: 0.4em; font-weight: 800; }
 .gb-how li { margin: 0.5em 0; }
 .phone-body > .gb-how { text-align: left; background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 0.8em; padding: 0.5em 1em; margin-top: 1em; }
 .gb-card summary { font-weight: 800; padding: 0.3em 0; cursor: pointer; }
+
+/* ---------- items and shops ---------- */
+.gb-items { list-style: none; margin: 0.5em 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45em; text-align: left; }
+.gb-item { display: flex; align-items: center; gap: 0.6em; background: var(--card); color: var(--ink); border: 2px solid var(--ink); border-radius: 0.6em; padding: 0.4em 0.6em; }
+.gb-item > div { flex: 1; min-width: 0; }
+.gb-item p { margin: 0.1em 0 0; font-size: 0.9em; line-height: 1.25; }
+.gb-item .btn { flex: none; min-height: 3em; min-width: 5.6em; }
+.gb-type { display: inline-block; font-weight: 700; padding: 0 0.5em; border-radius: 0.8em; background: #dbe9ff; color: #123a70; }
+.gb-type.passive { background: #d9f2df; color: #135c35; }
+.gb-type.reactive { background: #ffe3ea; color: #7c1431; }
+.gb-none { color: var(--muted); font-size: 0.9em; }
+.gb-cost { flex: none; display: grid; justify-items: center; font-weight: 900; font-size: 1.25em; line-height: 1.1; }
+.gb-cost small { font-size: 0.6em; font-weight: 700; white-space: nowrap; }
+.gb-bag + .gb-bag { margin-top: 0.8em; }
+.gb-bag h3 small { margin-left: auto; font-weight: 700; }
+.gb-effect { font-weight: 700; background: #ffe9a8; border-radius: 0.4em; padding: 0.2em 0.6em; }
+.gb-usable { margin-top: 0.8em; display: flex; flex-wrap: wrap; gap: 0.5em; justify-content: center; }
+.gb-usable p { flex: 1 0 100%; margin: 0; }
+.gb-usable .btn { min-height: 3em; }
+.gb-target { display: flex; align-items: center; justify-content: center; gap: 0.6em; min-height: 3.4em; padding: 0.4em 0.8em; }
+.gb-target > span { flex: 1; text-align: left; }
+.gb-target small { display: block; font-weight: 600; }
+.gb-target .gb-mark { width: 2em; height: 2em; }
+.gb-faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6em; }
+.gb-faces .btn { font-size: 1.6em; }
+.gb-phone .btn.huge small { display: block; font-size: 0.55em; }
+.gb-mini-order li small { flex: 1 0 100%; padding-left: 1.9em; color: var(--muted); font-weight: 600; }
+.gb-carry .gb-mark { width: 1.3em; height: 1.3em; }
+.gb-carry > span { display: inline-flex; align-items: center; gap: 0.3em; }
+.gb-slots { display: inline-flex; gap: 0.15em; }
+.gb-slots i { width: 0.65em; height: 0.8em; border: 2px solid var(--ink); border-radius: 0.2em; background: #fff; }
+.gb-slots i.full { background: #a75c08; }
+.gb-tag { background: var(--ink); color: #ffe600; border-radius: 0.3em; padding: 0 0.35em; font-size: 0.85em; }
+/* Over the board, in the middle of it. */
+.gb-moment, .gb-shop { position: absolute; z-index: 3; left: calc((100% - 17em) / 2); transform: translateX(-50%); text-align: center; }
+.gb-moment { top: 1em; width: max-content; max-width: 36em; font-size: 1.15em; }
+.gb-moment h2, .gb-moment p { margin: 0.1em 0; }
+.gb-moment.defend { border-color: #b3261e; border-width: 5px; background: #fff1f0; }
+.gb-moment.block { border-color: #1c7a50; border-width: 5px; }
+.gb-secs { float: left; margin-right: 0.5em; display: grid; place-items: center; width: 1.7em; height: 1.7em; font-size: 2em; border-radius: 50%; background: #b3261e; color: #fff; }
+.gb-shop { top: 1em; width: 36em; max-width: calc(100% - 19em); }
+.gb-shop h2 small { font-size: 0.65em; }
+.gb-shop ul { list-style: none; margin: 0; padding: 0; text-align: left; }
+.gb-shop li { display: flex; align-items: center; gap: 0.8em; padding: 0.25em 0.2em; border-top: 2px solid var(--card-2); }
+.gb-shop li > span:first-child { flex: 1; }
+.gb-shop li b { font-size: 1.15em; }
+.gb-shop li small { display: block; }
+.gb-shop li.out { opacity: 0.5; }
 
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }

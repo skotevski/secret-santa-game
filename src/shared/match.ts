@@ -1,4 +1,5 @@
 import type { BoardState, LeverId, SpaceId } from './board';
+import type { ItemId, ShopId } from './items';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
 
@@ -8,7 +9,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-5',
+  version: 'greybox-10',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -110,20 +111,90 @@ export type MatchPhase =
 export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered';
 
 /**
- * A decision the match is waiting for. `options` are the only answers it accepts: `buy` or `pass`, `pull` or
- * `pass`, or the space to step to.
+ * A decision the match is waiting for, as everyone may see it. What it offers can depend on a private bag, so only
+ * the people who decide get the answers it accepts: see `MatchQuestion`.
  */
 export type MatchDecision =
   | { kind: 'star'; price: number; options: ('buy' | 'pass')[] }
   | { kind: 'lever'; lever: LeverId; options: ('pull' | 'pass')[] }
-  /** `from` is the fork the pawn is standing on. */
-  | { kind: 'route'; from: SpaceId; options: SpaceId[] };
+  /** `from` is the fork the pawn is standing on. `detour` is the rival team that chooses, if one does. */
+  | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null }
+  /** Rolled, and may still use an item before walking. */
+  | { kind: 'walk' }
+  | { kind: 'shop'; shop: ShopId }
+  /** Picking a free item. */
+  | { kind: 'item' }
+  /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
+  | { kind: 'defend'; threat: MatchThreat };
+
+/** What a defender may stop. Public: it never says whether they can. */
+export interface MatchThreat {
+  /** The item that attacks. */
+  item: ItemId;
+  /** Null for a trapped lever: whoever set it stays secret. */
+  by: number | null;
+  team: number;
+  /** The pawn under attack, or null if it is the whole team's coins or star. Then any teammate may answer. */
+  pawn: number | null;
+  /** The kind of item that would stop it. */
+  stoppedBy: ItemId;
+  /** What it would take. */
+  loss: 'coins' | 'star' | 'item' | 'move';
+  coins: number;
+}
+
+export interface ShopOffer {
+  item: ItemId;
+  /** What it costs this team now, after a Loyalty Card. */
+  price: number;
+  /** Null is without limit. */
+  left: number | null;
+}
+
+export interface BagItem {
+  /** Names this one copy, so a late press can never use or move another. */
+  uid: number;
+  item: ItemId;
+  /** Times it was passed on this turn. `sendItem` names it, so an old press can't pass it on again. */
+  sends: number;
+}
 
 /**
- * Decisions the host may hand to a teammate while the player is missing: buying a star (Q368), levers and roads
- * (Q371). For any other kind the match waits for the player, until a decision of its own says otherwise.
+ * A decision as the people who may answer it see it. `options` are the only answers the match accepts:
+ * - star: `buy`, `half` (with a Counterfeit Coin) or `pass`
+ * - lever: `pull` or `pass`; route: the space to step to; walk: `walk`
+ * - shop: `buy/<item>`, or `buy/<item>/<uid>` to throw a copy out of a full bag for it, or `leave`
+ * - item: `take/<item>`, `take/<item>/<uid>` or `pass`
+ * - defend: `block/<uid>` or `take`
+ * - transfer: `swap/<uid>` to throw that copy out and accept, or `decline`
  */
-export const COVERABLE: readonly MatchDecision['kind'][] = ['star', 'lever', 'route'];
+export type MatchQuestion = { options: string[] } & (
+  | { kind: 'star'; price: number; half: number | null }
+  | { kind: 'lever'; lever: LeverId }
+  | { kind: 'route'; from: SpaceId; detour: number | null }
+  | { kind: 'walk' }
+  | { kind: 'shop'; shop: ShopId; offers: ShopOffer[]; coupon: boolean }
+  | { kind: 'item'; items: ItemId[] }
+  | { kind: 'defend'; threat: MatchThreat }
+  /** A teammate wants to pass this on, and the bag it would go into is full. */
+  | { kind: 'transfer'; item: ItemId; from: number }
+);
+
+/**
+ * A missing player the match is stuck on. `what` is all that the room may know about it:
+ * - openingRoll, roll: the host may roll for them (Q367, Q369)
+ * - decision: the one in `MatchPublicState.choice`
+ * - team: something between teammates. What it is stays on the team's own phones.
+ *
+ * For the last two the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
+ */
+export interface MatchRecovery {
+  playerId: PlayerId;
+  what: 'openingRoll' | 'roll' | 'decision' | 'team';
+  /** Teammates who are connected. */
+  helpers: PlayerId[];
+  allowed: boolean;
+}
 
 export type MatchPlayerCommand =
   | { type: 'rename'; name: string }
@@ -134,6 +205,12 @@ export type MatchPlayerCommand =
   | { type: 'openingRoll'; die: number }
   | { type: 'roll'; turnId: number }
   | { type: 'answer'; choiceId: string; option: string }
+  /** `target` is one of the targets in `MatchPrivateState.usable`. */
+  | { type: 'useItem'; turnId: number; uid: number; target: string }
+  /** Passes a copy from pawn `from` to the team's other pawn. */
+  | { type: 'sendItem'; turnId: number; from: number; uid: number; sends: number }
+  /** Takes back an item that is waiting for room in a full bag. */
+  | { type: 'withdraw'; choiceId: string }
   | { type: 'endTurn'; turnId: number };
 
 export type MatchHostCommand =
@@ -154,13 +231,36 @@ export type MatchHostCommand =
   | { type: 'startRounds' }
   /** Q367: rolls for a disconnected player. */
   | { type: 'rollFor'; turnId: number }
-  /** Q368 and Q371: lets a teammate answer this one decision while the player is disconnected. */
+  /** Q368, Q371 and Q372: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
   /** Moves on from the result of the round's scheduled game without waiting. */
   | { type: 'finishRound'; round: number };
+
+export interface MatchPublicPawn {
+  id: number;
+  space: SpaceId;
+  /** How many items it carries. What they are is private. */
+  items: number;
+  /** Waiting for its next roll. */
+  bonus: number;
+  tripwire: boolean;
+  /** The rival team that chooses its next fork. */
+  detour: number | null;
+}
+
+/** The board and the race as everyone sees them at one moment. */
+export interface BoardScene {
+  board: BoardState;
+  /** By pawn id. */
+  pawns: SpaceId[];
+  star: { site: SpaceId; price: number; next: SpaceId | null };
+  /** By team. */
+  coins: number[];
+  stars: number[];
+}
 
 export interface MatchPublicTeam {
   name: string;
@@ -172,7 +272,7 @@ export interface MatchPublicTeam {
   members: PlayerId[];
   coins: number;
   stars: number;
-  pawns: { id: number; space: SpaceId }[];
+  pawns: MatchPublicPawn[];
   /** Members in the order they take turns. Empty until the opening rolls are done. */
   controllers: PlayerId[];
   /** Pawns in the order they move, starting in round 1. Empty until the opening rolls are done. */
@@ -236,10 +336,11 @@ export interface MatchPublicState {
     team: number;
     pawn: number;
     activePlayerId: PlayerId;
+    /** Steps this roll is worth, after every item and effect. */
     roll: number | null;
     stepsLeft: number;
-    /** Where the pawn stood when the turn began. */
-    from: SpaceId;
+    /** How things stood when the turn began. Playing `events` on it gives how they stand now. */
+    before: BoardScene;
     /** Everything that has happened this turn, in order. */
     events: TurnEvent[];
     /** How many of them the screens had already shown before the last roll or answer. */
@@ -256,12 +357,23 @@ export interface MatchPublicState {
   endsAt: number | null;
   /** Who takes the turn after this one, so they can be warned (Q289, Q325). */
   nextPlayerId: PlayerId | null;
-  /** What the room is waiting for. Only `playerId` can answer, unless the host let a teammate `cover`. */
-  choice: (MatchDecision & { playerId: PlayerId; pawn: number; cover: boolean }) | null;
+  /**
+   * What the room is waiting for. Only `playerIds` can answer, unless the host let a teammate `cover`. `playerId`
+   * is the first of them, and the only one except when a whole team may defend itself.
+   */
+  choice: (MatchDecision & { playerId: PlayerId; playerIds: PlayerId[]; pawn: number; cover: boolean }) | null;
+  /** What each shop has out. Everyone can look at any time. */
+  shops: { shop: ShopId; items: { item: ItemId; left: number | null }[] }[];
+  /** The round in which the shelves change next, or null if they won't again. */
+  newStock: number | null;
+  /** Set when the match was opened as a test scenario, which ordinary play never is. */
+  scenario: string | null;
   /** The scheduled game that ended this round, while its result is up. */
   game: MatchPublicGame | null;
-  /** Everyone the match can't continue without right now. Alert the host if one of them is disconnected. */
+  /** Everyone the match can't continue without right now. */
   waitingFor: PlayerId[];
+  /** Those of them who are disconnected, and what the host can do. The TV offers this and nothing else. */
+  recovery: MatchRecovery[];
   log: string[];
 }
 
@@ -276,7 +388,23 @@ export interface MatchPrivateState {
   /** This player's next opening die, counting from 1. */
   openingDie: number | null;
   /** `playerId` is whose decision it is, which can be a missing teammate's. */
-  choice: (MatchDecision & { id: string; playerId: PlayerId; pawn: number }) | null;
+  choice: (MatchQuestion & { id: string; playerId: PlayerId; pawn: number }) | null;
+  /** The team's own bags, pawn A first. Empty until the opening rolls are done. */
+  bags: { pawn: number; playerId: PlayerId; items: BagItem[] }[];
+  /** Items this player could use right now, with every target the match would accept. An item without one has `''`. */
+  usable: { uid: number; targets: string[] }[];
+  /** An item this player sent that waits for the other bag's controller. */
+  sending: { choiceId: string; item: ItemId; playerId: PlayerId } | null;
+  /** What only this team knows. */
+  secrets: {
+    /** Where the next star will be, from a Star Compass. */
+    nextStar: SpaceId | null;
+    traps: LeverId[];
+    /** The round each Time Capsule pays out. */
+    capsules: number[];
+  };
+  /** What happened to the team's bags lately, newest last. */
+  bagLog: string[];
 }
 
 export type MatchSnapshot =
