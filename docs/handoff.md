@@ -60,7 +60,7 @@ No product question is open. The next one is Q376.
 
 | Kind | What it shows |
 | --- | --- |
-| **Automated** | 726 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 55 browser tests pass in one run of `npm run test:e2e` with nothing else running: 45 for the greybox and 10 for the original game. Tap Frenzy passed in that run, but failed in the independent review. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, money, restarts and replays. A second set plays with phones dropping out all the time, using only what the TV offers. |
+| **Automated** | 726 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. In one run of `npm run test:e2e` with nothing else running, 54 of 55 browser tests pass: all 45 for the greybox and 9 of 10 for the original game. The one failure is Tap Frenzy, the known issue below. Run again by itself, it passed twice and failed once. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, money, restarts and replays. A second set plays with phones dropping out all the time, using only what the TV offers. |
 | **Screens** | Checked in Chromium at 720p and 1080p, with 4 and 10 players, and on a 320 × 568 phone. |
 | **Physical** | Nothing from Stage 4 has been tried on real phones or a TV. The [guide](greybox-guide.md#stage-4-checks) has the list. |
 
