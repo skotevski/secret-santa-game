@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { stockFor } from '../src/engine/foundation/inventory';
 import { MatchEngine } from '../src/engine/match';
-import { choiceId as idOf, sceneNow } from '../src/engine/play';
+import { moveAt } from '../src/engine/foundation/schedule';
+import { choiceId as idOf, currentMove, sceneNow } from '../src/engine/play';
+import { worthHaving } from '../src/engine/worth';
 import { LEVERS, START, type LeverId } from '../src/shared/board';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
 import { atShop, draws, holding, into, setUp, sides, Table, valueFor } from './table';
@@ -350,7 +352,11 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
   });
 
   it('an Insurance Policy doesn’t count a Counterfeit Coin or a Payday that the team can’t pay for as well', () => {
-    const armed = (play: Table['play']) => void play.inv.bags[2 * play.opening.order[1]].push({ uid: ++play.inv.made, id: ITEM.heist, since: 1 });
+    // The rival can always pay for a Heist, so only the team's own coins matter.
+    const armed = (play: Table['play']) => {
+      play.ledger.cash[play.opening.order[1]] = 15;
+      play.inv.bags[2 * play.opening.order[1]].push({ uid: ++play.inv.made, id: ITEM.heist, since: 1 });
+    };
     const offered = (cash: number, stock: number[], bags: Place = {}) =>
       visit(stock, { last: false, face: 6, star: 't2', shop: 'southShop', cash, ...bags }, (play) => ((play.price = 17), armed(play))).items.includes(ITEM.insurance);
     // 14 for the policy. The star costs 17, and Blue pays 6 first.
@@ -364,6 +370,231 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       visit(stock, { last: false, face: 6, star: 't2', shop: 'southShop', cash }, (play) => ((play.price = 61), armed(play))).items.includes(ITEM.insurance);
     expect([48, 49].map((cash) => dear(cash, [ITEM.insurance, ITEM.counterfeit]))).toEqual([false, true]);
     expect(dear(49, [ITEM.insurance])).toBe(false);
+  });
+
+  describe('an Insurance Policy needs a star attack that the rules still allow', () => {
+    type Change = (play: Table['play'], rivals: number[], me: number) => void;
+    const arm = (play: Table['play'], team: number, items: number[]) => void (play.inv.bags[2 * team] = items.map((id) => ({ uid: ++play.inv.made, id, since: 1 })));
+    /**
+     * The reported case: the first of two teams in the last round, beside the South shop with a star of its own. Its
+     * rivals each have 14 coins, no star and a Heist Contract. `change` makes it another case.
+     */
+    const look = (place: Place & { stock?: number[] } = {}, change: Change = () => {}) => {
+      const { stock = [ITEM.insurance], ...rest } = place;
+      return visit(stock, { last: false, shop: 'southShop', face: 2, ...rest }, (play) => {
+        const { team: me } = currentMove(play);
+        const rivals = play.opening.order.filter((x) => x !== me);
+        play.stars[me] = 1;
+        for (const rival of rivals) {
+          play.ledger.cash[rival] = 14;
+          arm(play, rival, [ITEM.heist]);
+        }
+        change(play, rivals, me);
+      });
+    };
+    const sold = (place?: Parameters<typeof look>[0], change?: Change) => look(place, change).items.includes(ITEM.insurance);
+
+    it('the reported case: 14 coins can’t pay for a Heist, and a Star Challenge needs two stars', () => {
+      const stock = stockFor('southShop', 20, 20, 1);
+      expect(stock).toContain(ITEM.insurance);
+      const { t, items } = look({ stock });
+      expect(t.pub).toMatchObject({ round: 20, turn: { turnId: 39 } });
+      expect(items).not.toContain(ITEM.insurance);
+      if (t.pub.choice?.kind === 'shop') {
+        t.show();
+        expect(t.try(t.mover, { type: 'answer', choiceId: t.me(t.mover).choice!.id, option: `buy/${ITEM.insurance}` })).toEqual(no('invalid_option'));
+      }
+      expect(t.pub.teams[t.pub.turn!.team].coins).toBe(30);
+    });
+
+    it.each<[string, Place, Change, boolean]>([
+      ['a rival with 15 coins', {}, (play, [r]) => (play.ledger.cash[r] = 15), true],
+      ['a rival without coins but with a star', {}, (play, [r]) => ((play.ledger.cash[r] = 0), (play.stars[r] = 1)), true],
+      ['a rich rival with a star and nothing to use', {}, (play, [r]) => ((play.ledger.cash[r] = 40), (play.stars[r] = 1), arm(play, r, [])), false],
+      ['no star of its own, and none on the way', {}, (play, [r], me) => ((play.ledger.cash[r] = 40), (play.stars[me] = 0)), false],
+      ['no rival turns left', { last: true }, (play, [r]) => ((play.ledger.cash[r] = 40), (play.stars[r] = 1)), false],
+      ['a Time Capsule that pays the rival as its turn begins', {}, (play, [r]) => ((play.ledger.cash[r] = 0), play.inv.capsules.push({ team: r, buried: 32, due: 40 })), true],
+      ['a Time Capsule of its own', {}, (play, _, me) => play.inv.capsules.push({ team: me, buried: 32, due: 40 }), false],
+    ])('with %s', (_, place, change, offered) => {
+      expect(sold(place, change)).toBe(offered);
+    });
+
+    it('a rival that starts its turn on the star could buy it at half price, and then challenge', () => {
+      const on = (items: number[], waiting: boolean, cash = 14): Change => (play, [r]) => {
+        const { pawn } = moveAt(play.opening, 40);
+        play.race.pawns[pawn] = play.race.star.site;
+        play.race.star.waiting = waiting ? [pawn] : [];
+        play.ledger.cash[r] = cash;
+        arm(play, r, items);
+      };
+      const two = [ITEM.stride, ITEM.payday];
+      expect(sold({}, on(two, true))).toBe(true);
+      // It takes a Counterfeit Coin and a Star Challenge, so two items, and 8 coins for a star that costs 15.
+      expect(sold({}, on([ITEM.heist], true))).toBe(false);
+      expect([7, 8].map((cash) => sold({}, on(two, true, cash)))).toEqual([false, true]);
+      // It was already asked about this star.
+      expect(sold({}, on(two, false))).toBe(false);
+    });
+
+    it('counts what a rival could still earn before it attacks', () => {
+      // The last team of round 19: the other one moves once more, after a game that can pay 4.
+      const late: Place = { round: 19, turn: 38 };
+      const has = (coins: number, items = [ITEM.heist]): Change => (play, [r]) => ((play.ledger.cash[r] = coins), arm(play, r, items));
+      expect([10, 11].map((coins) => sold(late, has(coins)))).toEqual([false, true]);
+      expect(sold(late, has(40, []))).toBe(false);
+      // The first team of round 19: the other one still has a whole turn before its last one.
+      const early: Place = { round: 19, turn: 37 };
+      expect(sold(early, has(0))).toBe(true);
+      expect(sold(early, has(15, []))).toBe(true);
+      // With empty bags, one walk brings an item or the coins of a Blue space, not both.
+      expect(sold(early, has(0, []))).toBe(false);
+      // Earlier in the match nothing is ruled out.
+      expect(sold({ round: 10, turn: 19 }, has(0, []))).toBe(true);
+    });
+
+    it('its own Star Challenge can cost it a star as well', () => {
+      const late: Place = { round: 19, turn: 38 };
+      const only = (star: number): Change => (play, [r]) => ((play.ledger.cash[r] = 0), arm(play, r, []), (play.stars[r] = star));
+      expect(sold({ ...late, bag: [ITEM.starChallenge] }, only(1))).toBe(true);
+      expect(sold({ ...late, mate: [ITEM.starChallenge] }, only(1))).toBe(true);
+      expect(sold({ ...late, bag: [ITEM.starChallenge] }, only(0))).toBe(false);
+      expect(sold(late, only(1))).toBe(false);
+      // In the last round it has no turn left to use one.
+      expect(sold({ bag: [ITEM.starChallenge] }, only(1))).toBe(false);
+    });
+
+    it('sells no more policies than there are attacks left, whichever pawn holds them', () => {
+      const rich: Change = (play, rivals) => rivals.forEach((r) => (play.ledger.cash[r] = 15));
+      const policy = [ITEM.insurance];
+      expect(sold({}, rich)).toBe(true);
+      expect(sold({ bag: policy }, rich)).toBe(false);
+      expect(sold({ mate: policy }, rich)).toBe(false);
+      // Three teams, so two attacks.
+      const three = { players: 6 };
+      expect([{}, { bag: policy }, { mate: policy }, { bag: policy, mate: policy }].map((have) => sold({ ...three, ...have }, rich))).toEqual([true, true, true, false]);
+      // Only one of the two rivals can still attack.
+      for (const i of [0, 1]) {
+        const one: Change = (play, rivals) => (play.ledger.cash[rivals[i]] = 15);
+        expect([{}, { bag: policy }, { mate: policy }].map((have) => sold({ ...three, ...have }, one))).toEqual([true, false, false]);
+      }
+      // One rival with two turns left has two attacks.
+      const early = { round: 19, turn: 37 };
+      expect([{ bag: policy }, { bag: policy, mate: policy }].map((have) => sold({ ...early, ...have }, rich))).toEqual([true, false]);
+    });
+
+    it('buying one closes the offer when one was all it could use', () => {
+      const { t } = look({ stock: [ITEM.insurance, ITEM.payday], cash: 40, face: 1 }, (play, [r]) => (play.ledger.cash[r] = 15));
+      t.answer(`buy/${ITEM.insurance}`);
+      const { choice } = t.me(t.mover);
+      expect(choice?.kind === 'shop' ? choice.offers.map((o) => o.item) : []).not.toContain(ITEM.insurance);
+      expect(t.play.inv.bags.flat().filter((c) => c.id === ITEM.insurance)).toHaveLength(1);
+    });
+
+    it('a Loyalty Card isn’t sold for a policy that would be no use', () => {
+      const stock = [ITEM.loyaltyCard, ITEM.insurance];
+      const card = (coins: number) => look({ stock, face: 5, bag: [ITEM.shield] }, (play, [r]) => (play.ledger.cash[r] = coins)).items;
+      expect(card(14)).toEqual([]);
+      expect(card(15)).toEqual(stock);
+    });
+
+    it('a free item follows the same rule', () => {
+      const free = (change: Change, place: Place = {}) => {
+        const { t } = look(place, change);
+        // As on an Item space, where the walk is over.
+        return t.with((play) => (play.turn.stepsLeft = 0)).play;
+      };
+      const policy = (change: Change, place?: Place) => worthHaving(free(change, place), ITEM.insurance);
+      expect(policy(() => {})).toBe(false);
+      expect(policy((play, [r]) => (play.ledger.cash[r] = 15))).toBe(true);
+      expect(policy((play, [r]) => (play.stars[r] = 1))).toBe(true);
+      expect(policy((play, [r]) => (play.ledger.cash[r] = 15), { mate: [ITEM.insurance] })).toBe(false);
+    });
+
+    it('says the same whatever rivals hide', () => {
+      const cases: [Place, Change][] = [
+        [{}, () => {}],
+        [{}, (play, [r]) => (play.ledger.cash[r] = 15)],
+        [{}, (play, [r]) => (play.stars[r] = 1)],
+        [{ round: 19, turn: 38 }, () => {}],
+        [{ players: 6, mate: [ITEM.insurance] }, (play, [r]) => (play.ledger.cash[r] = 15)],
+        // The rival stands where the next star might appear.
+        [{ face: 6, star: 't2', cash: 40 }, (play) => (play.race.pawns[moveAt(play.opening, 40).pawn] = 't5')],
+      ];
+      for (const [place, change] of cases)
+        for (const size of [1, 2]) {
+          const seen = (items: number[], hide: Change = () => {}) => {
+            const { t, items: offers } = look({ ...place, stock: [ITEM.insurance, ITEM.payday, ITEM.rainBoots] }, (play, rivals, me) => {
+              change(play, rivals, me);
+              for (const r of rivals) arm(play, r, items.slice(0, size));
+              hide(play, rivals, me);
+            });
+            return [offers, t.events, t.me(t.mover).choice];
+          };
+          const plain = seen([ITEM.heist, ITEM.starChallenge]);
+          for (const other of [[ITEM.payday, ITEM.payday], [ITEM.starChallenge, ITEM.counterfeit], [ITEM.stride, ITEM.shield]]) expect(seen(other)).toEqual(plain);
+          expect(seen([ITEM.heist, ITEM.starChallenge], (play, [r]) => void play.inv.traps.push({ lever: 'platform', team: r }))).toEqual(plain);
+          expect(seen([ITEM.heist, ITEM.starChallenge], (play, [r]) => void play.inv.compass.push(r))).toEqual(plain);
+          for (const next of ['t3', 'bendW'] as const) expect(seen([ITEM.heist, ITEM.starChallenge], (play) => (play.race.star.next = next))).toEqual(plain);
+        }
+    });
+
+    it('agrees with what the real match lets the last rival do, whatever it might hold', () => {
+      let x = 5;
+      const random = (n: number) => ((x = (x * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+      const answers = new Set<boolean>();
+      const kinds = [ITEM.heist, ITEM.starChallenge, ITEM.counterfeit];
+      const hands = [[[]], kinds.map((a) => [a]), kinds.flatMap((a) => kinds.map((b) => [a, b]))];
+      /** Whether some way of playing on lets the rival aim at one of our stars. */
+      const threatened = (t: Table, me: number, done: Set<string>): boolean => {
+        t.show();
+        const { phase, turn, choice } = t.pub;
+        if (!turn || phase === 'scheduledGame') return false;
+        if (turn.team !== me && t.me(t.mover).usable.some((u) => u.targets.includes(`star/${me}`))) return true;
+        const key = JSON.stringify([t.pub.board, t.pub.teams, turn.turnId, turn.stepsLeft, choice, t.play.inv.bags]);
+        if (done.has(key) || (turn.team !== me && !choice)) return false;
+        done.add(key);
+        if (!choice) {
+          const next = copy(t);
+          next.step();
+          return threatened(next, me, done);
+        }
+        return t.me(t.mover).choice!.options.some((option) => {
+          // A Counterfeit Coin that isn't noticed.
+          const next = draws(t, 'powers', 0.5, 1);
+          next.answer(option);
+          return threatened(next, me, done);
+        });
+      };
+      for (let i = 0; i < 80; i++) {
+        const [size, coins, theirs, ours] = [random(3), random(18), Number(random(4) === 0), Number(random(3) > 0)];
+        const [face, cash, spot] = [1 + random(6), 14 + random(30), random(4)];
+        const { t, items } = look({ face, cash, star: 't2' }, (play, [r], me) => {
+          const { pawn } = moveAt(play.opening, 40);
+          Object.assign(play.stars, { [me]: ours, [r]: theirs });
+          play.ledger.cash[r] = coins;
+          arm(play, r, []);
+          play.inv.bags[pawn] = hands[size][0].map((id) => ({ uid: ++play.inv.made, id, since: 1 }));
+          // Waiting on the star, on the next one, somewhere else, or on the star without waiting.
+          play.race.pawns[pawn] = (['t2', 't5', 'p31', 't2'] as const)[spot];
+          play.race.star.waiting = spot === 0 ? [pawn] : [];
+          play.race.star.revealed = true;
+        });
+        const me = t.pub.turn!.team;
+        const useful = hands[size].some((hand) => {
+          const bought = t.with((play) => {
+            const { pawn } = moveAt(play.opening, 40);
+            play.inv.bags[pawn] = hand.map((id) => ({ uid: ++play.inv.made, id, since: 1 }));
+            play.inv.bags[t.pub.turn!.pawn].push({ uid: ++play.inv.made, id: ITEM.insurance, since: 1 });
+            play.ledger.cash[me] -= ITEMS[ITEM.insurance].price;
+          });
+          return threatened(bought, me, new Set());
+        });
+        // A star that is only bought on the way has to be there when the rival attacks, so both are needed.
+        expect(items.includes(ITEM.insurance), JSON.stringify({ size, coins, theirs, ours, face, cash, spot })).toBe(useful);
+        answers.add(useful);
+      }
+      expect(answers.size).toBe(2);
+    }, 60_000);
   });
 
   it('a Loyalty Card follows the same coins and the same road', () => {
@@ -425,6 +656,7 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       const goods = stock.filter(() => random(3) > 0);
       const { t, items } = visit(goods, { shop, star, face, cash, bag, last: false }, (play) => {
         play.price = price;
+        play.ledger.cash[play.opening.order[1]] = 15;
         play.inv.bags[2 * play.opening.order[1]].push({ uid: ++play.inv.made, id: ITEM.heist, since: 1 });
       });
       for (const id of goods.filter((g) => g !== ITEM.loyaltyCard && !bag.includes(g))) {

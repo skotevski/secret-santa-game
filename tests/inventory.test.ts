@@ -103,6 +103,8 @@ describe('rules shared with the study', () => {
           if (NOT_YET.includes(id)) expect(ours, label).toBe(false);
           // The study asked for a whole round after the trap. One later rival is enough.
           else if (id === ITEM.sabotage) expect(ours, label).toBe(!!own && later.some((m: { turn: number; team: number }) => m.turn > own.turn && m.team !== move.team));
+          // Nobody has a star, an item or enough coins here, so tests/stage4Review.test.ts covers this one.
+          else if (id === ITEM.insurance) continue;
           else if (own || !byWalk.includes(id)) expect(ours, label).toBe(!!inv.usableLater(id));
         }
       }

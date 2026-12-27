@@ -1,6 +1,6 @@
 # Party board handoff · Q1–375
 
-**Milestone 2 Stages 1 to 4 are built. Stage 4 has had two independent reviews, and their findings are fixed. It awaits independent verification, physical testing and final approval.** Stage 3 is merged, but its [physical test](greybox-guide.md#stage-3-checks) hasn't been confirmed. Stage 5 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 4 are built. Stage 4 has had three independent reviews, and their findings are fixed. It awaits independent verification, physical testing and final approval.** Stage 3 is merged, but its [physical test](greybox-guide.md#stage-3-checks) hasn't been confirmed. Stage 5 has not been authorised. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
@@ -54,13 +54,13 @@ No product question is open. The next one is Q376.
 - Safety Net returns with the casino. Empty `NOT_YET` in `items.ts` then.
 - Lucky, Unlucky, Event, Chance, Duel, Solo, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
 
-**Saves and open pages.** The rules version is now `greybox-8`. Saved matches hold bags, stock, new decisions and permissions, and the last change to what shops sell would make an older save replay differently. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
+**Saves and open pages.** The rules version is now `greybox-9`. Saved matches hold bags, stock, new decisions and permissions, and the last change to what shops sell would make an older save replay differently. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
 
 ### Evidence
 
 | Kind | What it shows |
 | --- | --- |
-| **Automated** | 709 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 55 browser tests pass in one run of `npm run test:e2e` with nothing else running: 45 for the greybox and 10 for the original game. Tap Frenzy passed in that run, but failed in the independent review. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, money, restarts and replays. A second set plays with phones dropping out all the time, using only what the TV offers. |
+| **Automated** | 726 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. All 55 browser tests pass in one run of `npm run test:e2e` with nothing else running: 45 for the greybox and 10 for the original game. Tap Frenzy passed in that run, but failed in the independent review. Random play covers every roster from 3 to 10 with both layouts at 7 and 9, checking the rules, privacy, money, restarts and replays. A second set plays with phones dropping out all the time, using only what the TV offers. |
 | **Screens** | Checked in Chromium at 720p and 1080p, with 4 and 10 players, and on a 320 × 568 phone. |
 | **Physical** | Nothing from Stage 4 has been tried on real phones or a TV. The [guide](greybox-guide.md#stage-4-checks) has the list. |
 
@@ -70,7 +70,7 @@ No product question is open. The next one is Q376.
 
 - **Pace.** Shops, free items and the five-second defence all add stops. Time whole rounds with people.
 - **Length of the phone page.** On a small phone the team's bags are below the buttons, so check that players find them.
-- **Some secrets can be guessed.** A pause after a roll shows that the team could use something. Being asked about a star the team can't afford hints at a Counterfeit Coin. An item count that drops without an announcement hints at a trap, but not at which lever. When a trap goes off, the team that set it sees its own note disappear. If the note stays, that team knows another one was waiting too. On a team's last turn, whether it stops at a shop can hint at a Payday or Loyalty Card in its bags.
+- **Some secrets can be guessed.** A pause after a roll shows that the team could use something. Being asked about a star the team can't afford hints at a Counterfeit Coin. An item count that drops without an announcement hints at a trap, but not at which lever. When a trap goes off, the team that set it sees its own note disappear. If the note stays, that team knows another one was waiting too. On a team's last turns, whether it stops at a shop can hint at a Payday, Loyalty Card or Insurance Policy in its bags.
 
 ### First review of Stage 4 · Five findings and one safeguard
 
@@ -95,6 +95,12 @@ Purchases, item use and decisions already named a copy or a decision that can't 
 The same check also fixed these last-turn cases: an Insurance Policy or Loyalty Card that relied on something the team couldn't pay for, Rain Boots or a lever-only Shield bought with the last coin, and a second copy with only one chance to use it. Items the teammate could pass over now count.
 
 **The TV and phone timing test.** The review saw it fail once by 3 ms. The TV drew the pawn in the right place in time. Only the hidden marker the test reads was late: it changed with the same message that opens the question on the phone, so either could come first. The marker now changes when the pawn arrives, 250 ms earlier. The test's own checks weren't changed.
+
+### Third review of Stage 4 · One fix
+
+| Finding | Cause | Now |
+| --- | --- | --- |
+| An Insurance Policy was sold when no rival could take a star, and a second one when only one attack was left | The check only asked whether a rival with an item still moved. | It counts the star attacks that are still legal, from turns, coins, stars and announced payouts, and compares them with the policies in both bags. [Details](greybox-stage-4/items.md#insurance-policy). |
 
 **For Stage 5.** The casino needs Safety Net, and a Duel can replace the Star Challenge's made-up result. Boss and Trickster spaces can use the bag, swap and defence functions that exist now.
 

@@ -63,7 +63,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Star Compass | 9 | Middle | Active | Own team | Privately shows the next star until the current one is sold. | Next turn |
 | Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Next turn, or the star on this walk with enough coins left |
 | Remote Lever | 13 | Late | Active | Any unlocked lever | Pulls it from anywhere, after the usual comparison. Locks it for the round. Sets off a trap. | Next turn |
-| Insurance Policy | 14 | Late | Reactive | A star loss | Keeps the star. If a Star Challenge was lost, the bank pays the winner and the star price doesn't change. | Next turn, or a rival who can still attack while you hold or can reach a star |
+| Insurance Policy | 14 | Late | Reactive | A star loss | Keeps the star. If a Star Challenge was lost, the bank pays the winner and the star price doesn't change. | [More star attacks left](#insurance-policy) than policies in your team's bags |
 
 ## Rules for all of them
 
@@ -102,14 +102,24 @@ Round 39 only counted turns, so it could sell something the last walk could neve
 | Rain Boots | Any steps left | The walk can end on Red with a coin left | Without coins there is nothing to save |
 | Loyalty Card | Any steps left | Something else worth buying is affordable, here or further on | It needs a second purchase |
 | Shield | Any turn left in the match | A rival can still attack, or an open lever lies ahead and a coin is left | Without either, nothing can trigger it. A lever trap counts even on the match's last turn, but takes nothing from a team without coins. |
-| Insurance Policy | Any turn left in the match | A rival can still attack, and the team has a star or can pay for one after buying the policy | There must be a star to lose |
+| Insurance Policy | Any turn left in the match | [More star attacks are still legal](#insurance-policy) than the team holds policies | The reported case: sold for 14 while the only rival had 14 coins and no star |
 | A second copy | Any steps left | There can be a second chance to use it | One landing uses one Payday |
 | Sabotaged Lever | Two rounds left | A rival still moves after the team's next turn | One later rival is enough |
 | Reverse Gear | Next turn | Also needs a path to walk back along | A pawn on Start that hasn't moved has none |
 
 These apply only when they matter, which is mostly a team's last turn. Tests compare every other case with the study, which hasn't changed. Another test plays 150 random last turns through the real match, trying every choice, and the shop agrees each time.
 
-The check leans towards selling. Whether a rival can still attack goes by turns and by how many items it holds, which everyone can see. It doesn't work out whether that rival could pay for a Heist.
+The check leans towards selling. For a Shield it only asks whether a rival with an item still moves, so it can still sell a second Shield when one attack is left.
+
+### Insurance Policy
+
+Shops and Item spaces offer one only while more attacks on the team's star are still legal than the team holds policies, in both bags together. The team must have a star, or still be able to get one. This holds all match, not only on the last turn. Each later turn counts as one attack if:
+
+- **The rival can hold an item by then.** It has one now, or a whole turn in between to get one. Which items it has is secret, so any item counts.
+- **It can pay 15 for a Heist, or own a star for a Star Challenge.** This counts its coins now, 4 for each round's game before that turn, a Time Capsule that pays by then and whatever a whole turn in between could bring. A rival that starts its turn on a star could also buy it at half price first, if it holds two items.
+- **Or it is the team's own turn,** and it could lose a Star Challenge it starts itself.
+
+Time Capsules aren't a secret here: burying one is announced to everyone. A rival with a whole turn in between gets the benefit of the doubt, so a policy may be sold that turns out not to matter. One that could matter is never held back. Another test plays the last rival turn through the real match in 80 random situations, with every item that matters for a star attack, and the shop agrees each time.
 
 ![The South shop on the last turn, with only what can still be used](phone-last-turn.png)
 

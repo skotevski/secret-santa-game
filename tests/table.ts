@@ -136,11 +136,12 @@ export function valueFor(face: number, sides: number): number {
 }
 
 /** Puts the pawn that moves next on `at`, with the star on `star`, and makes the dice show `face`. */
-export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team, last = false }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number; last?: boolean }): Table {
+export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = {}, round = 1, players = 4, trio = false, team, turn, last = false }: { at: SpaceId; face: number; star?: SpaceId; next?: SpaceId; cash?: number; board?: object; round?: number; players?: number; trio?: boolean; team?: number; turn?: number; last?: boolean }): Table {
   const base = Table.open(players, { rounds: 20, trio });
   while (base.pub.round < round) base.step();
   // `team` is a team size: wait for the turn of a team like that.
   while (team && !(base.pub.phase === 'awaitRoll' && base.pub.teams[base.pub.turn!.team].members.length === team)) base.step();
+  while (turn && !(base.pub.phase === 'awaitRoll' && base.pub.turn!.turnId === turn)) base.step();
   // Nobody moves after this turn.
   while (last && !(base.pub.phase === 'awaitRoll' && base.pub.turn!.turnId === 20 * base.pub.order.length)) base.step();
   return base.with((play, s) => {
