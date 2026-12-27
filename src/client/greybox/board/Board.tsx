@@ -20,7 +20,7 @@ import type { MatchPublicTeam } from '../../../shared/match';
 import type { TurnEvent } from '../../../shared/turnEvents';
 import { Mark } from '../parts';
 import { along, curvePath, LEVER_SPOTS, PLATFORM_CENTRE, PLATFORM_RADIUS, road, roads, SIGNS, SPACE_R, spot, type Curve, type Point, type Road } from './layout';
-import type { Scene } from './playback';
+import { applyEvent, type Scene } from './playback';
 
 const STAR = 'M 0 -50 L 14 -18 L 48 -15 L 22 8 L 30 41 L 0 23 L -30 41 L -22 8 L -48 -15 L -14 -18 Z';
 
@@ -228,6 +228,8 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
   const jumping = event?.type === 'warp' ? event.moves.map(({ pawn, to }) => ({ id: pawn, at: between(spot(scene.pawns[pawn], quarters), spot(to, quarters), ease) })) : [];
   const moves = walked ? [{ id: active!, at: walked as Point }] : jumping;
   const pawns = teams.flatMap((team) => team.pawns.map((p) => ({ id: p.id, team, space: scene.pawns[p.id] })));
+  // A pawn that has reached the end of its step stands there, though the step stays on screen a little longer.
+  const standing = event && active !== null && progress === 1 ? applyEvent(scene, event, active).pawns : scene.pawns;
   const site = event?.type === 'signal' && progress > 0.5 ? event.site : star.site;
   const starAt = star.price ? spot(site, quarters) : null;
   const nextAt = star.next ? spot(star.next, quarters) : null;
@@ -267,7 +269,7 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
         // Lower on the screen is nearer, and the pawn that is playing stands in front.
         .sort((a, b) => Number(a.id === active) - Number(b.id === active) || a.y - b.y)
         .map((p) => (
-          <g key={p.id} className={`gbb-pawn${p.id === active ? ' active' : ''}`} data-testid={`pawn-${p.id}`} data-space={p.space}>
+          <g key={p.id} className={`gbb-pawn${p.id === active ? ' active' : ''}`} data-testid={`pawn-${p.id}`} data-space={standing[p.id]}>
             {p.stem && <path d={`M ${p.on.x} ${p.on.y + 4} L ${p.x - 7} ${p.y + 10} H ${p.x + 7} Z`} className="stem" />}
             <g transform={`translate(${p.x} ${p.y})`}>
               {p.id === active && <circle r={34} className="halo" />}

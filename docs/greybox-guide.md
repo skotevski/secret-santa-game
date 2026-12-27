@@ -38,10 +38,11 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Levers.** The two orange levers turn the centre platform or reverse the wooden bridge. The phone compares leaving and pulling it, with the steps to the star for both of your team's pawns as the board is now. Once pulled, a lever is locked for everyone until the next round.
 - **Look around.** Open **Look at the board** on any phone to drag, zoom and tap spaces privately. On your turn, **Move the TV view too** moves the TV with you. It goes back to the game a moment after you stop.
 - **Shops.** Walking past a shop stops the pawn, and the phone shows what's for sale. Buy as much as you like, then walk on with the same roll.
+- **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
 - **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept. The pause is always the same, so it never shows who could have defended.
-- **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced.
+- **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced. Several teams can trap the same lever without knowing it. Each pull sets off the oldest trap, and the others wait.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
 - **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
 
@@ -74,6 +75,7 @@ npm run greybox -- --scenario shops --fresh
 | `star-attacks` | Every team has 2 stars, a Heist Contract and a Star Challenge |
 | `traps` | Every team has a Sabotaged Lever, and pawn A is one step from the platform lever |
 | `last-turns` | A match of one round, next to the South shop with 40 coins |
+| `last-coin` | A match of one round, next to the South shop with 10 coins and Loaded Dice. The star is six steps away and costs 17. Every second team also has a Payday. |
 | `delayed` | Time Capsules pay out in round 2, and the platform lever is trapped |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
@@ -86,7 +88,7 @@ Automated browsers have covered these steps, but nobody has confirmed them on re
 
 ### Stage 4 checks
 
-About 60 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `last-turns` always has one round.
+About 70 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `last-turns` and `last-coin` always have one round.
 
 - [ ] **A. Shop** (`shops`). Roll and stop at the shop. From the couch, can everyone see what's for sale? Buy two items, leave, and check that the pawn walks the steps it had left.
 - [ ] **B. Restart in a shop** (`shops`). Buy one item, stop the server and start it again with the same command but without `--fresh`. After **Continue**, the coins, stock and steps should be the same.
@@ -102,9 +104,10 @@ About 60 minutes. Start each scenario with the command above, join on four phone
 - [ ] **L. Come back in time** (`bags`). Repeat step K, but reconnect the first phone before the teammate answers. The question should return to it and leave the teammate's phone.
 - [ ] **M. Private passing** (`bags`). Pass an item into a full bag while the other team watches the TV and their phones. Ask them what happened. They shouldn't know.
 - [ ] **N. Use a passed item after the roll** (`full-bags`). Roll, let the teammate pass Loaded Dice, throw something out and use it. Then try a turn where you just walk.
-- [ ] **O. Secret trap** (`traps`). Before rolling, trap the platform lever. Ask the other team whether they noticed. Let them pull it. The TV should show the trap once, and the lever should still move.
+- [ ] **O. Secret traps** (`traps`). Before rolling, the first team traps the platform lever, then leaves it alone as it walks past. Ask the other team whether they noticed. They should still be able to choose the same lever, so let them trap it too, then roll and pull it. The TV should show one trap, and the lever should still move. Only the first team's **Your trap waits** note should disappear. In round 2, use a Remote Lever on the platform. Now the second trap should go off.
 - [ ] **P. Last turn** (`last-turns`). Look at what the South shop sells. Do players understand why some items are missing?
-- [ ] **Q. Restart in the middle.** Stop the server during a teammate's shop decision (`bags`), a full bag (`bags`), a defence (`attacks`) and after a trap is set (`traps`). Start it again without `--fresh`. After **Continue**, everything should be where it was, with the seconds that were left.
+- [ ] **P2. Last coins** (`last-coin`). Before rolling, use Loaded Dice and choose 6. The first team should find Payday for sale but no Counterfeit Coin, because 10 coins can't pay for both the coin and the star. The second team already carries a Payday, so it should be offered the Counterfeit Coin. Let it buy one, walk to the star and try **half price**.
+- [ ] **Q. Restart in the middle.** Stop the server during a teammate's shop decision (`bags`), a full bag (`bags`), a defence (`attacks`) and after two teams have trapped the same lever (`traps`). Start it again without `--fresh`. After **Continue**, everything should be where it was, with the seconds that were left.
 - [ ] **R. Play normally.** Start without a scenario and play three rounds, buying what you like. Then play one round without using any items. Time both.
 
 ### Stage 3 checks

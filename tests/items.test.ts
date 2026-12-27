@@ -387,9 +387,11 @@ describe('a trapped lever', () => {
     expect(left.play.inv.traps).toHaveLength(1);
   });
 
-  it('a lever holds one trap', () => {
-    const t = holding([ITEM.sabotage]).with(({ inv }) => inv.traps.push({ lever: 'platform', team: 1 }));
-    expect(t.me(t.mover).usable[0].targets).toEqual(['lever/bridge']);
+  it('a rival’s trap changes nothing about what can be trapped (Q375)', () => {
+    const t = holding([ITEM.sabotage]);
+    const { rival } = sides(t);
+    const other = t.with(({ inv }) => void inv.traps.push({ lever: 'platform', team: rival }));
+    expect(other.me(other.mover).usable[0].targets).toEqual(['lever/platform', 'lever/bridge']);
   });
 });
 

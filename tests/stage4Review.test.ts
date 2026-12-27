@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { stockFor } from '../src/engine/foundation/inventory';
 import { MatchEngine } from '../src/engine/match';
-import { choiceId as idOf } from '../src/engine/play';
+import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import { LEVERS, START, type LeverId } from '../src/shared/board';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
-import { atShop, draws, holding, into, setUp, sides, Table } from './table';
+import { atShop, draws, holding, into, setUp, sides, Table, valueFor } from './table';
 
 /** Regression tests for the independent review of Stage 4 (PR 14), finding by finding. */
 
@@ -234,9 +235,14 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
   });
 
   /** Rolls beside a shop with only these items out, on the last turn of round 20 of 20 unless told otherwise. */
+  const started = new Map<string, Table>();
   const visit = (items: number[], place: Place = {}, change: (play: Table['play']) => void = () => {}) => {
-    const shop = place.shop ?? 'westShop';
-    const base = setUp({ at: shop === 'westShop' ? 'p21' : 'p44', face: 3, star: 't7', cash: 30, round: 20, last: true, ...place });
+    const { bag, mate, shop = 'westShop', cash = 30, ...rest } = place;
+    const opening = { at: shop === 'westShop' ? 'p21' : 'p44', face: 3, star: 't7', round: 20, last: true, ...rest } as const;
+    // Playing up to the last round takes a while, so each beginning is only made once.
+    const name = JSON.stringify(opening);
+    const base = started.get(name) ?? setUp(opening);
+    started.set(name, base);
     const { pawn } = base.pub.turn!;
     const t = base
       .with((play) => {
@@ -244,8 +250,9 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
         // Every bag starts empty, whatever happened on the way to the last round.
         play.inv.bags = play.inv.bags.map(() => []);
         play.stars.fill(0);
+        play.ledger.cash.fill(cash);
       })
-      .carrying({ [pawn]: place.bag ?? [], [pawn ^ 1]: place.mate ?? [] })
+      .carrying({ [pawn]: bag ?? [], [pawn ^ 1]: mate ?? [] })
       .with(change);
     t.roll();
     if (t.pub.choice?.kind === 'walk') t.answer('walk');
@@ -287,6 +294,180 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
     t.answer(`buy/${ITEM.loyaltyCard}`);
     t.answer(`buy/${ITEM.payday}`);
     expect(t.play.ledger.entries.filter((e) => e.reason === 'shop').map((e) => e.amount)).toEqual([3, 3]);
+  });
+
+  /** The case from the second review: p44, a 6, and a star at t2 that costs 17. Coins, bags and stock are given. */
+  const secondCase = ({ cash = 10, stock = stockFor('southShop', 20, 20, 2), ...bags }: { cash?: number; stock?: number[]; bag?: number[]; mate?: number[] } = {}, change: (play: Table['play']) => void = () => {}) =>
+    visit(stock, { shop: 'southShop', face: 6, star: 't2', cash, ...bags }, (play) => ((play.price = 17), change(play)));
+
+  it('the second South shop case: a Payday that is only on the shelf pays for nothing', () => {
+    expect(stockFor('southShop', 20, 20, 2)).toEqual(expect.arrayContaining([ITEM.counterfeit, ITEM.payday]));
+    const { t, items } = secondCase();
+    expect(items).not.toContain(ITEM.counterfeit);
+    // Payday itself can still pay out, on the Blue space at the end.
+    expect(items).toContain(ITEM.payday);
+    // The server refuses it as well, and nothing is paid.
+    const { choice } = t.me(t.mover);
+    t.show();
+    expect(t.try(t.mover, { type: 'answer', choiceId: choice!.id, option: `buy/${ITEM.counterfeit}` })).toEqual(no('invalid_option'));
+    expect(t.pub.teams[t.pub.turn!.team].coins).toBe(10);
+  });
+
+  // The star is 9 with the coin, and Blue pays 6 first in the last rounds: 3 coins must be left, or none with a Payday.
+  it.each<[string, Parameters<typeof secondCase>[0], boolean]>([
+    ['Payday carried', { bag: [ITEM.payday] }, true],
+    ['Payday in the other pawn’s bag, which can pass it over', { mate: [ITEM.payday] }, true],
+    ['Payday carried in a full bag', { bag: [ITEM.payday, ITEM.shield, ITEM.rainBoots] }, true],
+    ['3 coins left', { cash: 13 }, true],
+    ['2 coins left', { cash: 12 }, false],
+    ['enough for Payday as well', { cash: 17 }, true],
+    ['1 coin short of Payday as well, but enough by itself', { cash: 16 }, true],
+    ['a Loyalty Card that makes it cost 6', { cash: 9, bag: [ITEM.loyaltyCard] }, true],
+    ['a Loyalty Card, and still 1 coin short', { cash: 8, bag: [ITEM.loyaltyCard] }, false],
+  ])('Counterfeit Coin with %s', (_, have, offered) => {
+    const { t, items } = secondCase(have);
+    expect(items.includes(ITEM.counterfeit)).toBe(offered);
+    if (!offered) return;
+    // What is offered really does lead to the star.
+    const { pawn } = t.pub.turn!;
+    t.answer(`buy/${ITEM.counterfeit}${t.bag(pawn).length === 3 ? `/${t.play.inv.bags[pawn].find((c) => c.id !== ITEM.payday)!.uid}` : ''}`);
+    if (t.bag(pawn ^ 1).includes(ITEM.payday)) expect(t.send(pawn ^ 1, ITEM.payday)).toEqual(ok);
+    while (t.pub.choice && t.pub.choice.kind !== 'star') t.answer({ shop: 'leave', lever: 'pass', route: 'p16' }[t.pub.choice.kind as string]!);
+    expect(t.me(t.mover).choice?.options).toContain('half');
+  });
+
+  it('counts a Payday from the shelf only when the coins cover both', () => {
+    // Passing the star on the way pays nothing first, so the coin needs 9 left at t0. Ending there on Blue pays 6, or 12 with Payday.
+    const west = (cash: number, face = 4) => visit([ITEM.counterfeit, ITEM.payday], { face, star: 't0', cash }, (play) => (play.price = 31)).items.includes(ITEM.counterfeit);
+    // Half of 31 is 16. Alone: 10 for the coin and 10 left. With Payday: 17 for both and 4 left.
+    expect([19, 20].map((cash) => west(cash))).toEqual([false, true]);
+    // Half of 61 is 31. Alone: 35. Payday costs 7 and pays 6, so buying it doesn't help by itself.
+    const dear = (cash: number, place: Place = {}) =>
+      visit([ITEM.counterfeit, ITEM.payday], { face: 4, star: 't0', cash, ...place }, (play) => (play.price = 61)).items.includes(ITEM.counterfeit);
+    expect([34, 35].map((cash) => dear(cash))).toEqual([false, true]);
+    // The other pawn's Loyalty Card makes Payday 3, so 10 and 3 are paid and 12 comes in.
+    expect([31, 32].map((cash) => dear(cash, { mate: [ITEM.loyaltyCard] }))).toEqual([false, true]);
+  });
+
+  it('an Insurance Policy doesn’t count a Counterfeit Coin or a Payday that the team can’t pay for as well', () => {
+    const armed = (play: Table['play']) => void play.inv.bags[2 * play.opening.order[1]].push({ uid: ++play.inv.made, id: ITEM.heist, since: 1 });
+    const offered = (cash: number, stock: number[], bags: Place = {}) =>
+      visit(stock, { last: false, face: 6, star: 't2', shop: 'southShop', cash, ...bags }, (play) => ((play.price = 17), armed(play))).items.includes(ITEM.insurance);
+    // 14 for the policy. The star costs 17, and Blue pays 6 first.
+    expect([24, 25].map((cash) => offered(cash, [ITEM.insurance]))).toEqual([false, true]);
+    // The coin costs 10 and saves 8, so having it on the shelf doesn't help. Carrying it does: 9 for the star.
+    expect([18, 24].map((cash) => offered(cash, [ITEM.insurance, ITEM.counterfeit, ITEM.payday]))).toEqual([false, false]);
+    expect([16, 17].map((cash) => offered(cash, [ITEM.insurance], { bag: [ITEM.counterfeit] }))).toEqual([false, true]);
+    expect([13, 14].map((cash) => offered(cash, [ITEM.insurance], { bag: [ITEM.counterfeit], mate: [ITEM.payday] }))).toEqual([false, true]);
+    // An expensive star is another matter: 14 and 10 leave 25, and half of 61 is 31.
+    const dear = (cash: number, stock: number[]) =>
+      visit(stock, { last: false, face: 6, star: 't2', shop: 'southShop', cash }, (play) => ((play.price = 61), armed(play))).items.includes(ITEM.insurance);
+    expect([48, 49].map((cash) => dear(cash, [ITEM.insurance, ITEM.counterfeit]))).toEqual([false, true]);
+    expect(dear(49, [ITEM.insurance])).toBe(false);
+  });
+
+  it('a Loyalty Card follows the same coins and the same road', () => {
+    // 3 for the card, then 6 for the coin: 3 must be left for the star.
+    const card = (cash: number) => secondCase({ cash, stock: [ITEM.loyaltyCard, ITEM.counterfeit] }).items.includes(ITEM.loyaltyCard);
+    expect([11, 12].map(card)).toEqual([false, true]);
+    // Red ends this walk, so the coins that Rain Boots would save have to be left over.
+    const boots = (cash: number) => visit([ITEM.loyaltyCard, ITEM.rainBoots], { face: 1, cash }).items;
+    expect([3, 4, 5].map(boots)).toEqual([[], [ITEM.loyaltyCard], [ITEM.loyaltyCard, ITEM.rainBoots]]);
+  });
+
+  it('protection for coins needs coins left to protect', () => {
+    expect([4, 5].map((cash) => visit([ITEM.rainBoots], { face: 1, cash }).items)).toEqual([[], [ITEM.rainBoots]]);
+    // A trap on the lever ahead takes nothing from a team without coins.
+    expect([5, 6].map((cash) => visit([ITEM.shield], { shop: 'southShop', face: 5, cash }).items)).toEqual([[], [ITEM.shield]]);
+  });
+
+  it('a second copy needs a second chance to be used', () => {
+    const second = (id: number, place: Place) => visit([id], { ...place, bag: [id] }).items;
+    // One landing uses one Payday, or one pair of Rain Boots.
+    expect(second(ITEM.payday, { face: 2 })).toEqual([]);
+    expect(second(ITEM.rainBoots, { face: 1 })).toEqual([]);
+    // One lever on the way, and one star at the last step.
+    expect(second(ITEM.shield, { shop: 'southShop', face: 5 })).toEqual([]);
+    expect(second(ITEM.counterfeit, { face: 4, star: 't0' })).toEqual([]);
+    // With turns left, any of them could still be used.
+    for (const id of [ITEM.payday, ITEM.rainBoots, ITEM.shield, ITEM.counterfeit]) expect(second(id, { face: 2, round: 10, last: false })).toEqual([id]);
+  });
+
+  it('offers exactly what playing every road, lever and purchase to the end finds a use for', () => {
+    let x = 11;
+    const random = (n: number) => ((x = (x * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+    const stock = [ITEM.counterfeit, ITEM.payday, ITEM.loyaltyCard, ITEM.rainBoots, ITEM.insurance];
+    const seen: Record<number, Set<boolean>> = {};
+    /** Whether some way of playing on from here uses the item that was just bought, asking the real match each time. */
+    const used = (t: Table, id: number, done: Set<string>): boolean => {
+      t.show();
+      const { team } = t.pub.turn!;
+      const mine = t.events.slice(t.events.map((e) => e.type === 'buy' && e.item === id).lastIndexOf(true));
+      if (id === ITEM.insurance ? t.pub.teams[team].stars > 0 : mine.some((e) => e.type === 'land' && e.item === id && (id === ITEM.payday || t.pub.teams[team].coins > 0))) return true;
+      if (!t.pub.choice) return false;
+      const options = t.me(t.mover).choice!.options;
+      if (id === ITEM.counterfeit && options.includes('half')) return true;
+      const { board } = t.pub;
+      const key = JSON.stringify([board, t.pub.teams[team], t.pub.turn!.stepsLeft, t.pub.choice.kind, options, t.play.inv.bags]);
+      if (done.has(key)) return false;
+      done.add(key);
+      return options.some((option) => {
+        const next = copy(t);
+        next.answer(option);
+        return used(next, id, done);
+      });
+    };
+    for (let i = 0; i < 150; i++) {
+      const shop = (['westShop', 'southShop'] as const)[random(2)];
+      const star = shop === 'westShop' ? (['t0', 't0', 't3', 't7'] as const)[random(4)] : 't2';
+      const [face, cash, price] = [1 + random(6), 3 + random(38), 15 + 2 * random(18)];
+      const bag: number[] = [[], [], [ITEM.payday], [ITEM.loyaltyCard]][random(4)];
+      const goods = stock.filter(() => random(3) > 0);
+      const { t, items } = visit(goods, { shop, star, face, cash, bag, last: false }, (play) => {
+        play.price = price;
+        play.inv.bags[2 * play.opening.order[1]].push({ uid: ++play.inv.made, id: ITEM.heist, since: 1 });
+      });
+      for (const id of goods.filter((g) => g !== ITEM.loyaltyCard && !bag.includes(g))) {
+        // Try the purchase whatever the shop says, by adding it by hand at the price it would have.
+        const cost = Math.max(0, ITEMS[id].price - (bag.includes(ITEM.loyaltyCard) ? ITEM_RULES.couponCoins : 0));
+        if (cost > cash || t.pub.choice?.kind !== 'shop') continue;
+        const bought = t.with((play) => {
+          const { pawn, team } = t.pub.turn!;
+          play.inv.bags[pawn] = [...play.inv.bags[pawn].filter((c) => c.id !== ITEM.loyaltyCard), { uid: ++play.inv.made, id, since: 1 }];
+          play.ledger.cash[team] -= cost;
+          play.inv.shelves[shop].find((y) => y.id === id)!.left!--;
+          play.turn.events.push({ type: 'buy', item: id, price: cost });
+        });
+        const label = JSON.stringify({ shop, star, face, cash, price, bag, goods, item: ITEMS[id].name });
+        const useful = used(bought, id, new Set());
+        expect(items.includes(id), label).toBe(useful);
+        (seen[id] ??= new Set()).add(useful);
+      }
+    }
+    // Both answers came up for each of them.
+    for (const id of [ITEM.counterfeit, ITEM.payday, ITEM.rainBoots, ITEM.insurance]) expect([ITEMS[id].name, seen[id]?.size]).toEqual([ITEMS[id].name, 2]);
+  }, 60_000);
+
+  it('says the same whatever is hidden: traps, the next star, rivals’ items and their Star Compass', () => {
+    const stock = [ITEM.counterfeit, ITEM.payday, ITEM.shield, ITEM.insurance, ITEM.rainBoots, ITEM.loyaltyCard];
+    for (const last of [true, false])
+      for (const cash of [6, 10, 13, 17, 25, 60])
+        for (const bag of [[], [ITEM.payday], [ITEM.counterfeit]]) {
+          const look = (change: (play: Table['play'], rival: number) => void) => {
+            const { t, items } = visit(stock, { last, shop: 'southShop', face: 6, star: 't2', cash, bag }, (play) => {
+              play.price = 17;
+              const rival = play.opening.order[last ? 0 : 1];
+              play.inv.bags[2 * rival] = [{ uid: ++play.inv.made, id: ITEM.gust, since: 1 }];
+              change(play, rival);
+            });
+            return [items, t.events.filter((e) => e.type === 'shop'), t.me(t.mover).choice];
+          };
+          const plain = look(() => {});
+          expect(look((play, rival) => void play.inv.traps.push({ lever: 'platform', team: rival }, { lever: 'bridge', team: rival }))).toEqual(plain);
+          for (const next of ['t0', 't3', 'bendW'] as const) expect(look((play) => (play.race.star.next = next))).toEqual(plain);
+          for (const id of [ITEM.heist, ITEM.sabotage, ITEM.payday]) expect(look((play, rival) => (play.inv.bags[2 * rival][0].id = id))).toEqual(plain);
+          expect(look((play, rival) => void play.inv.compass.push(rival))).toEqual(plain);
+        }
   });
 
   it('protection counts the rival turns that are left, and only what everyone can see', () => {
@@ -862,14 +1043,192 @@ describe('5 · Q373 A: a trapped lever is a secret', () => {
     expect(t.carrying({ [t.pub.turn!.pawn]: [ITEM.sabotage] }).me(t.mover).usable).toEqual([]);
   });
 
-  // Q375 is open: what happens when a team aims at a lever that a rival has already trapped. Until Steve answers,
-  // that lever is missing from the list of a rival who holds the same item. This test must pass afterwards.
-  it.fails('a rival holding a Sabotaged Lever can’t tell which lever is trapped (waits for Q375)', () => {
+  it('a rival holding a Sabotaged Lever can’t tell which lever is trapped', () => {
     const seen = TRAPS.map((levers) => {
       const { t, rival } = hidden(levers, [ITEM.sabotage]);
       return looks(t, rival);
     });
     for (const x of seen) expect(x).toBe(seen[0]);
+  });
+});
+
+describe('5 · Q375 A: several teams trap the same lever', () => {
+  type Trap = { lever: LeverId; team: number };
+  const traps = (t: Table) => t.play.inv.traps;
+  const fines = (t: Table) => t.play.ledger.entries.filter((e) => e.reason === 'sabotage').map((e) => [e.from, e.amount]);
+  /** Everyone's view, by the team they are on. */
+  const view = (t: Table, team: number) => JSON.stringify(t.pub.players.filter((p) => p.team === team).map((p) => t.me(p.id)));
+
+  /** Three teams or more. The team that moves stands before the platform lever, which these teams have trapped, oldest first. */
+  const queued = (by: (order: number[]) => number[], { players = 6, cash = 20, bags = [] as number[] } = {}) => {
+    const base = holding(bags, { at: into(LEVERS.platform), face: 2, cash, players });
+    const { order } = base.pub;
+    return { order, t: base.with(({ inv }) => void inv.traps.push(...by(order).map((team): Trap => ({ lever: 'platform', team })))) };
+  };
+  const pull = (t: Table) => {
+    t.roll();
+    if (t.pub.choice?.kind === 'walk') t.answer('walk');
+    expect(t.pub.choice?.kind).toBe('lever');
+    t.answer('pull');
+    expect(t.pub.choice).toMatchObject({ kind: 'defend', threat: { by: null } });
+  };
+  const suffer = (t: Table) => {
+    for (const id of t.pub.teams[t.pub.turn!.team].members) expect(t.say(id, 'take')).toEqual(ok);
+  };
+  /** The next turn of any team, standing right before the platform lever again in a new round. */
+  const nextRound = (t: Table) => {
+    const { round } = t.pub;
+    while (t.pub.round === round || t.pub.phase !== 'awaitRoll') t.step(t.pub.choice?.kind === 'lever' ? 'pass' : undefined);
+    return t.with((play, s) => {
+      play.race.pawns[t.pub.turn!.pawn] = into(LEVERS.platform);
+      play.race.board = { ...play.race.board, quarter: 0 };
+      play.turn.before = sceneNow(play);
+      s.streams.dice = { value: valueFor(2, 6), draws: 0 };
+    });
+  };
+
+  it('each team that plays its item gets its own trap, in the order they were set', () => {
+    let t = holding([], { face: 1, players: 6 });
+    const { order } = t.pub;
+    for (const team of order) {
+      t = t.carrying({ [t.pub.turn!.pawn]: [ITEM.sabotage] });
+      expect(t.pub.turn!.team).toBe(team);
+      expect(t.me(t.mover).usable[0].targets).toEqual(['lever/platform', 'lever/bridge']);
+      expect(t.use(ITEM.sabotage, 'lever/platform')).toEqual(ok);
+      expect(t.bag(t.pub.turn!.pawn)).toEqual([]);
+      if (team !== order.at(-1)) while (t.pub.turn!.team === team) t.step('pass');
+    }
+    expect(traps(t)).toEqual(order.map((team) => ({ lever: 'platform', team })));
+    for (const p of t.pub.players) expect(t.me(p.id).secrets.traps).toEqual(['platform']);
+  });
+
+  it('a team can’t trap the same lever twice, but can once its trap has gone off', () => {
+    const { t, order } = queued((o) => [o[1], o[0]], { bags: [ITEM.sabotage] });
+    expect(t.me(t.mover).usable[0].targets).toEqual(['lever/bridge']);
+    expect(t.use(ITEM.sabotage, 'lever/platform')).toEqual(no('invalid_target'));
+    expect([t.bag(t.pub.turn!.pawn), traps(t).length]).toEqual([[ITEM.sabotage], 2]);
+    const after = t.with(({ inv }) => (inv.traps = inv.traps.filter((x) => x.team !== order[0])));
+    expect(after.me(after.mover).usable[0].targets).toEqual(['lever/platform', 'lever/bridge']);
+  });
+
+  it('each pull sets off only the oldest, and leaving the lever sets off none', () => {
+    const { t, order } = queued((o) => [o[2], o[1]]);
+    const left = copy(t);
+    left.roll();
+    left.answer('pass');
+    expect(traps(left)).toEqual(traps(t));
+    pull(t);
+    suffer(t);
+    expect(t.pub.board).toMatchObject({ quarter: 1, locked: ['platform'] });
+    expect(fines(t)).toEqual([[order[0], ITEM_RULES.sabotageCoins]]);
+    expect(t.events.filter((e) => e.type === 'trap')).toHaveLength(1);
+    expect(traps(t)).toEqual([{ lever: 'platform', team: order[1] }]);
+    // The lever stays locked for the round, as ever. The next pull is in the next one.
+    const again = nextRound(t);
+    pull(again);
+    suffer(again);
+    expect(fines(again)).toHaveLength(2);
+    expect(traps(again)).toEqual([]);
+    const last = nextRound(again);
+    last.roll();
+    last.answer('pull');
+    expect(last.pub.choice?.kind).not.toBe('defend');
+    expect(fines(last)).toHaveLength(2);
+  });
+
+  it('a trap on the other lever doesn’t count, whichever is older', () => {
+    const { t, order } = queued((o) => [o[1], o[2]]);
+    const mixed = t.with(({ inv }) => void inv.traps.unshift({ lever: 'bridge', team: order[2] }));
+    pull(mixed);
+    expect(traps(mixed)).toEqual([{ lever: 'bridge', team: order[2] }, { lever: 'platform', team: order[2] }]);
+  });
+
+  it('a Shield uses up the trap that went off and no other', () => {
+    const { t, order } = queued((o) => [o[1], o[2]], { bags: [ITEM.shield] });
+    pull(t);
+    expect(t.say(t.mover, `block/${t.play.inv.bags[t.pub.turn!.pawn][0].uid}`)).toEqual(ok);
+    expect([fines(t), t.bag(t.pub.turn!.pawn), t.pub.board!.quarter]).toEqual([[], [], 1]);
+    expect(traps(t)).toEqual([{ lever: 'platform', team: order[2] }]);
+  });
+
+  it('a team without coins, or one that is too late, also sets off just one', () => {
+    const poor = queued((o) => [o[1], o[2]], { cash: 0 }).t;
+    poor.roll();
+    poor.answer('pull');
+    expect([poor.pub.choice?.kind === 'defend', fines(poor), traps(poor).length]).toEqual([false, [], 1]);
+    const { t } = queued((o) => [o[1], o[2]], { bags: [ITEM.shield] });
+    pull(t);
+    t.show();
+    expect(t.m.tick(t.pub.endsAt!)).toBe(true);
+    expect([fines(t).length, traps(t).length]).toEqual([1, 1]);
+  });
+
+  it('a Remote Lever sets off the oldest one too', () => {
+    const { t, order } = queued((o) => [o[2], o[1]], { bags: [ITEM.remoteLever] });
+    expect(t.use(ITEM.remoteLever, 'lever/platform')).toEqual(ok);
+    suffer(t);
+    expect(traps(t)).toEqual([{ lever: 'platform', team: order[1] }]);
+  });
+
+  it('nobody can see how many there are, whose they are or where, before or after one goes off', () => {
+    const queues: ((o: number[]) => number[])[] = [(o) => [o[2]], (o) => [o[2], o[1]], (o) => [o[1], o[2]]];
+    for (const bags of [[], [ITEM.sabotage], [ITEM.remoteLever, ITEM.shield]]) {
+      const seen = queues.map((by) => {
+        const { t, order } = queued(by, { bags });
+        const views = [JSON.stringify(t.pub), view(t, order[0])];
+        pull(t);
+        views.push(JSON.stringify(t.pub), view(t, order[0]));
+        const again = t.restarted();
+        views.push(JSON.stringify(again.pub), view(again, order[0]));
+        suffer(t);
+        views.push(JSON.stringify(t.pub), view(t, order[0]));
+        // Each team knows about its own trap and hears nothing of another one.
+        for (const team of order) {
+          const own = traps(t).some((x) => x.team === team) ? ['platform'] : [];
+          for (const id of t.pub.teams[team].members) expect(t.me(id).secrets.traps).toEqual(own);
+        }
+        return { views, streams: t.m.checkpoint().streams };
+      });
+      for (const x of seen) expect(x).toEqual(seen[0]);
+    }
+  });
+
+  it('the ones that wait survive a restart, a crash while one goes off, and lost phones', () => {
+    const { t, order } = queued((o) => [o[1], o[2]]);
+    for (const p of t.pub.players) t.m.setPlayerConnected(p.id, false, t.m.clock);
+    let back = t.restarted();
+    expect(traps(back)).toEqual(traps(t));
+    pull(back);
+    back = back.restarted();
+    expect(back.pub.choice).toMatchObject({ kind: 'defend' });
+    expect(traps(back)).toEqual([{ lever: 'platform', team: order[2] }]);
+    suffer(back);
+    back = back.restarted();
+    expect([fines(back).length, traps(back).length]).toEqual([1, 1]);
+    const again = nextRound(back);
+    pull(again);
+    suffer(again);
+    expect([fines(again).length, traps(again).length]).toEqual([2, 0]);
+  });
+
+  it('a pull that can’t be saved leaves the queue as it was, and a repeated press sets off one', () => {
+    const { t } = queued((o) => [o[1], o[2]]);
+    t.roll();
+    t.show();
+    const before = t.m.checkpoint();
+    const save = t.m.onSave;
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    t.m.onSave = () => {
+      throw new Error('disk full');
+    };
+    const press = () => t.m.playerCommand(t.mover, { commandId: 'pull', command: { type: 'answer', choiceId: idOf({ ...before.play! }), option: 'pull' } }, t.m.clock);
+    expect(press()).toEqual(no('save_failed'));
+    expect(t.m.checkpoint()).toEqual(before);
+    quiet.mockRestore();
+    t.m.onSave = save;
+    expect(press()).toEqual(ok);
+    expect(press()).toMatchObject({ ok: true, duplicate: true });
+    expect(traps(t)).toHaveLength(1);
   });
 });
 

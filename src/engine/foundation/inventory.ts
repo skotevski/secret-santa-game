@@ -31,6 +31,7 @@ export interface Inventory {
   tripped: boolean[];
   /** By pawn: who chooses its next fork. */
   detours: (null | { team: number; seat: number })[];
+  /** Oldest first. Several teams may have trapped the same lever, each of them once (Q375). */
   traps: { lever: LeverId; team: number }[];
   /** Teams that know where the next star will be. Forgotten when the star is sold. */
   compass: number[];

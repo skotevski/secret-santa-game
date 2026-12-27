@@ -95,6 +95,16 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       kit.put(a, STOPS.find((x) => x.id === 'southShop')!.from);
     },
   },
+  'last-coin': {
+    text: 'The match has one round. A star for 17 coins is six steps away, and Loaded Dice reach it. Every team has 10 coins, and every second team also has a Payday.',
+    coins: 10,
+    each: (kit, { i, a }) => {
+      kit.lastRound([ITEM.counterfeit, ITEM.payday]);
+      kit.star('t2', 17);
+      kit.put(a, STOPS.find((x) => x.id === 'southShop')!.from);
+      kit.give(a, i % 2 ? [ITEM.loadedDice, ITEM.payday] : [ITEM.loadedDice]);
+    },
+  },
   'star-attacks': {
     text: 'Every team has 2 stars, a Heist Contract and a Star Challenge. Only the first team has no Insurance Policy.',
     coins: 40,
@@ -136,6 +146,13 @@ class Kit {
   lastRound(items: ItemId[]): void {
     this.play.totalRounds = 1;
     this.play.inv.shelves.southShop = items.map((id) => ({ id, left: 2 }));
+  }
+  /** Puts the star that is for sale here, at this price. */
+  star(site: SpaceId, price: number): void {
+    const { star } = this.play.race;
+    if (star.next === site) star.next = star.site;
+    star.site = site;
+    this.play.price = price;
   }
   capsule(team: number, place: number): void {
     this.play.inv.capsules.push({ team, buried: -place, due: this.teams + place + 1 });

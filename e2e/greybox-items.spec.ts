@@ -343,7 +343,7 @@ test('after the roll, a full bag makes room for the teammate’s item, which is 
   await game.finishTurn(name);
 });
 
-test('a trap is set in secret, and goes off once on the TV when a rival pulls the lever', async ({ game }, info) => {
+test('two teams trap the same lever in secret, and each pull sets off only the oldest (Q373, Q375)', async ({ game }, info) => {
   const tv = await open(game, 'traps');
   const heard = listen(tv);
   await tv.reload();
@@ -359,10 +359,17 @@ test('a trap is set in secret, and goes off once on the TV when a rival pulls th
   for (const r of rivals) await expect(game.phone(r).getByTestId('secret')).toHaveCount(0);
   expect(heard.join('\n')).not.toMatch(/used an item|Sabotaged|"traps":/);
 
-  // The same team walks past and leaves it. The next one pulls, and has five seconds to use its Shield.
+  // The same team walks past and leaves it. The next one may trap it too, and can't tell that somebody already has.
   await game.finishTurn(name);
   const next = await game.active();
   const victim = game.phone(next);
+  await victim.getByTestId(`use-${ITEM.sabotage}`).click();
+  await expect(victim.getByTestId('target-lever-bridge')).toBeVisible();
+  await victim.getByTestId('target-lever-platform').click();
+  await expect(victim.getByTestId('secret')).toContainText('Your trap waits on the');
+  expect(heard.join('\n')).not.toMatch(/used an item|Sabotaged|"traps":/);
+
+  // It pulls the lever, sets off the older trap and has five seconds to use its Shield.
   expect(await game.finishTurn(next, { stopAt: 'lever' })).toBe(true);
   await victim.getByTestId('pull').click();
   await expect(tv.getByTestId('defending')).toBeVisible();
@@ -376,6 +383,41 @@ test('a trap is set in secret, and goes off once on the TV when a rival pulls th
   await expect(tv.getByTestId('defending')).toBeHidden();
   await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '1');
   await expect(page.getByTestId('secret')).toHaveCount(0);
+  // Its own trap still waits. The first team pulls the lever from afar in the next round, and that one goes off.
+  await expect(victim.getByTestId('secret')).toContainText('Your trap waits on the');
+  await game.finishTurn(next);
+  await tv.getByTestId('finish-round').click();
+  const later = await game.active();
+  expect([name, mate]).toContain(later);
+  await game.phone(later).getByTestId(`use-${ITEM.remoteLever}`).click();
+  await game.phone(later).getByTestId('target-lever-platform').click();
+  await game.phone(later).getByTestId('use-now').click();
+  await expect(tv.getByTestId('defending')).toBeVisible();
+  await expect(tv.getByTestId('defending')).toBeHidden({ timeout: 15_000 });
+  await expect(tv.getByTestId('board')).toHaveAttribute('data-quarter', '2');
+  await expect(victim.getByTestId('secret')).toHaveCount(0);
+});
+
+test('on the last turn a Counterfeit Coin is only for sale to a team that could still use it (Q254)', async ({ game }, info) => {
+  const tv = await open(game, 'last-coin');
+  for (const carried of [false, true]) {
+    const name = await game.active();
+    const page = game.phone(name);
+    await page.getByTestId(`use-${ITEM.loadedDice}`).click();
+    await page.getByTestId('target-face-6').click();
+    await page.getByTestId('roll').click();
+    await expect(page.getByTestId('shop-choice')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId(`offer-${ITEM.payday}`)).toHaveCount(carried ? 0 : 1);
+    await expect(page.getByTestId(`offer-${ITEM.counterfeit}`)).toHaveCount(carried ? 1 : 0);
+    await page.screenshot({ path: info.outputPath(`phone-last-coin-${carried ? 'payday' : 'none'}.png`), fullPage: true });
+    if (carried) {
+      await page.getByTestId(`buy-${ITEM.counterfeit}`).click();
+      // The coins it lands on make the star affordable.
+      expect(await game.finishTurn(name, { stopAt: 'star', towards: 't2' })).toBe(true);
+    }
+    await game.finishTurn(name, { towards: 't2' });
+  }
+  await expect(tv.getByTestId('finish-round')).toBeVisible();
 });
 
 test('on the last turn the shop leaves out what could never be used', async ({ game }, info) => {

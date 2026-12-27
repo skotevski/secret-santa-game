@@ -55,9 +55,6 @@ function possibleDice({ turn, inv, opening }: Play): Dice[] {
  * Every target the match would accept for an item the moving pawn uses now: `''` when it needs none, and nothing
  * at all when it would do nothing. Works only from public information and the team's own, so the list itself never
  * tells a player something they shouldn't know.
- *
- * TEMPORARY, until Steve answers Q375: a lever that any team has trapped can't be trapped again, so a rival who
- * also holds a Sabotaged Lever can still tell which one it is.
  */
 export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
   const { turn, inv, race, opening, totalRounds, stars, ledger } = play;
@@ -107,7 +104,8 @@ export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
     case ITEM.remoteLever:
       return levers((l) => canPull(race, l));
     case ITEM.sabotage:
-      return rivalsMoveLater(play) ? levers((l) => !inv.traps.some((t) => t.lever === l)) : [];
+      // Only the team's own traps count. Leaving out a rival's would give it away (Q373, Q375).
+      return rivalsMoveLater(play) ? levers((l) => !inv.traps.some((t) => t.lever === l && t.team === team)) : [];
     case ITEM.starCompass:
       return when(!race.star.revealed && !inv.compass.includes(team));
     case ITEM.starSignal:
@@ -282,7 +280,7 @@ const swap = (play: Play, a: number, b: number) =>
 
 // ---------- levers ----------
 
-/** Pulls a lever, from its space or from far away. A trap on it goes off first. */
+/** Pulls a lever, from its space or from far away. The oldest trap on it goes off first, and any others wait (Q375). */
 export function pull(s: MatchState, play: Play, lever: LeverId): void {
   const { inv, turn, ledger } = play;
   const { team } = currentMove(play);

@@ -45,7 +45,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Gust | 8 | Early | Active | Rival pawn | Pushes it 2 to 6 steps back along its own path. No landing effect, shop or star. | Next turn |
 | Tripwire | 9 | Early | Active | Rival pawn | Its next die is a random 1, 2 or 3, and the total stays capped at 3 after every bonus. | A rival turn after your next |
 | Detour | 8 | Middle | Active | Rival pawn | You choose its next fork. It waits as long as it takes to reach one. | A rival turn after your next |
-| Sabotaged Lever | 10 | Middle | Active, secret | A lever | The next team to pull it loses up to 5 coins. The lever still moves. | A rival turn after your next |
+| Sabotaged Lever | 10 | Middle | Active, secret | A lever that your team hasn't trapped | The next team to pull it loses up to 5 coins. The lever still moves. [Traps of several teams](#several-traps-on-one-lever-q375-a) wait their turn. | A rival turn after your next |
 | Bag Snatch | 12 | Middle | Active | Rival pawn's bag | Takes one random item, with its age. | Next turn |
 | Heist Contract | 15 | Late | Active | Rival team | Takes up to 8 coins, or costs 15 more to try for a star. The fee is never returned. **Star contest is simulated: 17.5% for the defender.** | Next turn |
 | Star Signal | 17 | Late | Active | The star | Moves it at least 12 steps away. The price and next star stay the same. | Next turn |
@@ -61,7 +61,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Time Capsule | 5 | Middle | Active | Own team | Puts away 5 more coins. Pays 15 four rounds later, of which 10 count as income. | Five rounds left |
 | Safety Net | 7 | Middle | Reactive | Casino loss | **Held back until Stage 5.** | |
 | Star Compass | 9 | Middle | Active | Own team | Privately shows the next star until the current one is sold. | Next turn |
-| Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Next turn, or the star on this walk with enough coins |
+| Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Next turn, or the star on this walk with enough coins left |
 | Remote Lever | 13 | Late | Active | Any unlocked lever | Pulls it from anywhere, after the usual comparison. Locks it for the round. Sets off a trap. | Next turn |
 | Insurance Policy | 14 | Late | Reactive | A star loss | Keeps the star. If a Star Challenge was lost, the bank pays the winner and the star price doesn't change. | Next turn, or a rival who can still attack while you hold or can reach a star |
 
@@ -93,20 +93,31 @@ The latest decision was used each time.
 
 Round 39 only counted turns, so it could sell something the last walk could never use. The game now also looks at the roads, spaces, shops, star and levers this walk can still reach, and at which rivals still move. It never guesses what anyone will choose, and uses only public information and the team's own.
 
+**Coins are counted as they would really be spent.** The game tries every road, lever and purchase that is left. A Payday, Counterfeit Coin or Loyalty Card on a shelf helps only if the team can also pay for it, in a shop this walk passes, before it is needed. One in either of the team's bags counts, because it can be passed over.
+
 | Item | Round 39 study | Game | Why |
 | --- | --- | --- | --- |
-| Counterfeit Coin | Any steps left | The star can still be reached with enough coins | The reported case: sold for 10 with no star on the way |
-| Rain Boots, Payday | Any steps left | The walk can end on Red, or on Blue | They only work on landing |
+| Counterfeit Coin | Any steps left | The star can still be reached, with half its price left after paying for the coin | The two reported cases: no star on the way, and a Payday counted that nobody had paid for |
+| Payday | Any steps left | The walk can end on Blue | It only works on landing |
+| Rain Boots | Any steps left | The walk can end on Red with a coin left | Without coins there is nothing to save |
 | Loyalty Card | Any steps left | Something else worth buying is affordable, here or further on | It needs a second purchase |
-| Shield | Any turn left in the match | A rival can still attack, or an open lever lies ahead | Without either, nothing can trigger it. A lever trap counts even on the match's last turn. |
-| Insurance Policy | Any turn left in the match | A rival can still attack, and the team has or can buy a star | There must be a star to lose |
+| Shield | Any turn left in the match | A rival can still attack, or an open lever lies ahead and a coin is left | Without either, nothing can trigger it. A lever trap counts even on the match's last turn, but takes nothing from a team without coins. |
+| Insurance Policy | Any turn left in the match | A rival can still attack, and the team has a star or can pay for one after buying the policy | There must be a star to lose |
+| A second copy | Any steps left | There can be a second chance to use it | One landing uses one Payday |
 | Sabotaged Lever | Two rounds left | A rival still moves after the team's next turn | One later rival is enough |
 | Reverse Gear | Next turn | Also needs a path to walk back along | A pawn on Start that hasn't moved has none |
 
-These apply only when they matter, which is mostly a team's last turn. Tests compare every other case with the study, which hasn't changed.
+These apply only when they matter, which is mostly a team's last turn. Tests compare every other case with the study, which hasn't changed. Another test plays 150 random last turns through the real match, trying every choice, and the shop agrees each time.
+
+The check leans towards selling. Whether a rival can still attack goes by turns and by how many items it holds, which everyone can see. It doesn't work out whether that rival could pay for a Heist.
 
 ![The South shop on the last turn, with only what can still be used](phone-last-turn.png)
 
-## Open: two traps on one lever (Q375)
+## Several traps on one lever (Q375 A)
 
-A lever that is already trapped isn't offered to another Sabotaged Lever. A rival who also holds one can therefore tell which lever is trapped. Hiding that needs a rule for a second trap, so it waits for [Steve's answer](../handoff.md#waiting-for-steve).
+- Each team can have one trap waiting on a lever. It can set a new one there once its own has gone off.
+- Traps wait in the order they were set. Each pull sets off only the oldest, whether the lever is pulled from its space or with a Remote Lever.
+- A Shield stops the trap that went off and leaves the others.
+- The lever moves and locks for the round as usual, so one lever sets off at most one trap a round.
+- A lever is missing from a team's own list only while that team's trap waits there. Rivals' traps change nothing a player can see.
+- The TV says that a lever was trapped when one goes off, but never by whom or whether more are waiting. A team can tell from its own note whether it was theirs.

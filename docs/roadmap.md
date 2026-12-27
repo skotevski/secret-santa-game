@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q374 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 3 are merged. Stage 4 is [built](handoff.md#stage-4--shops-and-powers--built-awaiting-approval) and awaits independent review, physical testing and final approval. Q375 is open.
+**Approved through Q375 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 3 are merged. Stage 4 is [built](handoff.md#stage-4--shops-and-powers--built-awaiting-approval) and awaits independent verification, physical testing and final approval.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -408,6 +408,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 4 is built. Read the [outcome, open questions and limits](handoff.md#stage-4--shops-and-powers--built-awaiting-approval), then wait for Steve to answer Q375, approve Stage 4 and authorise Stage 5. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 4 is built. Read the [outcome, open questions and limits](handoff.md#stage-4--shops-and-powers--built-awaiting-approval), then wait for Steve to approve Stage 4 and authorise Stage 5. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
 If evidence exposes a genuine product conflict, ask **Q376** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

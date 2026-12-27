@@ -1,5 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { towardsStar } from '../scripts/steer';
+import { Board } from '../src/client/greybox/board/Board';
 import { playbackAt, sceneOf, shownTotals, type Scene } from '../src/client/greybox/board/playback';
 import { MatchEngine } from '../src/engine/match';
 import { choiceId } from '../src/engine/play';
@@ -239,5 +242,29 @@ describe('what the screens show', () => {
     const s = m.publicState();
     expect(s.turn!.seen).toBe(events.length);
     expect(playbackAt(s, m.clock - 50).done).toEqual(events);
+  });
+});
+
+describe('where the TV says a pawn stands', () => {
+  it('is the end of a step as soon as the pawn is drawn there, not when the phones are asked', () => {
+    // A stretch that ends on a step, as before every road and lever choice.
+    let m!: MatchEngine;
+    for (let seed = 1; !m; seed++) {
+      const tried = started(4, seed);
+      move(tried);
+      if (tried.publicState().turn!.events.at(-1)!.type === 'step') m = tried;
+    }
+    const s = m.publicState();
+    const { events, pawn, readyAt } = s.turn!;
+    const [from, to] = events.flatMap((e) => (e.type === 'step' ? [e.to] : [])).slice(-2);
+    const at = (clock: number, reduced = false) => {
+      const { scene, event, progress } = playbackAt(s, clock);
+      const html = renderToStaticMarkup(createElement(Board, { scene, teams: s.teams, doubled: false, active: pawn, event, progress: reduced ? 1 : progress }));
+      return html.match(new RegExp(`data-testid="pawn-${pawn}" data-space="([^"]+)"`))![1];
+    };
+    const arrives = readyAt! - SETTLE_MS;
+    expect([arrives - 1, arrives, readyAt! - 1].map((clock) => at(clock))).toEqual([from, to, to]);
+    // With reduced motion it is drawn there for the whole step.
+    expect(at(arrives - 1, true)).toBe(to);
   });
 });
