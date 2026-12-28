@@ -118,6 +118,21 @@ test('losing off your turn: a private bet on credit with a Safety Net, and no sa
   await expect(tv.locator('.gb-now')).toContainText(/(.+), on (?!\1).+’s turn/);
   await tv.screenshot({ path: info.outputPath('tv-credit.png') });
   await page.screenshot({ path: info.outputPath('phone-credit.png'), fullPage: true });
+  // The phone says which pawn's net it is, and what the chosen bet would get back.
+  const net = page.locator('.gb-net');
+  await expect(net).toContainText(/Use pawn [AB]’s Safety Net if this loses/);
+  await expect(net).toContainText('You get 2 coins back');
+  await page.getByTestId('use-net').check();
+  await expect(page.getByTestId('credit-1')).toContainText('or down to −5');
+  await page.getByTestId('stake-1').click();
+  await expect(net).toContainText('nothing back for a bet of 1 coin');
+  await expect(page.getByTestId('use-net')).toBeDisabled();
+  await expect(page.getByTestId('use-net')).not.toBeChecked();
+  await expect(page.getByTestId('credit-1')).toContainText('or down to −3');
+  await page.screenshot({ path: info.outputPath('phone-one-coin.png'), fullPage: true });
+  await page.getByTestId('stake-4').click();
+  await expect(page.getByTestId('use-net')).toBeChecked();
+  await expect(page.getByTestId('credit-1')).toContainText('or down to −4');
   await expect(page.getByTestId('roll')).toHaveCount(0);
   await expect(page.getByTestId('end-turn')).toHaveCount(0);
   await expect(tv.getByTestId('tv')).not.toContainText('Safety Net');

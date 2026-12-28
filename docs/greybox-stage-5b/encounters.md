@@ -25,7 +25,7 @@ A Duel never changes whose turn is next, and never starts another one.
 
 - Each pair of Duels has one of each format, in either order. The order is saved, so a restart doesn't change it.
 - A team of one always plays one against one. That Duel still uses up its place in the order.
-- **Q378 A · One speaker for each side.** For the moving team, that is the player who landed. For the rival, it is whoever takes its next turn, or in one against one the person who plays. The speaker proposes and accepts raises, uses the prize and decides about credit. A missing speaker is waited for, or covered by a teammate if the host allows it (Q372 B). The host never decides.
+- **Q378 A · One speaker for each side.** For the moving team, that is the player who landed. For the rival, it is whoever takes its next turn, or in one against one the person who plays. The speaker proposes and accepts raises, uses the prize and decides about credit. The one exception is [throwing an item out](#an-item), which is up to whoever decides for that bag. A missing speaker is waited for, or covered by a teammate if the host allows it (Q372 B). The host never decides.
 
 ### Rivals
 
@@ -57,7 +57,11 @@ One of the last four comes up when nothing else can, and otherwise 15% of the ti
 
 ### An item
 
-It goes into a free slot by itself, first in the bag of the winner's pawn, then in the other one. With both bags full, the winner's speaker throws an item out for it, or leaves it with the loser (Q250). Everyone sees that an item changed hands. Only the two teams learn which, unless it is powerful enough to be announced as usual.
+It goes into a free slot by itself, first in the bag of the winner's pawn, then in the other one. With both bags full, something has to be thrown out for it, or it stays with the loser.
+
+**Whoever decides for the bag decides what goes (Q250).** That is nearly always the speaker. In a trio, the person who played one against one may decide for neither bag. Then the item is meant for the pawn that moves next, and only that pawn's controller is asked. If they are missing, the match waits, or the host lets a teammate answer (Q372 B). Having played the Duel gives no right to someone else's bag.
+
+Everyone sees that an item changed hands. Only the two teams learn which, unless it is powerful enough to be announced as usual.
 
 ![No room for the prize](phone-room.png)
 
@@ -66,7 +70,7 @@ It goes into a free slot by itself, first in the bag of the winner's pawn, then 
 - A Duel is the only way to fall into debt, other than losing a bet on credit. It never goes below −10.
 - **A team that falls into debt gets one bet on credit,** at once or later at the casino. A team that already owed something doesn't get another one.
 - **It can happen on a rival's turn.** That team's speaker only gets the bet. The other team's pawn, bags, coins and turn stay out of reach.
-- **Q380 A · Safety Net.** A team that isn't moving can use one from either of its bags, chosen privately with the bet. The moving team can still only use the one in the moving pawn's bag.
+- **Q380 A · Safety Net.** A team that isn't moving can use one from either of its bags, chosen privately with the bet. The match takes pawn A's first if both have one. The phone names the pawn and says what the chosen bet would get back. A bet of 1 coin gets nothing back, so it can't use a net. The moving team can still only use the one in the moving pawn's bag.
 - Any income pays the debt. At 0 or more it is over, and a new one would bring a new bet.
 
 ![A bet on credit on a rival’s turn](tv-credit.png)
@@ -116,13 +120,13 @@ The study's bots raised 35% of the time and accepted half. None of that is in th
 - **Private:** which items anyone carries or wins, whether anyone holds an Insurance Policy or a Safety Net, and the stakes until the rival is final.
 - **Awards.** Coins won in a Duel count for Top Earner and Best Round, and so do Solo prizes (Q255). Tickets don't (Q365 B). [`awards.ts`](../../src/engine/foundation/awards.ts) counts Duels won, including Star Challenges, for Stage 6. None of these counts as a game won.
 
-**Saves.** The rules version is now `greybox-13`. Older greybox saves won't load. Their files are kept, and a new room opens.
+**Saves.** The rules version is now `greybox-14`. Older greybox saves won't load, including those from the first version of this stage. Their files are kept, and a new room opens.
 
 ## Effect on what is for sale
 
 Shops and prizes leave out what a team could never use any more (Q254). Duels add uses near the end:
 
-- **Safety Net:** also while a Duel could still leave the team in debt, even on a rival's turn.
+- **Safety Net:** also while a Duel could still leave the team in debt, even on a rival's turn. That takes fewer than 5 coins as the Duel begins, after what the rest of the walk is sure to pay. It also takes a Duel that can be for coins. On a rival's turn, a team with fewer than 5 coins is left alone while anyone is ahead of it.
 - **Insurance Policy:** also while a Duel for a star could still happen.
 - **Shield:** also while the team could still win a lever, which may be trapped.
 - **Items for a star or coins:** a Duel or a Solo challenge on the way counts as a possible source.
@@ -158,7 +162,8 @@ In all of them, round 1 only rolls 1s, which is exactly enough to land. For the 
 
 ## For Stage 5C
 
-- **Where bets go.** In [`carryOnEncounter`](../../src/engine/encounters.ts), the step `locked` is reached once the players, difficulty and stake are final. Nothing has been drawn at that point. A betting window can wait there.
+- **Where bets go in a Duel or Solo challenge.** In [`carryOnEncounter`](../../src/engine/encounters.ts), the step `locked` is reached once the players, difficulty and stake are final. Nothing has been drawn at that point. A betting window can wait there.
+- **A Star Challenge has no such point yet.** Spectators may bet on those too, but `apply` in [`powers.ts`](../../src/engine/powers.ts) draws the result as soon as the item is used. Stage 5C has to stop between the two: record the players and the star at stake, take bets, and only then draw. The match has to be able to wait and restart there, with the item already used.
 - **What a bet can refer to.** Every contest has a number that never changes, with its type, difficulty, teams, players, final stake, result and how it was settled. All of it is public.
 - **History for odds (Q366 B).** `play.contests` keeps them all in order. One against one and Solo results belong to one person. Two against two results are shared. Prizes that are pure luck, such as tickets, aren't contests and don't appear.
 - **The result** is sent to every screen as soon as it is drawn, and the TV shows it a few seconds later, as at the casino. It never goes out before the contest is locked.

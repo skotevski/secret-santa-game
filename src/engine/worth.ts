@@ -1,4 +1,4 @@
-import { kindOf, LEVERS, SPACES, STAR_SITES, type BoardState, type SpaceId } from '../shared/board';
+import { kindOf, LEVERS, SPACES, STAR_SITES, STOPS, type BoardState, type SpaceId } from '../shared/board';
 import { CASINO_RULES, creditRoom, netReturns, stakesFor } from '../shared/casino';
 import { DUEL_RULES, SOLO_RULES } from '../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ShopId } from '../shared/items';
@@ -82,6 +82,14 @@ const distances = (spaces: SpaceId[]) => {
 };
 const toDuel = distances(DUEL_SPACES);
 const toSolo = distances(SOLO_SPACES);
+/** The fewest steps to a Duel space on a walk that first goes this way. */
+const toDuelBy = (ways: { from: SpaceId; to: SpaceId }[]) => {
+  const each = ways.map(({ from, to }) => ({ steps: fewestSteps(from), then: kindOf(to) === 'duel' ? 0 : toDuel(to) }));
+  return (space: SpaceId) => Math.min(...each.map(({ steps, then }) => steps[space] + 1 + then));
+};
+const viaCasino = toDuelBy([CASINO]);
+/** Past something that can cost coins: a shop, the casino, or a lever with a trap on it. */
+const viaCosts = toDuelBy([...STOPS, ...Object.values(LEVERS).flatMap((to) => SPACES.map((from) => ({ from, to })).filter(({ from }) => fewestSteps(to)[from] === 1))]);
 const starTables = new Map<SpaceId, { first: Record<SpaceId, number>; again: Record<SpaceId, number> }>();
 function toStar(site: SpaceId) {
   if (!starTables.has(site)) starTables.set(site, { first: fewestSteps(site), again: fewestSteps(site, true) });
@@ -184,9 +192,11 @@ function debtAhead(play: Play, cost: number, shop: ShopId | null): boolean {
   const { team, pawn, round } = currentMove(play);
   const nets = (...pawns: number[]) => pawns.flatMap((p) => inv.bags[p]).filter((c) => c.id === ITEM.safetyNet).length;
   // On the team's own turn, only the bag of the pawn that moves counts.
-  const { moves: ahead, duels, duelNow: soon } = lookFurther(play, bringer(play, ITEM.safetyNet, cost, shop));
-  if (!nets(pawn) && soon && mayBePoor(play, cost, shop, true)) return true;
+  const further = lookFurther(play, bringer(play, ITEM.safetyNet, cost, shop));
+  const { moves: ahead, duelNow: soon } = further;
+  if (!nets(pawn) && soon && mayChallenge(play) && mayBePoor(play, cost, shop, true)) return true;
 
+  const duels = further.duels.filter((m) => mayBeChallenged(play, further, m, cost));
   const last = duels.at(-1);
   // Each of those Duels brings one wager at the most.
   if (!last || nets(pawn, otherPawn(pawn)) >= duels.length + Number(soon)) return false;
@@ -196,15 +206,59 @@ function debtAhead(play: Play, cost: number, shop: ShopId | null): boolean {
   // A team that already owes something has to get out of it first.
   if (coins < 0) return turn.stepsLeft > 0 || last.round > round || duels.length > 1;
   const thefts = ahead.filter((m) => m.turn <= last.turn && mayBeArmed(play, ahead, m)).length;
-  if (coins - ITEM_RULES.heistCoins * thefts - play.price * (duels.length - 1) < DUEL_RULES.safeCoins) return true;
-  return mayBePoor(play, cost, shop, false);
+  return mayBePoor(play, cost, shop, false, ITEM_RULES.heistCoins * thefts + play.price * (duels.length - 1));
+}
+
+/** Every space that this walk could still step on. */
+const passed = ({ race, turn }: Play, pawn: number): SpaceId[] => Array.from({ length: turn.stepsLeft }, (_, i) => endsOf(race.board, race.pawns[pawn], i + 1)).flat();
+
+/** Whether a Duel at the end of this walk could be for coins. That takes a rival who isn't left alone, and has some to lose. */
+function mayChallenge(play: Play): boolean {
+  const { opening, ledger, stars } = play;
+  const { team, pawn } = currentMove(play);
+  // Until then, only the casino could still put this team behind a rival.
+  if (passed(play, pawn).includes(CASINO.to)) return true;
+  const cash = (t: number) => ledger.cash[t];
+  const behind = (rival: number) => opening.order.some((t) => stars[t] > stars[rival] || (t !== team && stars[t] === stars[rival] && cash(t) > cash(rival)));
+  return opening.order.some((t) => t !== team && (cash(t) >= DUEL_RULES.safeCoins || (cash(t) > CASINO_RULES.debtFloor && !behind(t))));
+}
+
+/**
+ * Whether the Duel of this turn could be for coins against the team that moves now, while it has fewer than 5. Such a
+ * team is left alone as long as anybody is ahead of it, by stars and then by coins. It says no only if somebody
+ * surely is: nothing before that Duel can change the stars, and nobody level on stars can lose their coins.
+ */
+function mayBeChallenged(play: Play, { moves, duels, duelNow: soon, mayReach }: Ahead, at: Move, cost: number): boolean {
+  const { opening, turn, ledger, stars, price } = play;
+  const { team, pawn } = currentMove(play);
+  const before = moves.filter((m) => m.turn < at.turn);
+  // A turn of its own can bring it a star. An item, a Duel or the casino can move one between any two teams.
+  if (before.some((m) => m.team === team || mayBeArmed(play, moves, m) || duels.includes(m) || mayReach(m, (space) => toCasino[space] + 1))) return true;
+  if (carried(play, at.team)) return true;
+  if (turn.stepsLeft > 0) {
+    if (soon) return true;
+    // This walk could still pay for a star, or win one at the casino.
+    const spaces = passed(play, pawn);
+    if (spaces.includes(CASINO.to)) return true;
+    const most = available(ledger, team) - cost + MATCH_RULES.blueCoins * 2 + ITEM_RULES.paydayCoins;
+    if (most >= halfPrice(price) && spaces.some((space) => STAR_SITES.includes(space))) return true;
+  }
+  return !opening.order.some((rival) => {
+    if (rival === team) return false;
+    // Whoever lands there could still bet a star on the way.
+    if (rival === at.team && stars[rival] > 0 && mayReach(at, viaCasino)) return false;
+    if (stars[rival] !== stars[team]) return stars[rival] > stars[team];
+    const spends = before.some((m) => m.team === rival) || (rival === at.team && mayReach(at, viaCosts));
+    return !spends && ledger.cash[rival] >= DUEL_RULES.safeCoins;
+  });
 }
 
 /**
  * Whether the team could be down to 0 to 4 coins once this walk is over, or as it lands on a Duel space if `onDuel`.
- * Follows the fewest coins it could have along every road, whether it spends, bets or loses them.
+ * Follows the fewest coins it could have along every road, whether it spends, bets or loses them. What the last space
+ * pays is certain, so it counts. `later` is the most that others could take after the walk.
  */
-function mayBePoor(play: Play, cost: number, shop: ShopId | null, onDuel: boolean): boolean {
+function mayBePoor(play: Play, cost: number, shop: ShopId | null, onDuel: boolean, later = 0): boolean {
   const { race, inv, turn, ledger, price } = play;
   const { team, pawn } = currentMove(play);
   const coins = available(ledger, team) - cost;
@@ -239,7 +293,7 @@ function mayBePoor(play: Play, cost: number, shop: ShopId | null, onDuel: boolea
       const kind = kindOf(to);
       if (onDuel) return kind === 'duel' && poor(n);
       const lost = { red: MATCH_RULES.redCoins * times, duel: price, solo: SOLO_RULES.hardLoss, blue: -MATCH_RULES.blueCoins * times }[kind as string] ?? 0;
-      return poor(Math.max(0, n - lost));
+      return poor(n - lost - later);
     };
     return [low, ...buy.filter((p) => p <= low).map((p) => low - p)].some((n) => {
       if (!left) return landed(n);
@@ -247,7 +301,7 @@ function mayBePoor(play: Play, cost: number, shop: ShopId | null, onDuel: boolea
     });
   };
   if (turn.stepsLeft > 0) return from(race.board, race.pawns[pawn], turn.stepsLeft, coins);
-  return !onDuel && poor(coins);
+  return !onDuel && poor(coins - later);
 }
 
 /**

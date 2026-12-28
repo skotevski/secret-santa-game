@@ -1,5 +1,9 @@
 import { createRequire } from 'node:module';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { CasinoAnswer } from '../src/client/greybox/Casino';
+import { EncounterAnswer } from '../src/client/greybox/Encounters';
 import { duelsWon } from '../src/engine/foundation/awards';
 import { coinStake, itemsAtStake, nextFormat, raiseLimit, shortlist, stakeMenu, starsAtStake } from '../src/engine/foundation/duels';
 import { currentMove } from '../src/engine/play';
@@ -469,6 +473,11 @@ describe('coins at stake, and one raise', () => {
 });
 
 describe('debt and credit', () => {
+  /** The next bet on credit: which game, and then whether it wins. Every risk loses above a half, and wins below a fifth. */
+  const nextBet = (t: Table, wins: boolean) => rig(t, 'credit', [0, 1], wins ? [0, 0.19] : [0.51, 1]);
+  /** Coins that a bet on credit brought or took, from the ledger. */
+  const entries = (t: Table, team: number) => t.play.ledger.entries.filter((e) => ['credit', 'refund'].includes(e.reason)).map((e) => [e.reason, e.to === team ? e.amount : -e.amount]);
+
   it.each([[4, 5, -1], [0, 5, -5], [-2, 5, -7], [-6, 4, -10], [-9, 1, -10]])('a mover with %i coins loses %i and stands at %i', (before, stake, after) => {
     const t = inDuel({ won: false, coins: [before, 20] });
     const [a, b] = orderOf(t);
@@ -493,10 +502,20 @@ describe('debt and credit', () => {
     later.answer('later');
     expect(later.pub.phase).toBe('handoff');
     expect(later.play.ledger.creditUsed[a]).toBe(false);
-    const now = rig(t, 'casinoCredit', [0, 1]);
-    now.answer('credit/1/1');
-    expect(now.play.ledger.creditUsed[a]).toBe(cash(now)[a] < 0);
-    expect(now.pub.phase).toBe('handoff');
+    // It owes 1. Only getting back to zero makes room for another bet, in another debt.
+    for (const [wins, option, left, used] of [[true, 'credit/1/1', 0, false], [true, 'credit/4/5', 19, false], [false, 'credit/1/1', -2, true], [false, 'credit/4/5', -6, true]] as const) {
+      const now = nextBet(t, wins);
+      now.answer(option);
+      expect([cash(now)[a], now.play.ledger.creditUsed[a], now.pub.phase]).toEqual([left, used, 'handoff']);
+      expect(entries(now, a)).toEqual([['credit', left + 1]]);
+    }
+  });
+
+  it('a win that doesn’t pay the whole debt leaves no second bet', () => {
+    const t = nextBet(inDuel({ won: false, coins: [0, 20] }), true);
+    const [a] = orderOf(t);
+    t.answer('credit/1/3');
+    expect([cash(t)[a], t.play.ledger.creditUsed[a], asked(t), t.pub.phase]).toEqual([-2, true, null, 'handoff']);
   });
 
   it('a rival can fall into debt too, and only ever gets its own bet', () => {
@@ -512,32 +531,71 @@ describe('debt and credit', () => {
     expect(t.me(by).actions).not.toEqual(expect.arrayContaining(['roll']));
     for (const type of ['roll', 'endTurn']) expect(t.try(by, { type, turnId: t.pub.turn!.turnId })).toMatchObject({ ok: false });
     const pawns = [...t.play.race.pawns];
-    t.answer('credit/1/5');
-    expect(cash(t)[a]).toBe(25);
-    expect(t.play.race.pawns).toEqual(pawns);
-    expect(t.pub).toMatchObject({ phase: 'handoff', turn: { activePlayerId: mover } });
+    for (const [wins, left] of [[true, 3], [false, -7]] as const) {
+      const now = nextBet(t, wins);
+      now.answer('credit/1/5');
+      expect([cash(now)[a], cash(now)[b], now.play.ledger.creditUsed[b]]).toEqual([25, left, !wins]);
+      expect(now.play.race.pawns).toEqual(pawns);
+      expect(now.pub).toMatchObject({ phase: 'handoff', turn: { activePlayerId: mover } });
+    }
   });
 
-  it('off turn, a Safety Net from either bag can cover that bet (Q380), and stays a secret until it does', () => {
-    for (const at of [2, 3]) {
-      const t = rig(inDuel({ coins: [20, 0], stars: [0, 1], bags: { [at]: [ITEM.safetyNet] } }), 'casinoCredit', [0.9, 1], [0.99, 1], [0.99, 1]);
-      const [, b] = orderOf(t);
-      const by = t.pub.choice!.playerId;
-      const pawn = t.play.inv.bags.findIndex((bag) => bag.length);
-      const covered = answersTo(t).filter((o) => /^credit\/\d\/5\/\d+$/.test(o));
-      expect(covered.length).toBeGreaterThan(0);
-      // Only this team's phones know.
-      expect(JSON.stringify(t.pub)).not.toMatch(/credit\/\d\/5\/\d/);
-      for (const id of others(t, ...t.pub.teams[b].members)) expect(JSON.stringify(t.me(id))).not.toMatch(/credit\/\d/);
-      const before = cash(t)[b];
-      expect(t.say(by, covered[0])).toEqual(ok);
-      const { coins } = last(t, 'wager');
-      if (coins < 0) {
-        expect(last(t, 'refund')).toEqual({ type: 'refund', team: b, coins: 2, pawn });
-        expect(cash(t)[b]).toBe(before - 5 + 2);
-        expect(t.bag(pawn)).toEqual([]);
-      } else expect(t.bag(pawn)).toEqual([ITEM.safetyNet]);
+  it.each<[string, number[]]>([['the next pawn’s', [2]], ['the other pawn’s', [3]], ['both', [2, 3]]])('off turn, a Safety Net from %s bag can cover that bet (Q380), and stays a secret until it does', (_, at) => {
+    const t = inDuel({ coins: [20, 0], stars: [0, 1], bags: Object.fromEntries(at.map((p) => [p, [ITEM.safetyNet]])) });
+    const [, b] = orderOf(t);
+    const by = t.pub.choice!.playerId;
+    // Pawn A's goes first if both have one.
+    const pawn = t.play.inv.bags.findIndex((bag) => bag.length);
+    const [{ uid }] = t.play.inv.bags[pawn];
+    expect(cash(t)[b]).toBe(-5);
+    // One coin can't bring anything back, so it can't use one up either.
+    expect(answersTo(t).filter((o) => o.split('/').length === 4)).toEqual([1, 2, 4].flatMap((pays) => [2, 3, 4, 5].map((stake) => `credit/${pays}/${stake}/${uid}`)));
+    // Only this team's phones know.
+    const secret = new RegExp(`credit/\\d/\\d/${uid}|"item":${ITEM.safetyNet}\\b|Safety Net`);
+    expect(JSON.stringify(t.pub)).not.toMatch(secret);
+    for (const id of others(t, ...t.pub.teams[b].members)) expect(JSON.stringify(t.me(id))).not.toMatch(secret);
+
+    for (const [pays, stake, back] of [[1, 5, 2], [2, 4, 2], [4, 3, 1], [1, 2, 1]]) {
+      const lost = nextBet(t, false);
+      expect(lost.say(by, `credit/${pays}/${stake}/${uid}`)).toEqual(ok);
+      expect(last(lost, 'refund')).toEqual({ type: 'refund', team: b, coins: back, pawn });
+      expect(entries(lost, b)).toEqual([['credit', -stake], ['refund', back]]);
+      expect([cash(lost)[b], lost.play.ledger.creditUsed[b]]).toEqual([-5 - stake + back, true]);
+      // That one is gone, and any other is still there.
+      expect(lost.play.inv.bags.map((bag) => bag.length)).toEqual(t.play.inv.bags.map((bag, p) => bag.length - Number(p === pawn)));
+
+      const won = nextBet(t, true);
+      expect(won.say(by, `credit/${pays}/${stake}/${uid}`)).toEqual(ok);
+      expect(entries(won, b)).toEqual([['credit', pays * stake]]);
+      expect([cash(won)[b], won.play.ledger.creditUsed[b]]).toEqual([-5 + pays * stake, pays * stake < 5]);
+      expect(won.play.inv.bags).toEqual(t.play.inv.bags);
+      expect(JSON.stringify(won.pub)).not.toMatch(secret);
     }
+    // Without it, the same loss goes down to the floor and keeps the net.
+    const plain = nextBet(t, false);
+    expect(plain.say(by, 'credit/1/5')).toEqual(ok);
+    expect([cash(plain)[b], entries(plain, b), plain.play.inv.bags]).toEqual([-10, [['credit', -5]], t.play.inv.bags]);
+    expect(t.say(by, `credit/1/1/${uid}`)).toEqual(no('invalid_option'));
+    expect(t.say(by, 'credit/1/6')).toEqual(no('invalid_option'));
+  });
+
+  it('the phone names the pawn whose net would go, and what the chosen bet would get back', () => {
+    const phone = (coins: number, bags: Record<number, number[]>, mine = false) => {
+      const t = mine ? inDuel({ won: false, coins: [coins, 20], bags }) : inDuel({ coins: [20, coins], stars: [0, 1], bags });
+      const me = t.me(t.pub.choice!.playerId);
+      const html = renderToStaticMarkup(createElement(CasinoAnswer, { s: t.pub, me, choice: me.choice as Parameters<typeof CasinoAnswer>[0]['choice'], disabled: false, onAnswer: () => {} }));
+      const first = t.play.inv.bags.findIndex((bag) => bag.some((c) => c.id === ITEM.safetyNet));
+      return { html, letter: first & 1 ? 'B' : 'A' };
+    };
+    const letters = new Set<string>();
+    for (const [bags, mine] of [[{ 2: [ITEM.safetyNet] }, false], [{ 3: [ITEM.safetyNet] }, false], [{ 2: [ITEM.safetyNet], 3: [ITEM.safetyNet] }, false], [{ 0: [ITEM.safetyNet] }, true]] as [Record<number, number[]>, boolean][]) {
+      const { html, letter } = phone(0, bags, mine);
+      expect(html).toContain(`Use pawn ${letter}’s Safety Net if this loses`);
+      expect(html).toContain('You get 2 coins back');
+      letters.add(letter);
+    }
+    expect([...letters].sort()).toEqual(['A', 'B']);
+    expect(phone(0, {}).html).not.toContain('Safety Net');
   });
 
   it('on its own turn, still only the bag of the pawn that moves (Q380)', () => {
@@ -768,6 +826,116 @@ describe('an item at stake (Q379)', () => {
       expect(t.say(by, choice.options[0])).toEqual(ok);
       expect(t.bag(choice.to)).toContain(ITEM.shield);
     }
+  });
+
+  describe('won by a trio with full bags: whoever decides for the bag decides what goes (Q250)', () => {
+    const full = [ITEM.payday, ITEM.brakes, ITEM.stride];
+    /** The trio is challenged one against one on this turn, and this one of its members plays and wins a Shield. */
+    const trioWins = (players: number, turn: number, member: number, bags: [number[], number[]] = [full, full]) => {
+      const base = beforeDuel({ players, trio: true, round: 10, turn, won: false });
+      const trio = base.pub.teams.findIndex((x) => x.members.length === 3);
+      const order = orderOf(base);
+      const ready = rig(base, 'duelStakes', [0, 0.6], [0.2, 1], [0.5, 1])
+        .carrying({ [base.pub.turn!.pawn]: [ITEM.shield], [2 * trio]: bags[0], [2 * trio + 1]: bags[1] })
+        // Every other rival is protected, so the trio is the only one. A trio of seven or nine can come anywhere in the order.
+        .with((play) => void order.forEach((team, i) => (play.ledger.cash[team] = !i || team === trio ? 20 : 1)));
+      const player = base.pub.teams[trio].members[member];
+      for (let value = 0; ; value += 7919) {
+        const t = ready.with((_, s) => void (s.streams.duelRivals = { value, draws: 0 }));
+        rolled(t);
+        if (contest(t).sides[1].players[0] !== player) continue;
+        expect(contest(t)).toMatchObject({ format: 'individual', sides: [{}, { team: trio, players: [player] }] });
+        t.answer('stake/item');
+        return { t, trio, player, owners: [t.owner(2 * trio), t.owner(2 * trio + 1)] };
+      }
+    };
+    /** Every turn of the tenth round that isn't the trio's own. */
+    const cases = [7, 9].flatMap((players) => {
+      const width = Math.floor(players / 2);
+      const { order } = Table.open(players, { trio: true, rounds: 20 }).play.opening;
+      return Array.from({ length: width }, (_, i) => i)
+        .filter((i) => order[i] !== width - 1)
+        .flatMap((i) => [0, 1, 2].map((member) => [players, 9 * width + i + 1, member] as const));
+    });
+
+    it('covers members who decide for either bag, and for none', () => {
+      for (const players of [7, 9]) {
+        const met = cases.filter(([n]) => n === players).map(([, turn, member]) => {
+          const { player, owners } = trioWins(players, turn, member);
+          return owners.indexOf(player);
+        });
+        expect([...new Set(met)].sort()).toEqual([-1, 0, 1]);
+      }
+    });
+
+    it.each(cases)('%i players, turn %i, member %i: nobody else can throw it out', (players, turn, member) => {
+      const { t, trio, player, owners } = trioWins(players, turn, member);
+      const { choice } = t.pub;
+      if (choice?.kind !== 'room') throw new Error(`${choice?.kind}`);
+      const decides = choice.playerId;
+      const { to, options } = t.me(decides).choice as { to: number; options: string[] };
+      // The bag is the player's own if they have one, and its owner is the only one asked.
+      expect(decides).toBe(t.owner(to));
+      if (owners.includes(player)) expect(decides).toBe(player);
+      expect(options).toEqual([...t.play.inv.bags[to].map((c) => `swap/${c.uid}`), 'leave']);
+      const me = t.me(decides);
+      const html = renderToStaticMarkup(createElement(EncounterAnswer, { s: t.pub, me, choice: me.choice as Parameters<typeof EncounterAnswer>[0]['choice'], disabled: false, onAnswer: () => {} }));
+      expect(html).toContain(`${decides === player ? 'You' : 'Your team'} won `);
+      const before = t.play.inv.bags;
+      for (const id of others(t, decides)) {
+        expect(t.me(id).choice).toBeNull();
+        for (const option of options) expect(t.try(id, { type: 'answer', choiceId: t.me(decides).choice!.id, option })).toEqual(no('not_your_choice'));
+      }
+      // Not even the owner can reach into another bag.
+      for (const c of t.play.inv.bags[to ^ 1]) expect(t.say(decides, `swap/${c.uid}`)).toEqual(no('invalid_option'));
+      expect(t.play.inv.bags).toEqual(before);
+
+      const left = t.with(() => {});
+      left.answer('leave');
+      expect([left.play.inv.bags, contest(left).settled, left.pub.phase]).toEqual([before, 'left', 'handoff']);
+      // The same after a restart, and an answer counts once.
+      const again = t.restarted();
+      expect(again.pub.choice).toEqual(t.pub.choice);
+      const answer = { type: 'answer', choiceId: again.me(decides).choice!.id, option: options[0] };
+      again.show();
+      expect(again.try(decides, answer)).toEqual(ok);
+      expect(again.try(decides, answer).ok).toBe(false);
+      expect([again.bag(to), again.bag(to ^ 1)]).toEqual([[ITEM.brakes, ITEM.stride, ITEM.shield], full]);
+      expect(contest(again)).toMatchObject({ settled: 'paid', sides: [{}, { team: trio, players: [player] }] });
+    });
+
+    it.each(cases)('%i players, turn %i, member %i: a free slot takes it by itself', (players, turn, member) => {
+      for (const room of [0, 1]) {
+        const bags: [number[], number[]] = room ? [full, [ITEM.brakes]] : [[ITEM.brakes], full];
+        const { t, trio } = trioWins(players, turn, member, bags);
+        expect([t.bag(2 * trio + room), t.bag(2 * trio + 1 - room)]).toEqual([[ITEM.brakes, ITEM.shield], full]);
+        expect([asked(t), contest(t).settled, t.pub.phase]).toEqual([null, 'paid', 'handoff']);
+      }
+    });
+
+    it('waits for a missing bag owner, unless the host lets a teammate decide, until the owner is back (Q372)', () => {
+      for (const [players, turn, member] of cases) {
+        const { t, player, owners } = trioWins(players, turn, member);
+        if (owners.includes(player)) continue;
+        t.show();
+        const owner = t.pub.choice!.playerId;
+        const { id, options } = t.me(owner).choice!;
+        t.m.setPlayerConnected(owner, false, t.m.clock);
+        // Having played the Duel gives no right to the bag.
+        expect(t.try(player, { type: 'answer', choiceId: id, option: options[0] })).toEqual(no('not_your_choice'));
+        expect(t.pub.recovery).toMatchObject([{ playerId: owner, what: 'decision', allowed: false }]);
+        t.host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
+        const back = t.with(() => {});
+        expect(t.me(player).choice).toMatchObject({ kind: 'room', id, options });
+        // Back in time, so it is the owner's again.
+        back.m.setPlayerConnected(owner, true, back.m.clock);
+        expect(back.me(player).choice).toBeNull();
+        expect(back.try(player, { type: 'answer', choiceId: id, option: options[0] })).toEqual(no('not_your_choice'));
+        expect(back.try(owner, { type: 'answer', choiceId: back.me(owner).choice!.id, option: options[0] })).toEqual(ok);
+        expect(t.try(player, { type: 'answer', choiceId: id, option: options[0] })).toEqual(ok);
+        expect(contest(t).settled).toBe('paid');
+      }
+    });
   });
 
   it('a Shield doesn’t stop it', () => {

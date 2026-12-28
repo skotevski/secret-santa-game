@@ -40,7 +40,7 @@ export function encounterHeadline(s: MatchPublicState, choice: NonNullable<Match
     case 'remote':
       return `${who} won: pull a lever?`;
     case 'room':
-      return `${who} won an item, but the bags are full`;
+      return `${who}: make room for the prize?`;
     default:
       return null;
   }
@@ -378,7 +378,7 @@ export function EncounterAnswer({ s, me, choice, disabled, onAnswer }: { s: Matc
       return (
         <div data-testid="room-choice">
           {forMate}
-          <p className="big">You won {itemName(item)}</p>
+          <p className="big">{winnerOf(contest).players.includes(me.playerId) ? 'You' : 'Your team'} won {itemName(item)}</p>
           <p className="muted">
             {ITEMS[item].text} {choice.options.includes('take') ? `Pawn ${pawnLetter(to)} has room for it now.` : `Both bags are full. Throw one item out of pawn ${pawnLetter(to)}’s bag for it, or leave it. What you throw out is gone for good.`}
           </p>

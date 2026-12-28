@@ -15,7 +15,7 @@ export interface GreyboxPhone {
 }
 
 /** The TV's line while it waits for the player whose turn it is. */
-const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard)| won: (?=swap places|pull a lever)| won an item, but the bags are full$| rolled \d+: | is at the .* shop$| picks a free item$)/;
+const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard|make room)| won: (?=swap places|pull a lever)| rolled \d+: | is at the .* shop$| picks a free item$)/;
 
 const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] as const;
 /** These can be for a rival of whoever moves, as a bet on credit can. */

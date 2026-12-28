@@ -3,7 +3,7 @@ import { currentMove } from '../src/engine/play';
 import { worthHaving } from '../src/engine/worth';
 import { exitsFrom, SPACES, START, type SpaceId } from '../src/shared/board';
 import { ITEM } from '../src/shared/items';
-import { anything, setUp, Table } from './table';
+import { anything, setUp, Table, valueFor } from './table';
 
 /** Which items shops, boxes and prizes may offer now that Duels put coins and stars at risk. */
 
@@ -36,14 +36,100 @@ describe('protection near the end of a match', () => {
   const LAST = 39;
 
   it('a Safety Net helps on a rival’s turn, once a Duel could leave the team in debt', () => {
-    expect(worth(ITEM.safetyNet, { coins: [3, 20], rivals: 'p68', turn: LAST })).toBe(true);
-    expect(worth(ITEM.safetyNet, { coins: [3, 20], rivals: 'p43', turn: LAST })).toBe(false);
+    expect(worth(ITEM.safetyNet, { coins: [3, 20], stars: [1, 0], rivals: 'p68', turn: LAST })).toBe(true);
+    expect(worth(ITEM.safetyNet, { coins: [3, 20], stars: [1, 0], rivals: 'p43', turn: LAST })).toBe(false);
     // Five coins can always pay for a Duel.
-    expect(worth(ITEM.safetyNet, { coins: [5, 20], rivals: 'p68', turn: LAST })).toBe(false);
+    expect(worth(ITEM.safetyNet, { coins: [5, 20], stars: [1, 0], rivals: 'p68', turn: LAST })).toBe(false);
     // Nobody can fall into debt twice without getting out of it first.
-    expect(worth(ITEM.safetyNet, { coins: [-3, 20], rivals: 'p68', turn: LAST })).toBe(false);
+    expect(worth(ITEM.safetyNet, { coins: [-3, 20], stars: [1, 0], rivals: 'p68', turn: LAST })).toBe(false);
     // Nothing is left after the very last turn.
-    expect(worth(ITEM.safetyNet, { coins: [3, 20], rivals: 'p68', turn: 40 })).toBe(false);
+    expect(worth(ITEM.safetyNet, { coins: [3, 20], stars: [1, 0], rivals: 'p68', turn: 40 })).toBe(false);
+  });
+
+  /** The first team's last walk, for one step past a shop, with only its rival's last turn after it. Nobody carries anything. */
+  const lastShop = ({ at = 'p44' as SpaceId, coins = [7, 20], stars = [0, 1], rival = 'p68' as SpaceId } = {}) => {
+    const t = setUp({ at, face: 1, star: 't7', turn: LAST }).with((play) => {
+      const { team } = currentMove(play);
+      play.race.pawns = play.race.pawns.map((_, pawn) => (pawn >> 1 === team ? at : rival));
+      if (at === 'p21') play.inv.shelves.westShop = [{ id: ITEM.safetyNet, left: 1 }];
+      play.race.trails = play.race.pawns.map((space) => trailTo(play, space));
+      play.ledger.cash = play.ledger.cash.map((_, i) => coins[i === team ? 0 : 1]);
+      play.stars = play.stars.map((_, i) => stars[i === team ? 0 : 1]);
+    });
+    t.roll();
+    return t;
+  };
+  const buysNet = (t: Table) => t.me(t.mover).choice?.options.includes(`buy/${ITEM.safetyNet}`) ?? false;
+
+  it('no shop sells a Safety Net that the walk itself makes useless', () => {
+    // The step onto Start pays 6 coins, so no Duel can leave the team in debt, whether it leads or not.
+    for (const stars of [[0, 1], [1, 0], [0, 0]]) {
+      const t = lastShop({ stars });
+      expect(t.play.inv.shelves.southShop.some((x) => x.id === ITEM.safetyNet)).toBe(true);
+      expect(buysNet(t)).toBe(false);
+      expect(t.say(t.mover, `buy/${ITEM.safetyNet}`).ok).toBe(false);
+    }
+  });
+
+  it('a shop still sells one if the walk can leave the team poor and open to a Duel', () => {
+    // The step past the West shop ends on Red. A team with the only star isn't protected.
+    const t = lastShop({ at: 'p21', stars: [1, 0] });
+    expect(buysNet(t)).toBe(true);
+    // As long as a rival is ahead, nobody can play the same team for coins.
+    expect(buysNet(lastShop({ at: 'p21', stars: [0, 1] }))).toBe(false);
+
+    // And it really can be used: the rival lands, wins, and the team bets on credit.
+    const buyer = t.pub.turn!.team;
+    t.answer(`buy/${ITEM.safetyNet}`);
+    if (t.pub.choice?.kind === 'shop') t.answer('leave');
+    expect(t.play.ledger.cash[buyer]).toBe(0);
+    t.step();
+    const duel = t.with((_, s) => {
+      s.streams.dice = { value: valueFor(1, 6), draws: 0 };
+      s.streams.duelContests = { value: valueFor(1, 6), draws: 0 };
+      s.streams.duelStakes = { value: 0, draws: 0 };
+    });
+    duel.roll();
+    if (duel.pub.choice?.kind === 'stake') duel.answer('stake/coins');
+    expect(duel.pub.choice?.kind).toBe('credit');
+    expect(duel.play.ledger.cash[buyer]).toBe(-5);
+    expect(duel.me(duel.pub.choice!.playerId).choice!.options.some((o) => /^credit\/1\/5\/\d+$/.test(o))).toBe(true);
+  });
+
+  it('a walk that ends on a Duel space only counts if a rival could be played for coins', () => {
+    // The step past the East shop is onto one. The rival's own last walk leads nowhere.
+    const at = (coins: number[], stars: number[]) => {
+      const t = setUp({ at: 'p54', face: 1, star: 't7', turn: LAST }).with((play) => {
+        const { team } = currentMove(play);
+        play.race.pawns = play.race.pawns.map((_, pawn) => (pawn >> 1 === team ? 'p54' : 'p43'));
+        play.race.trails = play.race.pawns.map((space) => trailTo(play, space));
+        play.ledger.cash = play.ledger.cash.map((_, i) => coins[i === team ? 0 : 1]);
+        play.stars = play.stars.map((_, i) => stars[i === team ? 0 : 1]);
+        play.inv.shelves.eastShop = [{ id: ITEM.safetyNet, left: 1 }];
+      });
+      t.roll();
+      return buysNet(t);
+    };
+    expect(at([9, 20], [1, 0])).toBe(true);
+    expect(at([9, 2], [0, 1])).toBe(true);
+    // The rival is behind and has fewer than 5 coins, or owes as much as it can.
+    expect(at([9, 2], [1, 0])).toBe(false);
+    expect(at([9, -10], [0, 1])).toBe(false);
+    // Whoever still has 5 coins can pay for a Duel.
+    expect(at([12, 20], [0, 0])).toBe(false);
+  });
+
+  it('a team that is protected from Duels for coins can’t fall into debt on a rival’s turn', () => {
+    const net = (coins: number[], stars: number[], rivals: SpaceId = 'p68') => worth(ITEM.safetyNet, { coins, stars, rivals, turn: LAST });
+    expect(net([3, 20], [0, 1])).toBe(false);
+    expect(net([3, 20], [0, 0])).toBe(false);
+    expect(net([3, 20], [1, 1])).toBe(false);
+    expect(net([3, 20], [2, 1])).toBe(true);
+    // Level on stars, whoever has more coins is ahead.
+    expect(net([3, 2], [0, 0])).toBe(true);
+    // A rival may still spend its coins on the way: past the East shop, onto the other Duel space.
+    expect(net([3, 20], [0, 0], 'f')).toBe(true);
+    expect(net([3, 20], [0, 1], 'f')).toBe(false);
   });
 
   it('an Insurance Policy helps while a star can be staked against the team', () => {

@@ -1493,6 +1493,8 @@ No prices, stock, chances or limits changed. The [item table](greybox-stage-4/it
 
 **Settled as engineering, from approved rules.** Whoever landed picks both the rival and the stake. There is one raise proposal in a Duel, and whoever landed may make it first. Credit is offered on the spot only to a team that has just fallen into debt. The random item is drawn evenly from everything the loser carries, where the study picked a bag first. The [reference](greybox-stage-5b/encounters.md) has the rest.
 
+**After the first review.** Q378 A doesn't reach into bags. When a prize needs room, whoever decides for that bag throws something out or leaves it (Q250). In a trio that can be someone other than the person who played.
+
 **Open.** Nothing. The next question is Q381.
 
 **Placeholders, not decisions.** The Heist defence uses 17.5%, Duels and the Star Challenge 50%, a standard Solo challenge 60% and a hard one 35%, as in Round 39, until their contests exist.

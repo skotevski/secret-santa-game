@@ -185,7 +185,7 @@ An optional final pick after a **star wager**. The player risks exactly one star
 A landing space that starts a compulsory individual or team contest. The player who landed picks a rival from the **shortlist** or spins for one. A solo team forces 1v1. In a team Duel a trio fields the next two controllers, including the current one when initiating. Every pair of Duels has one of each format.
 
 **Speaker**
-The one player who decides for a side of a Duel (Q378 A): whoever landed, and for the rival whoever takes its next turn, or the person who plays in 1v1.
+The one player who decides for a side of a Duel (Q378 A): whoever landed, and for the rival whoever takes its next turn, or the person who plays in 1v1. What gets thrown out of a full bag stays up to whoever decides for that bag (Q250).
 
 **Shortlist**
 Up to three randomly drawn opponents in a Duel. Teams ahead are more likely to appear.

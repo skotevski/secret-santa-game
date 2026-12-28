@@ -58,7 +58,7 @@ In an ordinary match, only [losing a Duel](../greybox-stage-5b/encounters.md#deb
 
 The South shop sells it for 7, and Item spaces offer it, with the study's stock and rarity.
 
-- **Q377 A:** the player decides with the bet, by ticking **Use a Safety Net if this loses** on their own phone. If the bet loses, the net gives back half, rounded down. If it wins or ties, the net stays in the bag.
+- **Q377 A:** the player decides with the bet, by ticking **Use pawn A’s Safety Net if this loses**, or pawn B’s, on their own phone. If the bet loses, the net gives back half, rounded down. If it wins or ties, the net stays in the bag.
 - **Q376 A:** the coins come back at once and can be bet again in the same visit.
 - One net covers one loss of 2 or more. The box starts empty for every bet. It also works for a bet on credit, but not for stars.
 - On the team's own turn, it has to be in the bag of the pawn that moves. A teammate has to pass theirs over before the bet, and the phone says so.

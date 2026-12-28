@@ -10,7 +10,7 @@ Ending a walk on a Duel or Solo space now starts a real one, with a rival, a sta
 
 ![Choosing a rival](greybox-stage-5b/tv-rivals.png)
 
-**Q378 A · One speaker for each side.** The player who landed, and for the rival whoever takes its next turn, or the person who plays in one against one.
+**Q378 A · One speaker for each side.** The player who landed, and for the rival whoever takes its next turn, or the person who plays in one against one. Throwing an item out for a prize is still up to whoever decides for that bag (Q250).
 
 **Q379 A · An item at stake is a random one** from the loser's bags.
 
@@ -27,13 +27,20 @@ Ending a walk on a Duel or Solo space now starts a real one, with a rival, a sta
 
 **Also changed.** The TV's introduction shows its seven rules in two columns, because one more card no longer fitted. A decision by a rival now names that team in the line at the bottom of the TV.
 
-**Saves and open pages.** The rules version is now `greybox-13`. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+**Saves and open pages.** The rules version is now `greybox-14`. Saves from earlier greybox versions won't load, including those from the first version of this stage. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### Fixed after the first review
+
+- **A trio's bags.** Someone who played one against one and decides for neither bag could throw out a teammate's item. Now only the bag's own controller is asked, or a teammate the host allows if they are missing.
+- **Useless Safety Nets.** One could be sold on the last walk although the step after it was sure to pay 6 coins, or although a rival was ahead and so nobody could play the team for coins. Shops, Item spaces and prizes now count both.
+- **Which Safety Net.** The phone names the pawn whose net would be used and what the chosen bet gets back. Nothing goes to anyone else.
+- **Credit tests** now force each win and loss, and check wallets, credit, nets and refunds exactly.
 
 ### Evidence for Stage 5B
 
 | Kind | Result |
 | --- | --- |
-| **Automated** | 1,093 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Automated** | 1,133 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
 | **Browser** | 69 of 70 tests pass on the final code, run on their own, including all 60 greybox tests. Tap Frenzy fails, as explained below. |
 | **Screens** | Checked in Chromium only. [Screenshots](greybox-stage-5b/encounters.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
@@ -42,9 +49,9 @@ What the new tests compare with something independent:
 
 - **The study.** Formats, rivals, stakes, amounts and raise limits match its Duel code in thousands of made-up situations, with the same random numbers. So do the two players of a team Duel, on every turn of every roster.
 - **The accounts.** In whole matches for every roster, all coins and Duel wins are worked out again from the list of contests alone.
-- **What is for sale.** Items that the shop holds back are handed over anyway and the rest is played at random. None could be used. The same test fails if Duels are left out of the rule.
+- **What is for sale.** Items that the shop holds back are handed over anyway and the rest is played at random. None could be used. The same test fails if Duels are left out of the rule. After the review, a one-off run did this for 2,991 held-back Safety Nets, with the same result.
 
-**The browser failure** is Tap Frenzy in the original game: Blue gets 0 coins for second place instead of 4. It is the known intermittent failure, and this stage changes none of that game's code or its test. It failed the same way in both full runs, and in 2 of 5 repeats on its own. The first full run also gave 69 of 70. The second followed a fix to the TV's introduction, whose rules no longer fitted on the screen.
+**The browser failure** is Tap Frenzy in the original game: Blue gets 0 coins for second place instead of 4. It is the known intermittent failure, and this stage changes none of that game's code or its test. It failed the same way in all three full runs here, each with 69 of 70, and in 2 of 5 repeats on its own. It passed in the reviewer's run, where the known TV frame-recording test failed once instead. The latest run is on the code with the review fixes.
 
 **Risks to watch**
 
@@ -53,7 +60,7 @@ What the new tests compare with something independent:
 - **Debt on someone else's turn.** The team that is moving waits while its rival decides about a bet.
 - **Small phones.** The credit choice needs a scroll on a 320 × 568 phone.
 
-**For Stage 5C.** The [reference](greybox-stage-5b/encounters.md#for-stage-5c) names the point where bets go, and what is saved about every contest.
+**For Stage 5C.** The [reference](greybox-stage-5b/encounters.md#for-stage-5c) names the point where bets go, and what is saved about every contest. A Star Challenge has no such point yet: its result is drawn as soon as the item is used. Stage 5C has to add a betting window before that.
 
 ## Stage 5A · Casino, credit and Safety Net · Merged, physical test outstanding
 

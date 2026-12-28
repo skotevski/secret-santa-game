@@ -276,7 +276,10 @@ const soloItemDraw = draws('soloItems', 5813, 2203);
 
 // ---------- won items ----------
 
-/** The bag that an item is meant for: the pawn that landed, or the one its winner decides for. */
+/**
+ * The bag that an item is meant for: of the pawn that landed, or the one its winner decides for. Whoever plays for a
+ * trio may decide for neither bag. Then it is the bag of the pawn that moves next.
+ */
 function bagFor(play: Play): number {
   const { pawn, team } = currentMove(play);
   const winner = winnerOf(contestNow(play));
@@ -286,7 +289,7 @@ function bagFor(play: Play): number {
   return pawns.find((p) => controllerOf(play, p) === seat) ?? pawns[0];
 }
 
-/** Puts a won item into a free slot: of that bag, or else of the other one. Without any, the winner has to decide. */
+/** Puts a won item into a free slot: of that bag, or else of the other one. Without any, whoever decides for that bag has to make room. */
 function deliver(s: MatchState, play: Play): void {
   const { inv } = play;
   const meant = bagFor(play);
@@ -354,7 +357,7 @@ export function carryOnEncounter(s: MatchState, play: Play): boolean {
   return true;
 }
 
-/** Q378 A: one player speaks for each side. */
+/** Q378 A: one player speaks for each side. Only throwing something out is up to whoever decides for that bag (Q250). */
 function deciderOf(play: Play, step: EncounterStep): number {
   const contest = contestNow(play);
   switch (step) {
@@ -364,8 +367,9 @@ function deciderOf(play: Play, step: EncounterStep): number {
       return speakerOf(play, other(contest, contest.raise!.team));
     case 'places':
     case 'remote':
-    case 'room':
       return speakerOf(play, winnerOf(contest));
+    case 'room':
+      return controllerOf(play, bagFor(play));
     default:
       return speakerOf(play, contest.sides[0]);
   }
