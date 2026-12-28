@@ -7,7 +7,8 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Status | Items |
 | --- | --- |
 | **Temporary result** | Heist Contract (its star theft) and Star Challenge. Everything around the contest is real: who can be targeted, what it costs, how to defend and what changes hands. Only who wins is made up. The TV says "Simulated result. No game was played." |
-| **Added in Stage 5A** | Safety Net only works at the casino. The [casino reference](../greybox-stage-5a/casino.md#safety-net) covers it. |
+| **Added in Stage 5A** | Safety Net works for casino bets, including a bet on credit after a [Duel](../greybox-stage-5b/encounters.md#debt-and-credit). The [casino reference](../greybox-stage-5a/casino.md#safety-net) covers it. |
+| **Changed in Stage 5B** | An Insurance Policy also keeps a star staked in an ordinary Duel. A Shield doesn't stop a Duel. A Star Challenge counts as a Duel won. |
 
 ## Where and when
 
@@ -117,6 +118,7 @@ Shops and Item spaces offer one only while it could block something that the tea
 
 - **A rival's turn, if it can hold an item by then.** That is one attack. Which items it has is secret, so any item counts.
 - **An open lever this walk can still reach,** if a coin is left for a trap to take. Any open lever could be trapped.
+- **A lever won in a Duel,** also on a rival's turn. Either pawn's Shield stops its trap. The Duel itself can't be blocked.
 - **Both levers on each later turn of the team's own.**
 
 An attack can be on one pawn, which only a Shield in that pawn's own bag stops, or on the coins they share, which either pawn's Shield stops. A lever trap is always about shared coins. So each pawn may need as many Shields as there are attacks before the team's next turn, when Shields can change bags again.
@@ -141,6 +143,7 @@ Shops and Item spaces offer one only while more attacks on the team's star are s
 - **The rival can hold an item by then.** It has one now, or a whole turn in between to get one. Which items it has is secret, so any item counts.
 - **It can pay 15 for a Heist, or own a star for a Star Challenge.** This counts its coins now, 4 for each round's game before that turn, a Time Capsule that pays by then and whatever a whole turn in between could bring. A rival that starts its turn on a star could also buy it at half price first, if it holds two items.
 - **Or it is the team's own turn,** and it could lose a Star Challenge it starts itself.
+- **Or that turn could end on a Duel space,** in the last third of the match, with a star on another team to play against. See [Duels](../greybox-stage-5b/encounters.md).
 
 Time Capsules aren't a secret here: burying one is announced to everyone. A rival with a whole turn in between gets the benefit of the doubt, so a policy may be sold that turns out not to matter. One that could matter is never held back. Another test plays the last rival turn through the real match in 80 random situations, with every item that matters for a star attack, and the shop agrees each time.
 

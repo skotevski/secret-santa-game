@@ -1,3 +1,4 @@
+import type { Contest } from '../../shared/encounters';
 import type { Ledger } from './ledger';
 
 /** What each team did for the four awards about money, worked out from the ledger alone. */
@@ -43,4 +44,11 @@ export function moneyAwards({ entries, cash }: Pick<Ledger, 'entries' | 'cash'>)
     bestRound[team] = Math.max(bestRound[team], thisRound[team]);
   }
   return { highRoller, casinoAce, topEarner, bestRound };
+}
+
+/** Duels won by each team, for Duelist. Star Challenges count and Solo challenges don't (docs/round-39/STAGE-5.md). */
+export function duelsWon(contests: readonly Contest[], teams: number): number[] {
+  const wins = Array.from({ length: teams }, () => 0);
+  for (const { won, sides } of contests) if (won !== null && sides.length === 2) wins[sides[won ? 0 : 1].team]++;
+  return wins;
 }

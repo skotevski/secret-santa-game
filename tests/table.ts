@@ -151,6 +151,12 @@ export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = 
     Object.assign(play.race.star, { site: star, next, revealed: false, waiting: [] });
     play.price = 15;
     play.ledger.cash.fill(cash);
+    // Duels and Solo challenges on the way here may have left something behind.
+    const { bags, bonus, drains } = play.inv;
+    bags.forEach((bag) => (bag.length = 0));
+    bonus.fill(0);
+    drains.fill(null);
+    play.ledger.creditUsed.fill(false);
     s.streams.dice = { value: valueFor(face, 6), draws: 0 };
     play.turn.before = sceneNow(play);
   });
@@ -196,4 +202,41 @@ export function atShop(shelf: [item: number, left: number | null][], { bag = [],
   t.roll();
   if (t.pub.choice?.kind === 'walk') t.answer('walk');
   return t;
+}
+
+/** Plays a whole match by pressing anything that is allowed, and returns how often each thing happened. */
+export function anything(t: Table, seed: number, check: (t: Table) => void = () => {}, active = true) {
+  let x = seed;
+  const pick = <T,>(list: readonly T[]): T => list[(x = (x * 1103515245 + 12345) & 0x7fffffff) % 9973 % list.length];
+  const met: Record<string, number> = {};
+  const count = (what: string) => (met[what] = (met[what] ?? 0) + 1);
+  while (t.pub.phase !== 'finished') {
+    t.show();
+    check(t);
+    const s = t.pub;
+    const people = s.players.map((p) => ({ id: p.id, me: t.me(p.id) }));
+    const asked = people.filter((p) => p.me.choice);
+    const user = people.find((p) => p.me.usable.length);
+    const sender = people.filter((p) => p.me.actions.includes('sendItem'));
+    if (active && user && pick([0, 1])) {
+      const { uid, targets } = pick(user.me.usable);
+      expect(t.try(user.id, { type: 'useItem', turnId: s.turn!.turnId, uid, target: pick(targets) })).toEqual({ ok: true });
+      count('use');
+    } else if (active && sender.length && !pick([0, 1, 2, 3])) {
+      const { id, me } = pick(sender);
+      const bag = pick(me.bags.filter((b) => b.playerId === id && b.items.length));
+      const { uid, sends } = pick(bag.items);
+      expect(t.try(id, { type: 'sendItem', turnId: s.turn!.turnId, from: bag.pawn, uid, sends })).toEqual({ ok: true });
+      count(t.play.offer ? 'offer' : 'send');
+    } else if (asked.length) {
+      const { id, me } = pick(asked);
+      const { options, kind } = me.choice!;
+      const buying = options.filter((o) => /^(buy|take|block|swap)|^(bet\/\d+|credit\/\d+\/\d+)\/\d/.test(o));
+      const option = !active ? (options.find((o) => ['pass', 'leave', 'walk', 'take', 'decline'].includes(o)) ?? pick(options)) : buying.length && pick([0, 1, 2]) ? pick(buying) : pick(options);
+      expect(t.say(id, option)).toEqual({ ok: true });
+      count(kind);
+      if (t.events.some((e, i) => e.type === 'refund' && i >= s.turn!.events.length)) count('refund');
+    } else t.step();
+  }
+  return met;
 }

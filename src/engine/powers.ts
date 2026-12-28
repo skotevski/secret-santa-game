@@ -1,13 +1,15 @@
 import { LEVER_NAMES, LEVERS, type LeverId, type SpaceId } from '../shared/board';
+import { DUEL_RULES } from '../shared/encounters';
 import { isPowerful, ITEM, ITEM_RULES, ITEMS, type ItemId } from '../shared/items';
 import { MATCH_RULES, pawnLetter } from '../shared/match';
+import type { Cause } from '../shared/turnEvents';
 import { rule } from './foundation/errors';
 import { holds, takeOut, uniform, type Copy } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
 import { canPull, farSites, moveStar, pullLever, pushBack, warp } from './foundation/race';
-import { moveAt, nextMove, type Move } from './foundation/schedule';
+import { moveAt, nextMove, pairOf, type Move } from './foundation/schedule';
 import { stream } from './foundation/streams';
-import { ask, bagNote, controllerOf, currentMove, note, otherPawn, revealNext, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
+import { ask, bagNote, contestNow, controllerOf, currentMove, note, openContest, otherPawn, revealNext, sideOf, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
 import { simulateContest } from './simulatedContests';
 import { rivalsMoveLater } from './worth';
 
@@ -22,12 +24,18 @@ const pawnName = (s: MatchState, pawn: number) => `${teamName(s, teamOfPawn(pawn
 type Dice = Turn['dice'];
 
 /** Q251: the die or what replaces it, then bonuses, then a Tripwire's cap. Never less than one step. */
-export const stepsFor = ({ face, bonus, capped }: Dice): number => Math.max(1, Math.min(capped ? 3 : Infinity, face! + bonus));
+const beforeDrain = ({ face, bonus, capped }: Dice): number => Math.max(1, Math.min(capped ? 3 : Infinity, face! + bonus));
+
+/** What a rival who won this roll in a Duel gets of it. At least one step stays. */
+export const drainOf = (dice: Dice): number => (dice.drain === null ? 0 : Math.min(DUEL_RULES.diceSteps, beforeDrain(dice) - 1));
+
+export const stepsFor = (dice: Dice): number => beforeDrain(dice) - drainOf(dice);
 
 /** Settles what the roll is worth now, and says so. */
 export function showRoll(turn: Turn, item: ItemId | null): void {
   turn.roll = turn.stepsLeft = stepsFor(turn.dice);
-  turn.events.push({ type: 'roll', face: turn.dice.face!, bonus: turn.dice.bonus, capped: turn.dice.capped, total: turn.roll, item });
+  const taken = drainOf(turn.dice);
+  turn.events.push({ type: 'roll', face: turn.dice.face!, bonus: turn.dice.bonus, capped: turn.dice.capped, total: turn.roll, item, ...(taken ? { taken } : {}) });
 }
 
 // ---------- what an item may be aimed at ----------
@@ -48,7 +56,7 @@ function possibleDice({ turn, inv, opening }: Play): Dice[] {
   const { pawn } = moveAt(opening, turn.turnId);
   const capped = inv.tripped[pawn];
   // A Tripwire replaces the die with a 1, 2 or 3.
-  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped }));
+  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped, drain: inv.drains[pawn] }));
 }
 
 /**
@@ -250,14 +258,18 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
       post(ledger, { id: `heist/${turn.turnId}`, reason: 'heist', from: team, amount: ITEM_RULES.heistFee });
       turn.events.push({ type: 'coins', why: id, changes: [{ team, coins: -ITEM_RULES.heistFee }] });
       const won = simulateContest(id, s.seed, s.streams);
-      turn.events.push({ type: 'contest', item: id, team, rival, won });
+      turn.events.push({ type: 'contest', item: id, team, rival, won, players: [] });
       if (!won) return note(s, `${teamName(s, rival)} stopped the Heist (simulated)`);
       return threaten(s, play, { ...threat, loss: 'star', stoppedBy: ITEM.insurance, winner: team });
     }
     case ITEM.starChallenge: {
       const rival = aim.team!;
-      const won = simulateContest(id, s.seed, s.streams);
-      turn.events.push({ type: 'contest', item: id, team, rival, won });
+      // One against one: whoever used it, and whoever moves next for the rival. It is no ordinary Duel, so it leaves
+      // the order of those alone.
+      const sides = [sideOf(play, team, [move.seat]), sideOf(play, rival, pairOf(play.opening, turn.turnId, rival).slice(0, 1))];
+      const contest = openContest(play, { type: 'starChallenge', sides, stake: { kind: 'star', amount: 0 } });
+      const won = (contest.won = simulateContest(id, s.seed, s.streams));
+      turn.events.push({ type: 'contest', item: id, team, rival, won, players: sides.flatMap((x) => x.players) });
       const [winner, loser] = won ? [team, rival] : [rival, team];
       note(s, `${teamName(s, winner)} won the Star Challenge (simulated)`);
       return threaten(s, play, { ...personal, team: loser, pawn: null, loss: 'star', stoppedBy: ITEM.insurance, winner });
@@ -268,35 +280,39 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
 }
 
 /** Moves pawns without walking. The pawn whose turn it is may buy a star it arrives on (Q150). */
-function jump(play: Play, item: ItemId, moves: { pawn: number; to: SpaceId }[], later: number[]): void {
+function jump(play: Play, item: ItemId | null, moves: { pawn: number; to: SpaceId }[], later: number[]): void {
   const shown = warp(play.race, moves, later);
   play.turn.events.push({ type: 'warp', item, moves, path: [] });
   if (shown) revealNext(play);
-  if (moves.some((m) => m.pawn === currentMove(play).pawn)) play.turn.todo.push('star');
+  const { pawn } = currentMove(play);
+  if (moves.some((m) => m.pawn === pawn) && !later.includes(pawn)) play.turn.todo.push('star');
 }
 
-const swap = (play: Play, a: number, b: number) =>
-  jump(play, ITEM.switcheroo, [{ pawn: a, to: play.race.pawns[b] }, { pawn: b, to: play.race.pawns[a] }], [b]);
+/** Swaps two pawns. Those in `later` may only buy a star they arrive on once their own turn begins (Q150). */
+export const swap = (play: Play, a: number, b: number, later = [b], item: ItemId | null = ITEM.switcheroo) =>
+  jump(play, item, [{ pawn: a, to: play.race.pawns[b] }, { pawn: b, to: play.race.pawns[a] }], later);
 
 // ---------- levers ----------
 
-/** Pulls a lever, from its space or from far away. The oldest trap on it goes off first, and any others wait (Q375). */
-export function pull(s: MatchState, play: Play, lever: LeverId): void {
+/**
+ * Pulls a lever, from its space or from far away. The oldest trap on it goes off first, and any others wait (Q375).
+ * After a Duel, `team` can be one whose turn it isn't.
+ */
+export function pull(s: MatchState, play: Play, lever: LeverId, team = currentMove(play).team): void {
   const { inv, turn, ledger } = play;
-  const { team } = currentMove(play);
   const at = inv.traps.findIndex((t) => t.lever === lever);
-  if (at < 0) return finishPull(s, play, lever);
+  if (at < 0) return finishPull(s, play, lever, team);
   inv.traps.splice(at, 1);
   turn.events.push({ type: 'trap', lever });
   note(s, `The ${LEVER_NAMES[lever].name} was trapped`);
   const coins = Math.min(ITEM_RULES.sabotageCoins, available(ledger, team));
-  if (!coins) return finishPull(s, play, lever);
+  if (!coins) return finishPull(s, play, lever, team);
   threaten(s, play, { item: ITEM.sabotage, by: null, team, pawn: null, stoppedBy: ITEM.shield, loss: 'coins', coins, lever, winner: null });
 }
 
-function finishPull(s: MatchState, play: Play, lever: LeverId): void {
-  play.turn.events.push({ type: 'lever', lever, pulled: true });
-  note(s, `${teamName(s, currentMove(play).team)} pulled the ${LEVER_NAMES[lever].name}`);
+function finishPull(s: MatchState, play: Play, lever: LeverId, team: number): void {
+  play.turn.events.push({ type: 'lever', lever, pulled: true, ...(team === currentMove(play).team ? {} : { team }) });
+  note(s, `${teamName(s, team)} pulled the ${LEVER_NAMES[lever].name}`);
   if (pullLever(play.race, lever)) revealNext(play);
 }
 
@@ -315,7 +331,7 @@ export function defences({ inv }: Play, { team, pawn, stoppedBy }: Attack): { pa
  * Gives the other side its five seconds to defend. It always does, even when they have nothing to defend with:
  * carrying on at once would show the room that they can't (Q374).
  */
-function threaten(s: MatchState, play: Play, attack: Attack): void {
+export function threaten(s: MatchState, play: Play, attack: Attack): void {
   const { team, pawn } = attack;
   const seats = pawn === null ? [...play.opening.teams[team].controllers] : [controllerOf(play, pawn)];
   ask(s, play, { kind: 'defend', attack }, seats);
@@ -330,10 +346,13 @@ export function block(s: MatchState, play: Play, attack: Attack, uid: number): v
   const { team, stoppedBy } = attack;
   play.turn.events.push({ type: 'block', team, item: stoppedBy });
   note(s, `${teamName(s, team)} used ${ITEMS[stoppedBy].name}`);
-  bagNote(play, team, `Used ${ITEMS[stoppedBy].name} against ${ITEMS[attack.item].name}`);
-  // The bank still pays whoever won a Star Challenge, without raising the price.
-  if (attack.item === ITEM.starChallenge) moveStars(play, attack.item, [{ team: attack.winner!, stars: 1 }]);
-  if (attack.lever) finishPull(s, play, attack.lever);
+  bagNote(play, team, `Used ${ITEMS[stoppedBy].name} ${attack.item === 'duel' ? 'in a Duel' : `against ${ITEMS[attack.item].name}`}`);
+  // The bank still pays whoever won a Star Challenge or a Duel, without raising the price.
+  if (attack.item === ITEM.starChallenge || attack.item === 'duel') {
+    moveStars(play, attack.item, [{ team: attack.winner!, stars: 1 }]);
+    contestNow(play).settled = 'insured';
+  }
+  if (attack.lever) finishPull(s, play, attack.lever, team);
 }
 
 /** Nobody stopped it, so it takes effect. */
@@ -372,8 +391,10 @@ export function strike(s: MatchState, play: Play, attack: Attack): void {
     case ITEM.sabotage:
       post(ledger, { id: `sabotage/${turn.turnId}/${attack.lever}`, reason: 'sabotage', from: team, amount: coins });
       turn.events.push({ type: 'coins', why: item, changes: [{ team, coins: -coins }] });
-      return finishPull(s, play, attack.lever!);
+      return finishPull(s, play, attack.lever!, team);
+    case 'duel':
     case ITEM.starChallenge:
+      contestNow(play).settled = 'paid';
       return moveStars(play, item, [{ team, stars: -1 }, { team: attack.winner!, stars: 1 }]);
     case ITEM.heist:
       if (attack.loss === 'star') {
@@ -388,7 +409,7 @@ export function strike(s: MatchState, play: Play, attack: Attack): void {
   }
 }
 
-function moveStars(play: Play, why: ItemId, changes: { team: number; stars: number }[]): void {
+function moveStars(play: Play, why: Cause, changes: { team: number; stars: number }[]): void {
   for (const { team, stars } of changes) play.stars[team] += stars;
   play.turn.events.push({ type: 'stars', why, changes });
 }

@@ -517,6 +517,16 @@ for (const { tv: size, phone, players, trio } of [
     await expect(tv.getByTestId('board')).toBeVisible();
     await shot('3-intro');
     await expectReadable(tv, ['board', 'ready-count', 'start-opening'], 16);
+    // Every rule can be read at once, between the top line and the bottom one.
+    const [top, bottom] = [(await tv.getByTestId('board').boundingBox())!.y, (await tv.locator('.gb-bar-bottom').boundingBox())!.y];
+    const cards = await tv.getByTestId('intro-card').all();
+    expect(cards.length).toBeGreaterThan(5);
+    for (const card of cards) {
+      const box = (await card.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(top - 16);
+      expect(box.y + box.height).toBeLessThanOrEqual(bottom);
+      expect(await card.locator('p').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+    }
     await expectReadable(page, ['ready'], 13);
     for (const p of game.phones) await p.page.getByTestId('ready').click();
 

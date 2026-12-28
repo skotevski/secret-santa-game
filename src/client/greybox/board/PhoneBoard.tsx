@@ -8,6 +8,7 @@ import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
 import { nameOf, TeamMark } from '../parts';
 import { CasinoAnswer, isCasinoQuestion } from '../Casino';
+import { EncounterAnswer, isEncounterQuestion } from '../Encounters';
 import { ForMate, ItemDecision } from '../PhoneItems';
 import { doorText, pawnName } from '../words';
 import { Board } from './Board';
@@ -59,6 +60,7 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
     );
   }
   if (isCasinoQuestion(choice)) return <CasinoAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
+  if (isEncounterQuestion(choice)) return <EncounterAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   if (choice.kind !== 'route') return <ItemDecision s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   const scene = sceneOf(s);
   const picture = { scene, teams: s.teams, doubled: s.doubled, active: choice.pawn };

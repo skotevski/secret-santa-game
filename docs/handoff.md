@@ -1,10 +1,61 @@
-# Party board handoff · Q1–377
+# Party board handoff · Q1–380
 
-**Milestone 2 Stages 1 to 4 are merged. Stage 5A, the casino, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks) and [Stage 5A](greybox-guide.md#stage-5a-checks) is still outstanding. Stage 5B, Duels and Solo challenges, needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5A are merged. Stage 5B, Duels and Solo challenges, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks) and [Stage 5B](greybox-guide.md#stage-5b-checks) is still outstanding. Stage 5C, spectator betting, needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 5A · Casino, credit and Safety Net · Built, awaiting review
+## Stage 5B · Duels and Solo challenges · Built, awaiting review
+
+Ending a walk on a Duel or Solo space now starts a real one, with a rival, a stake, a raise, debt and prizes. The rules are the approved ones, and only who wins is made up. The [reference](greybox-stage-5b/encounters.md) has every rule, scenario and safeguard.
+
+![Choosing a rival](greybox-stage-5b/tv-rivals.png)
+
+**Q378 A · One speaker for each side.** The player who landed, and for the rival whoever takes its next turn, or the person who plays in one against one.
+
+**Q379 A · An item at stake is a random one** from the loser's bags.
+
+**Q380 A · A team that isn't moving can use a Safety Net from either bag** when it bets on credit after losing a Duel. No product question is open. The next one is Q381.
+
+**Taken from what was already approved**
+
+- Whoever landed picks the rival, or spins, and then picks the stake. One raise can be proposed in a Duel.
+- The five-coin Duel is the only new way into debt, never below −10. One bet on credit follows, also on a rival's turn.
+- A prize that nobody could use any more is never offered, or is paid in coins (Q254).
+- A Star Challenge is a Duel for one star. It leaves the order of formats alone and counts for Duelist.
+
+**Temporary.** Results come from [`simulatedContests.ts`](../src/engine/simulatedContests.ts) at the study's 50, 60 and 35%, and the TV says so. Free tickets still settle at once.
+
+**Also changed.** The TV's introduction shows its seven rules in two columns, because one more card no longer fitted. A decision by a rival now names that team in the line at the bottom of the TV.
+
+**Saves and open pages.** The rules version is now `greybox-13`. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### Evidence for Stage 5B
+
+| Kind | Result |
+| --- | --- |
+| **Automated** | 1,093 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | 69 of 70 tests pass on the final code, run on their own, including all 60 greybox tests. Tap Frenzy fails, as explained below. |
+| **Screens** | Checked in Chromium only. [Screenshots](greybox-stage-5b/encounters.md) |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+What the new tests compare with something independent:
+
+- **The study.** Formats, rivals, stakes, amounts and raise limits match its Duel code in thousands of made-up situations, with the same random numbers. So do the two players of a team Duel, on every turn of every roster.
+- **The accounts.** In whole matches for every roster, all coins and Duel wins are worked out again from the list of contests alone.
+- **What is for sale.** Items that the shop holds back are handed over anyway and the rest is played at random. None could be used. The same test fails if Duels are left out of the rule.
+
+**The browser failure** is Tap Frenzy in the original game: Blue gets 0 coins for second place instead of 4. It is the known intermittent failure, and this stage changes none of that game's code or its test. It failed the same way in both full runs, and in 2 of 5 repeats on its own. The first full run also gave 69 of 70. The second followed a fix to the TV's introduction, whose rules no longer fitted on the screen.
+
+**Risks to watch**
+
+- **Pace.** A Duel for coins with a raise takes up to five answers on two phones, and the TV shows a card between them.
+- **Partners without a button.** In two against two, one player on each side only talks. See whether that feels fair.
+- **Debt on someone else's turn.** The team that is moving waits while its rival decides about a bet.
+- **Small phones.** The credit choice needs a scroll on a 320 × 568 phone.
+
+**For Stage 5C.** The [reference](greybox-stage-5b/encounters.md#for-stage-5c) names the point where bets go, and what is saved about every contest.
+
+## Stage 5A · Casino, credit and Safety Net · Merged, physical test outstanding
 
 A pawn can take the casino road, bet coins or a star, and walk on with the rest of its roll. Bets on credit, free tickets and the Safety Net work too. The rules are the approved ones, and only the results of the casino's games are made up. The [casino reference](greybox-stage-5a/casino.md) has every rule, scenario and safeguard.
 
@@ -12,7 +63,7 @@ A pawn can take the casino road, bet coins or a star, and walk on with the rest 
 
 **Q376 A · A Safety Net pays at once.** The coins can be bet again in the same visit.
 
-**Q377 A · A Safety Net is decided with the bet.** The player privately ticks **Use a Safety Net if this loses**. Nothing stops after a loss any more, so nobody can tell that a team holds one until it pays. No product question is open. The next one is Q378.
+**Q377 A · A Safety Net is decided with the bet.** The player privately ticks **Use a Safety Net if this loses**. Nothing stops after a loss any more, so nobody can tell that a team holds one until it pays.
 
 **Taken from what was already approved**
 
@@ -20,11 +71,10 @@ A pawn can take the casino road, bet coins or a star, and walk on with the rest 
 - Taking the casino road with credit available uses up that chance. Taking the other road keeps it.
 - A net has to be in the moving pawn's bag. It covers one loss of 2 or more, on coins or on credit.
 
-**Temporary.** Coin, credit and ticket results come from [`simulatedCasino.ts`](../src/engine/simulatedCasino.ts), and the TV says so. Only test scenarios cause debt or hand out tickets until Duels exist. Stage 6 has to show the awards, which [`awards.ts`](../src/engine/foundation/awards.ts) already works out.
+**Temporary.** Coin, credit and ticket results come from [`simulatedCasino.ts`](../src/engine/simulatedCasino.ts), and the TV says so. Stage 6 has to show the awards, which [`awards.ts`](../src/engine/foundation/awards.ts) already works out.
 
 **Also fixed.** A Stage 4 check held back an Insurance Policy when a rival with empty bags could still buy a star on its only walk left, and then win the team's own Star Challenge. It now counts that.
 
-**Saves and open pages.** The rules version is now `greybox-12`. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
 
 ### Fixed after the review of `5256b4f`
 
@@ -58,8 +108,6 @@ The new tests for the first three fail on `5256b4f`. The fourth has a new browse
 - **Losing everything.** One player can bet all the team's coins. The phone asks twice if there was another choice, but see how teammates feel about it.
 - **Forgetting the net.** It has to be ticked before each bet, and a teammate's has to be passed over before that. See whether people remember.
 - **Small phones.** On a 320 × 568 phone the last bets and **Leave** need a scroll, more so with the Safety Net box above them.
-
-**For Stage 5B.** The [reference](greybox-stage-5a/casino.md#for-stage-5b) names the two functions a Duel calls, and three points to confirm.
 
 ## Stage 4 · Shops and powers · Merged, physical test outstanding
 
@@ -106,7 +154,7 @@ A match now has three shops, two bags per team, free items, transfers, 29 workin
 ### Temporary
 
 - A Heist for a star and a Star Challenge have made-up winners: 17.5% for the Heist's defender and 50/50 for the challenge. They come from the study and aren't rules.
-- Lucky, Unlucky, Event, Chance, Duel, Solo, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
+- Lucky, Unlucky, Event, Chance, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
 
 **Saves and open pages.** Stage 4 used rules version `greybox-10`. Saved matches hold bags, stock, new decisions and permissions, and the last change to what shops sell would make an older save replay differently. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
 

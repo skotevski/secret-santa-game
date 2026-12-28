@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, and bet at the casino.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, and face Duels and Solo challenges.
 
 ## Start it
 
@@ -39,18 +39,21 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Look around.** Open **Look at the board** on any phone to drag, zoom and tap spaces privately. On your turn, **Move the TV view too** moves the TV with you. It goes back to the game a moment after you stop.
 - **Shops.** Walking past a shop stops the pawn, and the phone shows what's for sale. Buy as much as you like, then walk on with the same roll.
 - **Casino.** Its road is one step longer, and taking it means betting at least once. Both screens show the smallest bet first. You can make up to three bets. Now and then you may bet a star instead. A team without coins walks past. [All the rules](greybox-stage-5a/casino.md).
+- **Duels.** Landing on a crossed-swords space starts one. Pick a rival or spin for one, then see what it is for. For coins, either side can propose one raise. One player speaks for each side. Losing can put a team in debt, which brings one bet on credit. [All the rules](greybox-stage-5b/encounters.md).
+- **Solo challenges.** The player who landed plays alone for coins, an item or extra steps. Now and then there is a hard version: twice the prize, but losing costs 5 coins.
 - **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
 - **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept. The pause is always the same, so it never shows who could have defended.
 - **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced. Several teams can trap the same lever without knowing it. Each pull sets off the oldest trap, and the others wait.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
-- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag, casino bet or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
+- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag, casino bet, Duel, Solo challenge or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
 
 | Works now | Placeholder for now |
 | --- | --- |
-| Blue, Red and Item spaces | Every other symbol. Landing there does nothing. |
-| Stars, levers, forks and overpasses | Debt and free casino tickets, which only test scenarios bring until Duels exist |
+| Blue, Red, Item, Duel and Solo spaces | Every other symbol. Landing there does nothing. |
+| Stars, levers, forks and overpasses | Who wins a Duel or a Solo challenge. The TV says it was simulated. |
+| Duel stakes, raises, debt and free tickets | Betting on other teams' contests |
 | Casino bets, star vaults, credit and Safety Net | Who wins a bet. The TV says it was simulated. |
 | Three shops and all 30 items | Who wins a Star Challenge or a Heist for a star. The TV says it was simulated. |
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
@@ -87,6 +90,14 @@ npm run greybox -- --scenario shops --fresh
 | `safety-net` | 40 coins and a Safety Net in the pawn's bag, then its teammate's, then both. The first bet of round 1 loses. |
 | `free-ticket` | Every team starts round 1 with a free ticket. The first wins and the second loses. |
 | `casino-last` | A match of one round. The first team is at the fork with a Safety Net, and the second passes the South shop. |
+| `duel` | Every team is one step from a Duel with 20 coins. First one against one, then two against two. The first team wins, the second loses. |
+| `duel-credit` | The second team has 3 coins, a star and a Safety Net. It loses on the first team's turn. |
+| `duel-poor` | Only the first team has coins. The second owes 8. |
+| `duel-items` | A match of two rounds with full bags. Every Duel can be for an item. |
+| `duel-stars` | A match of one round with a star each. Every Duel can be for a star, and the second team has an Insurance Policy. |
+| `duel-specials` | Everyone owes 10. With four players, the Duels are for a lever and then a swap. |
+| `solo` | Every team is one step from a Solo challenge that also has a hard version: for coins, then for items with full bags. |
+| `solo-last` | A match of one round with 4 coins each. Prizes nobody could use are paid in coins. |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
 
@@ -95,6 +106,26 @@ The TV shows a yellow **Test** label all match. These matches save in their own 
 Automated browsers have covered these steps, but nobody has confirmed them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
+
+### Stage 5B checks
+
+About 50 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `duel-items`, `duel-stars` and `solo-last` set their own length. The die always shows 1 in round 1. If a road is asked in a Solo scenario, take the one past the Solo space. Who wins is fixed, so watch the coins and the screens.
+
+- [ ] **AG. First Duel** (`duel`). Roll. The TV should show both teams and one player each before any phone asks. Can everyone say who plays, and why it started? With four players there is only one rival, so nobody picks.
+- [ ] **AH. Raise** (`duel`). The player who landed asks for 15. Only the rival's phone should get the question, with what they would have after winning or losing. Agree. The TV should say the result was simulated, and the teams should have 35 and 5 coins.
+- [ ] **AI. No raise** (`duel`). In the second Duel, two against two, the TV should name all four of you. Only one player on each side should ever be asked. Propose a raise and refuse it. The loser should pay only the original amount. Did the partner mind not having a button?
+- [ ] **AJ. Debt on someone else's turn** (`duel-credit`). The second team loses 5 and goes from 3 coins to −2. Its phone should offer a bet of up to 5 on credit, with **Use a Safety Net if this loses**. No other phone or the TV should mention the net. The first team's player shouldn't be able to go on until this is answered.
+- [ ] **AK. Almost at the limit** (`duel-poor`). The first Duel is for steps, because the rival is too poor for coins. On the second team's turn, it owes 8, loses 2 and stops at −10. It gets no bet.
+- [ ] **AL. An item** (`duel-items`). Pick **A random item**. The first team wins with full bags, so its phone should show the prize and ask what to throw out. The TV shouldn't name it, unless it is a powerful one. Ask the losing team whether they know what they lost. They should, from their own bag notes.
+- [ ] **AM. A star** (`duel-stars`). Pick **A star**. The second team has five seconds to use its Insurance Policy. Use it. The first team should then have 2 stars, and the second should still have its 1. Did five seconds feel like enough?
+- [ ] **AN. A lever from afar** (`duel-specials`). Pick the bridge, compare, go back, then pull it. The TV should show the bridge turn and the lever lock.
+- [ ] **AO. Swap** (`duel-specials`). The second team wins a swap. Can the player tell from the phone which two pawns would move? Swap them. Nothing should happen for landing there.
+- [ ] **AP. Solo, hard** (`solo`). Both screens should show the prize for each version and the 5 coins at risk. Choose **Hard**. The team should go from 20 to 40 coins.
+- [ ] **AQ. Two items, full bags** (`solo`). The second team chooses **Hard** and is asked about each item. Throw something out for the first and leave the second.
+- [ ] **AR. Last round** (`solo-last`). No hard version. The prizes should be 10 coins each, so both teams end on 14.
+- [ ] **AS. Lose a phone** (`duel`). Propose a raise, then turn on airplane mode on the rival's phone before it answers. The TV should wait, name them and let you hand over that one question. The host should have no way to agree. Turn airplane mode off again before the teammate answers. The question should be back on the first phone.
+- [ ] **AT. Restart** (`duel`, `duel-items`). Stop the server while a raise is waiting for an answer, and again while a player decides what to throw out. Start it again without `--fresh`. After **Continue**, the same question, amount and coins should be there.
+- [ ] **AU. Time it.** Time a Duel for coins from landing to the end of the turn, with a raise. Is it too long for the two people who don't play?
 
 ### Stage 5A checks
 

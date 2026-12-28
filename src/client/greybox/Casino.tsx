@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { STOPS } from '../../shared/board';
 import { CASINO_GAMES, CASINO_RULES, CREDIT_RISKS, netReturns, stakeLadder } from '../../shared/casino';
 import { ITEM } from '../../shared/items';
-import type { CasinoDecision, MatchDecision, MatchPrivateState, MatchPublicState } from '../../shared/match';
+import type { CasinoDecision, MatchDecision, MatchPrivateState, MatchPublicState, MatchPublicTeam } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { Playback } from './board/playback';
 import { nameOf } from './parts';
@@ -128,7 +128,7 @@ export function CasinoChoice({ s, play }: { s: MatchPublicState; play: Playback 
   const { choice, teams } = s;
   if (!choice) return null;
   const team = teams.find((t) => t.members.includes(choice.playerId))!;
-  const text = casinoCard(choice, team.coins, team.stars);
+  const text = casinoCard(choice, team);
   if (!text) return null;
   return (
     <section className={`gb-card gb-moment casino${place(s, play)}`} data-testid="tv-casino" data-kind={choice.kind}>
@@ -138,7 +138,7 @@ export function CasinoChoice({ s, play }: { s: MatchPublicState; play: Playback 
   );
 }
 
-function casinoCard(choice: MatchDecision, coins: number, stars: number): { title: string; body: ReactNode } | null {
+function casinoCard(choice: MatchDecision, { name, coins, stars }: MatchPublicTeam): { title: string; body: ReactNode } | null {
   switch (choice.kind) {
     case 'route':
       return choice.casino && { title: 'Casino road', body: <p>{doorText(choice.casino, 'They')} It is one step longer.</p> };
@@ -165,7 +165,7 @@ function casinoCard(choice: MatchDecision, coins: number, stars: number): { titl
     case 'again':
       return { title: `They have ${starsText(stars)}. One more bet?`, body: <p>Two vaults, for exactly one star either way.</p> };
     case 'credit':
-      return { title: 'One bet on credit', body: <p>The team owes {coinsText(-coins)}. It can bet up to {coinsText(choice.most)}, and never owe more than {-CASINO_RULES.debtFloor}.</p> };
+      return { title: 'One bet on credit', body: <p>{name} owes {coinsText(-coins)}. It can bet up to {coinsText(choice.most)}, and never owe more than {-CASINO_RULES.debtFloor}.</p> };
     default:
       return null;
   }

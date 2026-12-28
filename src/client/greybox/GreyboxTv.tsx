@@ -32,6 +32,7 @@ import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
 import { Board } from './board/Board';
 import { sceneOf, shownItems, shownTotals, type Playback } from './board/playback';
 import { casinoHeadline } from './Casino';
+import { encounterHeadline } from './Encounters';
 import { TvMoments } from './TvMoments';
 import { decisionWords, eventText, itemName, pawnEffects, pawnName, signless } from './words';
 
@@ -513,7 +514,7 @@ function Intro({ s, run, disabled }: View) {
       </section>
       <section className="gb-intro-cards">
         {introCards(s).map((c) => (
-          <div key={c.title} className="gb-card">
+          <div key={c.title} className="gb-card" data-testid="intro-card">
             <h3>{c.title}</h3>
             <p>{c.text}</p>
           </div>
@@ -634,6 +635,8 @@ function Playing(view: View) {
   const next = s.nextPlayerId;
   const steps = stepsLeftIn(play.done);
   const { star } = play.scene;
+  /** In a Duel, a rival can have something to decide on someone else's turn. */
+  const asked = !play.busy && s.choice && s.choice.kind !== 'defend' ? s.teams.find((x) => x !== team && x.members.includes(s.choice!.playerId)) : undefined;
   return (
     <main className="gb-play">
       <TvBoard s={s} play={play} reduced={reduced} getSocket={getSocket} />
@@ -662,7 +665,7 @@ function Playing(view: View) {
                 {headline(s, play)}
               </b>
               <span>
-                {team.name}, pawn {pawnLetter(turn.pawn)}
+                {asked ? `${asked.name}, on ${team.name}’s turn` : `${team.name}, pawn ${pawnLetter(turn.pawn)}`}
                 {!play.busy && s.phase === 'handoff' && secs !== null && !s.paused && ` · next turn in ${Math.min(secs, MATCH_RULES.handoffMs / 1000)}`}
               </span>
             </p>
@@ -732,6 +735,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
                     {p.bonus !== 0 && <b className="gb-tag">{p.bonus > 0 ? `+${p.bonus}` : `−${-p.bonus}`}</b>}
                     {p.tripwire && <b className="gb-tag">Trip</b>}
                     {p.detour !== null && <b className="gb-tag">Detour</b>}
+                    {p.drain !== null && <b className="gb-tag">Up to −3</b>}
                   </span>
                 );
               })}
@@ -764,9 +768,9 @@ function headline(s: MatchPublicState, { event }: Playback): string {
     case 'item':
       return `${who} picks a free item`;
     case 'defend':
-      return `${itemName(choice.threat.item)}: will ${s.teams[choice.threat.team].name} defend?`;
+      return `${choice.threat.item === 'duel' ? 'Duel' : itemName(choice.threat.item)}: will ${s.teams[choice.threat.team].name} defend?`;
   }
-  return choice ? casinoHeadline(s, choice) : '';
+  return choice ? (encounterHeadline(s, choice) ?? casinoHeadline(s, choice)) : '';
 }
 
 /** The game that ended the round. Its result is made up until minigames exist, and says so. */

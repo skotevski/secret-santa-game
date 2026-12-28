@@ -182,7 +182,10 @@ One of several closed vaults offered in a **star wager**. Exactly one holds the 
 An optional final pick after a **star wager**. The player risks exactly one star if the team still owns one. After winning two stars, the final pick leaves the team one or three stars ahead.
 
 **Duel space**
-A landing space that starts a compulsory individual or team contest. The player who landed picks a rival from the **shortlist** or spins for one. A solo team forces 1v1. In a team Duel a trio fields the next two controllers, including the current one when initiating.
+A landing space that starts a compulsory individual or team contest. The player who landed picks a rival from the **shortlist** or spins for one. A solo team forces 1v1. In a team Duel a trio fields the next two controllers, including the current one when initiating. Every pair of Duels has one of each format.
+
+**Speaker**
+The one player who decides for a side of a Duel (Q378 A): whoever landed, and for the rival whoever takes its next turn, or the person who plays in 1v1.
 
 **Shortlist**
 Up to three randomly drawn opponents in a Duel. Teams ahead are more likely to appear.
@@ -191,7 +194,7 @@ Up to three randomly drawn opponents in a Duel. Teams ahead are more likely to a
 What the winner stands to take. The challenger chooses from a random selection that changes over the match.
 
 **Raise**
-A proposed increase to a coin **Duel stake**. Either competitor can propose it. The other can accept or keep the original amount.
+A proposed increase to a coin **Duel stake**. Either side can propose it, whoever landed first. The other can accept or keep the original amount. A Duel has one proposal at most.
 
 **Debt**
 A negative **team** coin balance. A compulsory Duel loss or a casino wager on credit can cause debt. Ordinary penalties cannot create or deepen it.
@@ -206,7 +209,7 @@ The period from a team's coin balance falling below zero until it returns to zer
 One opportunity per **debt episode** to risk borrowed coins. The team chooses a risk level before learning the game.
 
 **Safety Net**
-A reactive item that gives back half of one casino coin loss, rounded down. The player decides to use it with the bet, before knowing the result (Q377 A). The coins can be bet again in the same **casino visit** (Q376 A).
+A reactive item that gives back half of one casino coin loss, rounded down. The player decides to use it with the bet, before knowing the result (Q377 A). The coins can be bet again in the same **casino visit** (Q376 A). It has to be in the moving **pawn**'s bag, except for **casino credit** on a rival's turn, where either bag will do (Q380 A).
 
 **Free casino ticket**
 A Duel prize. The bank pays a bet of the smallest ordinary stake for the **team**, which keeps any profit and can't lose.

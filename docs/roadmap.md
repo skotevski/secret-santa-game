@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q377 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 4 are merged, with physical testing of Stages 3 and 4 outstanding. Stage 5A, the casino, is [built](handoff.md#stage-5a--casino-credit-and-safety-net--built-awaiting-review) and awaits independent review.
+**Approved through Q380 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5A are merged, with physical testing of Stages 3, 4 and 5A outstanding. Stage 5B, Duels and Solo challenges, is [built](handoff.md#stage-5b--duels-and-solo-challenges--built-awaiting-review) and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -367,7 +367,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 ## Approved greybox stages
 
-**Steve approved the seven-stage plan and has authorised Stages 1 to 4 and 5A.** Stage 5 is split into 5A to 5D, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
+**Steve approved the seven-stage plan and has authorised Stages 1 to 5B.** Stage 5 is split into 5A to 5D, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
@@ -375,8 +375,8 @@ Keep theme, art style details, individual designs and audio content for the crea
 | 2 · Join and form teams · **Complete** | Join by QR on four real phones, use the manual team wheel, select length, roll for order and see the right pawn and controller. Check reconnects, connection indicators, motion permissions and fallback early. Automate the release rosters including both layouts at seven and nine. |
 | 3 · Play the star race · **Merged, physical test not confirmed** | Follow the 84-space schematic on TV. Choose paths from a phone, move alternating pawns, buy or pass, rotate the board and hand off. Finish a short match with automatic contest results and basic standings. Start the prototype template and standalone checks alongside this stage. |
 | 4 · Shops and powers · **Merged, physical test outstanding** | Buy, transfer, decline, use and defend items. Verify ownership, private information, delayed effects, shared funds and last-turn restrictions on devices. |
-| 5A · Casino, credit and Safety Net · **Built, awaiting independent review** | Enter or pass, bet coins and stars, use credit, a Safety Net and free tickets with real stakes and temporary outcomes. Settle everything once, recover every decision, and keep the Q365 award accounts. |
-| 5B · Duel and Solo · Not authorised | Resolve both with real stakes and choices, including debt and tickets from Duels. Use temporary outcomes where needed. |
+| 5A · Casino, credit and Safety Net · **Merged, physical test outstanding** | Enter or pass, bet coins and stars, use credit, a Safety Net and free tickets with real stakes and temporary outcomes. Settle everything once, recover every decision, and keep the Q365 award accounts. |
+| 5B · Duel and Solo · **Built, awaiting independent review** | Resolve both with real stakes and choices, including debt and tickets from Duels. Use temporary outcomes where needed. |
 | 5C · Spectator betting · Not authorised | Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
 | 5D · Boss, auction, Trickster and Chance · Not authorised | Resolve each with real stakes and choices. |
 | 6 · Playable contests and finale · **Needs the [motion decision](#motion-decision-before-stage-6) first** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
@@ -386,7 +386,7 @@ The first friends’ session remains **Milestone 2A**. Use the rehearsal to prep
 
 ### Physical checks
 
-Steve reports that he has verified most of the Stage 2 physical testing. Stage 3 was merged without a recorded physical test, and nothing in Stages 4 or 5A has a recorded test on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test) on several phone models where possible.
+Steve reports that he has verified most of the Stage 2 physical testing. Stage 3 was merged without a recorded physical test, and nothing in Stages 4, 5A or 5B has a recorded test on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test) on several phone models where possible.
 
 - Choose roads, pull levers and buy stars by touch.
 - Follow the pawn, the star and the scores on the TV from the couch.
@@ -398,6 +398,7 @@ Steve reports that he has verified most of the Stage 2 physical testing. Stage 3
 - Let a teammate help with a shop and a full bag, and check that the returning player gets the decision back.
 - Set a trap, and check that nobody else notices until it goes off.
 - Visit the casino with coins, a star and debt, and check that everyone can follow what was risked and won.
+- Play Duels and Solo challenges, and check that everyone can follow who plays, for what, and who decides.
 - Play with the internet disconnected and local Wi-Fi on.
 
 ### Motion decision before Stage 6
@@ -412,6 +413,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 5A is built. Read its [outcome and limits](handoff.md#stage-5a--casino-credit-and-safety-net--built-awaiting-review), then wait for Steve to approve it and authorise Stage 5B. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 5B is built. Read its [outcome and limits](handoff.md#stage-5b--duels-and-solo-challenges--built-awaiting-review), then wait for Steve to approve it and authorise Stage 5C. Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q378** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q381** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

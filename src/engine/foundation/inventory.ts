@@ -31,6 +31,8 @@ export interface Inventory {
   tripped: boolean[];
   /** By pawn: who chooses its next fork. */
   detours: (null | { team: number; seat: number })[];
+  /** By pawn: the pawn that gets up to three steps of its next roll, won in a Duel. */
+  drains: (number | null)[];
   /** Oldest first. Several teams may have trapped the same lever, each of them once (Q375). */
   traps: { lever: LeverId; team: number }[];
   /** Teams that know where the next star will be. Forgotten when the star is sold. */
@@ -49,6 +51,7 @@ export function openInventory(pawns: number): Inventory {
     bonus: each(() => 0),
     tripped: each(() => false),
     detours: each(() => null),
+    drains: each(() => null),
     traps: [],
     compass: [],
     capsules: [],

@@ -187,6 +187,96 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       kit.rig('casinoTickets', ([first, second]) => first < 0.5 && second >= 0.5);
     },
   },
+  duel: {
+    text: 'Every team is one step from a Duel space with 20 coins, and round 1 only rolls 1s. The first Duel is one against one, the second is two against two. The first team wins, the second loses.',
+    coins: 20,
+    each: (kit, { a }) => {
+      kit.oneStepFrom('p69', a);
+      kit.rig('duelFormats', ([first]) => first < 0.5);
+      kit.rig('duelContests', results(win, lose, win, lose, win));
+    },
+  },
+  'duel-credit': {
+    text: 'As duel, but only the second team has a star, and it has 3 coins and a Safety Net in the bag of its second pawn. Challenge it: it loses, and bets on credit while it is not its turn. Then every other team loses its own Duel.',
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.oneStepFrom('p69', a);
+      if (i === 1) {
+        kit.wallet(team, 3);
+        kit.stars(team, 1);
+        kit.give(b, [ITEM.safetyNet]);
+      }
+      if (i > 1) kit.wallet(team, 3);
+      kit.rig('duelContests', results(win, lose, lose, lose, lose));
+    },
+  },
+  'duel-poor': {
+    text: 'As duel, but only the first team has coins. Its rivals are all too poor, so it meets the richest one, for steps from a roll. The second team owes 8 and loses the last 2 it can. The third owes 10 and plays for something else.',
+    coins: 20,
+    each: (kit, { i, team, a }) => {
+      kit.oneStepFrom('p69', a);
+      if (i) kit.wallet(team, [-8, -10, 3, 0][i - 1]);
+      kit.rig('duelStakes', ([dice]) => dice > 0.75);
+      kit.rig('duelContests', results(win, lose, lose, lose, lose));
+    },
+  },
+  'duel-items': {
+    text: 'The match has two rounds. As duel, with full bags, and every Duel can be for an item. The first team wins, the second loses.',
+    coins: 20,
+    each: (kit, { a, b }) => {
+      kit.rounds(2);
+      kit.oneStepFrom('p69', a);
+      kit.give(a, [ITEM.shield, ITEM.payday, ITEM.rainBoots]);
+      kit.give(b, [ITEM.stride, ITEM.brakes, ITEM.perfectSix]);
+      kit.rig('duelStakes', (next) => [0, 1, 2, 3, 4].every((i) => next[3 * i] < 0.65 && next[3 * i + 1] >= 0.15));
+      kit.rig('duelContests', results(win, lose, win, lose, win));
+    },
+  },
+  'duel-stars': {
+    text: 'The match has one round. As duel, with a star each, and every Duel can be for a star. Every second team has an Insurance Policy. Whoever lands wins.',
+    coins: 20,
+    stars: 1,
+    each: (kit, { i, a, b }) => {
+      kit.rounds(1);
+      kit.oneStepFrom('p69', a);
+      if (i % 2) kit.give(b, [ITEM.insurance]);
+      kit.rig('duelStakes', (next) => [0, 1, 2, 3, 4].every((n) => next[3 * n] < 0.25 && next[3 * n + 1] >= 0.15));
+      kit.rig('duelContests', results(win, win, win, win, win));
+    },
+  },
+  'duel-specials': {
+    text: 'As duel, but every team owes 10, so nobody can play for coins. With two teams the Duels are for a lever and then for swapping places. With more, they are for a lever, steps from a roll, a free casino ticket and swapping places. Whoever lands wins.',
+    coins: -10,
+    each: (kit, { i, a, b }) => {
+      kit.oneStepFrom('p69', a);
+      kit.put(b, (['p25', 'p42', 'p60', 'p35', 'p21'] as const)[i]);
+      kit.rig('duelStakes', (next) => (kit.teams === 2 ? [LEVER, SWAP] : [LEVER, DICE, TICKET, SWAP]).every(([from, to], k) => next[k] >= from && next[k] < to));
+      kit.rig('duelContests', results(win, win, win, win, win));
+    },
+  },
+  solo: {
+    text: 'Every team is one step from a Solo space with 20 coins, and round 1 only rolls 1s. The hard version is always on offer: for coins, then for items with full bags, then for steps, then for whatever comes up. The first three teams win whatever they choose, the others lose.',
+    coins: 20,
+    each: (kit, { i, a, b }) => {
+      kit.oneStepFrom('p50', a);
+      if (i === 1) {
+        kit.give(a, [ITEM.shield, ITEM.payday, ITEM.rainBoots]);
+        kit.give(b, [ITEM.stride, ITEM.brakes, ITEM.perfectSix]);
+      }
+      kit.rig('solo', (next) => [0, 1, 2, 3, 4].every((n) => next[2 * n + 1] < 0.2) && [coinPrize, itemPrize, stepPrize].every((prize, n) => prize(next[2 * n])));
+      kit.rig('soloContests', results(win, win, win, lose, lose));
+    },
+  },
+  'solo-last': {
+    text: 'The match has one round. Every team is one step from a Solo space with 4 coins, too few for the hard version. The prizes would be steps, then an item. Nobody can use either any more, so they are paid in coins. Every team wins.',
+    coins: 4,
+    each: (kit, { a }) => {
+      kit.rounds(1);
+      kit.oneStepFrom('p50', a);
+      kit.rig('solo', (next) => [stepPrize, itemPrize, stepPrize, itemPrize, stepPrize].every((prize, n) => prize(next[2 * n])));
+      kit.rig('soloContests', results(win, win, win, win, win));
+    },
+  },
   'casino-last': {
     text: 'The match has one round. The first team, and every second one, is at the casino fork with a Safety Net. The others pass the South shop, which has one but no longer sells it.',
     coins: 40,
@@ -197,6 +287,20 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
     },
   },
 };
+
+/** The first Duel or Solo challenge of each team, in the turn order: whether its results fit. */
+const results = (...fits: ((draw: number) => boolean)[]) => (next: number[]) => fits.every((f, i) => f(next[i]));
+const win = (draw: number) => draw < 0.35;
+const lose = (draw: number) => draw >= 0.6;
+/** The numbers that pick these for a Duel without coins, whether all four are possible or the last one isn't. */
+const SWAP = [0, 0.25];
+const TICKET = [0.34, 0.5];
+const LEVER = [0.5, 0.66];
+const DICE = [0.75, 1];
+/** What a Solo challenge pays, by its first number. */
+const coinPrize = (draw: number) => draw < 0.5;
+const itemPrize = (draw: number) => draw >= 0.5 && draw < 0.9;
+const stepPrize = (draw: number) => draw >= 0.9;
 
 /** The first visit of each team in round 1. Every visit takes five numbers. */
 const visits = (fits: (draws: number[]) => boolean) => (next: number[]) => [0, 1, 2, 3, 4].every((i) => fits(next.slice(5 * i, 5 * i + 5)));
@@ -219,6 +323,18 @@ class Kit {
     const trail = path.slice(0, path.length - short);
     warp(this.play.race, [{ pawn, to: trail.at(-1)! }], []);
     this.play.race.trails[pawn] = trail;
+  }
+  /** One step short of a space, with only 1s to roll in round 1. */
+  oneStepFrom(space: SpaceId, pawn: number): void {
+    this.put(pawn, space, 1);
+    this.rig('dice', (next) => next.slice(0, this.teams).every((draw) => draw < 1 / 6));
+  }
+  stars(team: number, stars: number): void {
+    this.play.stars[team] = stars;
+  }
+  /** How long the match is. */
+  rounds(rounds: number): void {
+    this.play.totalRounds = rounds;
   }
   /** Ends the match after this round, with these items in the South shop. */
   lastRound(items: ItemId[]): void {

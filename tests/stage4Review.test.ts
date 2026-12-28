@@ -4,7 +4,7 @@ import { MatchEngine } from '../src/engine/match';
 import { moveAt } from '../src/engine/foundation/schedule';
 import { choiceId as idOf, currentMove, sceneNow } from '../src/engine/play';
 import { worthHaving } from '../src/engine/worth';
-import { LEVERS, START, type LeverId } from '../src/shared/board';
+import { LEVERS, START, type LeverId, type SpaceId } from '../src/shared/board';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
 import { atShop, draws, holding, into, setUp, sides, Table, valueFor } from './table';
 
@@ -253,6 +253,11 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
         play.inv.bags = play.inv.bags.map(() => []);
         play.stars.fill(0);
         play.ledger.cash.fill(cash);
+        // The others stand where no Duel, Solo challenge or casino is within reach, so none of those matters here.
+        // tests/encounterWorth.test.ts is about what they change.
+        play.race.pawns = play.race.pawns.map((space, p) => (p === pawn ? space : 'p43'));
+        play.race.trails = play.race.trails.map((trail, p) => (p === pawn ? trail : Array.from({ length: 15 }, (_, i) => `p${29 + i}` as SpaceId)));
+        play.turn.before = sceneNow(play);
       })
       .carrying({ [pawn]: bag ?? [], [pawn ^ 1]: mate ?? [] })
       .with(change);
@@ -479,7 +484,9 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       }
       // One rival with two turns left has two attacks.
       const early = { round: 19, turn: 37 };
-      expect([{ bag: policy }, { bag: policy, mate: policy }].map((have) => sold({ ...early, ...have }, rich))).toEqual([true, false]);
+      expect([{ bag: policy }, { bag: policy, mate: policy }].map((have) => sold({ round: 19, turn: 38, players: 4, ...have }, rich))).toEqual([false, false]);
+      // It could also have bought a star by its last turn, and then stake it in a Duel. That is a third one.
+      expect([{ bag: policy }, { bag: policy, mate: policy }, { bag: [ITEM.insurance, ITEM.insurance], mate: policy }].map((have) => sold({ ...early, ...have }, rich))).toEqual([true, true, false]);
     });
 
     it('buying one closes the offer when one was all it could use', () => {
@@ -549,16 +556,26 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
         t.show();
         const { phase, turn, choice } = t.pub;
         if (!turn || phase === 'scheduledGame') return false;
+        const { encounter, stars } = t.play;
+        if (encounter) return encounter.next === 'end' ? false : t.play.contests.at(-1)!.type === 'duel' && Math.min(...stars) > 0;
         if (turn.team !== me && t.me(t.mover).usable.some((u) => u.targets.includes(`star/${me}`))) return true;
         const key = JSON.stringify([t.pub.board, t.pub.teams, turn.turnId, turn.stepsLeft, choice, t.play.inv.bags]);
-        if (done.has(key) || (turn.team !== me && !choice)) return false;
+        if (done.has(key)) return false;
         done.add(key);
+        // Its last walk can still end in a Duel for the star, with any roll.
+        if (turn.team !== me && phase === 'awaitRoll')
+          return [1, 2, 3, 4, 5, 6].some((face) => {
+            const next = t.with((_, s) => void (s.streams.dice = { value: valueFor(face, 6), draws: 0 }));
+            next.roll();
+            const fought = next.play.contests.at(-1);
+            return (fought?.turn === turn.turnId && fought.type === 'duel' && Math.min(...next.play.stars) > 0) || threatened(next, me, done);
+          });
         if (!choice) {
           const next = copy(t);
           next.step();
           return threatened(next, me, done);
         }
-        return t.me(t.mover).choice!.options.some((option) => {
+        return t.me(choice.playerId).choice!.options.some((option) => {
           // A Counterfeit Coin that isn't noticed.
           const next = draws(t, 'powers', 0.5, 1);
           next.answer(option);
@@ -829,7 +846,8 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       const { team } = t.pub.turn!;
       const mine = t.events.slice(t.events.map((e) => e.type === 'buy' && e.item === id).lastIndexOf(true));
       if (id === ITEM.insurance ? t.pub.teams[team].stars > 0 : mine.some((e) => e.type === 'land' && e.item === id && (id === ITEM.payday || t.pub.teams[team].coins > 0))) return true;
-      if (!t.pub.choice) return false;
+      // The walk is over once a Duel or a Solo challenge begins.
+      if (!t.pub.choice || t.play.encounter) return false;
       const options = t.me(t.mover).choice!.options;
       if (id === ITEM.counterfeit && options.includes('half')) return true;
       const { board } = t.pub;

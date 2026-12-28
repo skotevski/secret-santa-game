@@ -41,7 +41,7 @@ const CATALOGUE: [string, ItemType, number, string][] = [
   ['Counterfeit Coin', 'reactive', 10, 'Try to buy a star for half price. If you are caught, you pay up to 5 coins and miss it.'],
   ['Reverse Gear', 'active', 8, 'Walk this roll backwards along your own path.'],
   ['Sabotaged Lever', 'active', 10, 'Trap a lever. The next team to pull it loses 5 coins.'],
-  ['Insurance Policy', 'reactive', 14, 'Keep a star that a Heist or Star Challenge would take.'],
+  ['Insurance Policy', 'reactive', 14, 'Keep a star that a Heist, Duel or Star Challenge would take.'],
   ['Time Capsule', 'active', 5, 'Put 5 coins away. Get 15 back four rounds later.'],
   ['Switcheroo', 'active', 16, 'Swap places with any other pawn. The space there has no effect.'],
   ['Gust', 'active', 8, 'Push a rival 2 to 6 steps back along their own path.'],

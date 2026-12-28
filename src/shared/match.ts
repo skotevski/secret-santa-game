@@ -1,5 +1,6 @@
 import type { BoardState, LeverId, SpaceId } from './board';
 import type { CasinoDoor, CasinoGame } from './casino';
+import type { EncounterDecision } from './encounters';
 import type { ItemId, ShopId } from './items';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
@@ -10,7 +11,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-12',
+  version: 'greybox-13',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -130,7 +131,8 @@ export type MatchDecision =
   | { kind: 'item' }
   /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
   | { kind: 'defend'; threat: MatchThreat }
-  | CasinoDecision;
+  | CasinoDecision
+  | EncounterDecision;
 
 /** Decisions at the casino that everyone may follow. */
 export type CasinoDecision =
@@ -149,9 +151,9 @@ export type CasinoDecision =
 
 /** What a defender may stop. Public: it never says whether they can. */
 export interface MatchThreat {
-  /** The item that attacks. */
-  item: ItemId;
-  /** Null for a trapped lever: whoever set it stays secret. */
+  /** The item that attacks, or `duel` for a star that was lost in one. */
+  item: ItemId | 'duel';
+  /** Null for a trapped lever: whoever set it stays secret. For a Duel, the winner. */
   by: number | null;
   team: number;
   /** The pawn under attack, or null if it is the whole team's coins or star. Then any teammate may answer. */
@@ -190,6 +192,9 @@ export interface BagItem {
  * - wager: `bet/<coins>`, `bet/<coins>/<uid>` to use that Safety Net if it loses (Q377), or `leave` once one has been made
  * - invite: `vaults/2`, `vaults/3` or `decline`; vault: `pick/<vault>`; swap: `keep` or `switch`; again: `risk` or `stop`
  * - credit: `credit/<pays>/<coins>`, `credit/<pays>/<coins>/<uid>` with a Safety Net, or `later` if it may wait
+ * - rival: `pick/<team>` or `spin`; stake: `stake/<kind>`; raise: `raise/<coins>` or `keep`; reply: `accept` or `keep`
+ * - solo: `standard` or `hard`; places: `swap` or `leave`; remote: `pull/<lever>` or `leave`
+ * - room: `swap/<uid>` to throw that copy out for the prize, `take` once there is room, or `leave`
  */
 export type MatchQuestion = { options: string[] } & (
   | { kind: 'star'; price: number; half: number | null }
@@ -202,6 +207,9 @@ export type MatchQuestion = { options: string[] } & (
   /** A teammate wants to pass this on, and the bag it would go into is full. */
   | { kind: 'transfer'; item: ItemId; from: number }
   | CasinoDecision
+  | Exclude<EncounterDecision, { kind: 'room' }>
+  /** The item that was won, and the pawn it would go to. */
+  | (Extract<EncounterDecision, { kind: 'room' }> & { item: ItemId; to: number })
 );
 
 /**
@@ -273,6 +281,8 @@ export interface MatchPublicPawn {
   tripwire: boolean;
   /** The rival team that chooses its next fork. */
   detour: number | null;
+  /** The rival pawn that gets up to three steps of its next roll. */
+  drain: number | null;
 }
 
 /** The board and the race as everyone sees them at one moment. */

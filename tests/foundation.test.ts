@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import { available, closeRound, openLedger, post, reserve, type Ledger, type Posting } from '../src/engine/foundation/ledger';
-import { moveAt, pawnControllers, rollOpening } from '../src/engine/foundation/schedule';
+import { moveAt, pairOf, pawnControllers, rollOpening } from '../src/engine/foundation/schedule';
 import { stream, type StreamState } from '../src/engine/foundation/streams';
 
 // The frozen Round 39 study. Only tests load it; the game never does.
@@ -28,8 +28,10 @@ describe('schedule matches the Round 39 study', () => {
       });
       for (const { turn, round, team, pawn, player } of plan.turns) {
         expect(moveAt(opening, turn)).toEqual({ turn, round, team, pawn, seat: player });
-        for (let t = 0; t < opening.teams.length; t++)
+        for (let t = 0; t < opening.teams.length; t++) {
           expect(pawnControllers(opening, turn, t)).toEqual(study.authority(plan, turn, t).bags);
+          expect(pairOf(opening, turn, t)).toEqual(study.authority(plan, turn, t).duel);
+        }
       }
     }
   });

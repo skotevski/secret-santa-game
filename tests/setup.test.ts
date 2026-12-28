@@ -403,7 +403,9 @@ describe('Q368: permission covers one decision', () => {
         if (choice.kind === 'star' && teamOf(t.pub).length === teamSize) {
           const ahead = copy(t);
           ahead.phone(choice.playerId, buy(t.choiceId));
-          if (ahead.pub.choice?.kind === 'star') return t;
+          // The team holds no item, so there is nothing else for a teammate to do.
+          const { bags } = t.m.checkpoint().play!.inv;
+          if (ahead.pub.choice?.kind === 'star' && !bags[2 * turn!.team].length && !bags[2 * turn!.team + 1].length) return t;
         }
         t.phone(choice.playerId, { type: 'answer', choiceId: t.choiceId, option: towardsStar(t.pub) });
       } else if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
@@ -413,17 +415,17 @@ describe('Q368: permission covers one decision', () => {
   };
   // It is rare, so this is a seed where it happens: t6 sells and the next star is one step on.
   const cases = [
-    { name: 'pair of four', players: 4, trio: false, size: 2, seed: 25 },
-    { name: 'pair of ten', players: 10, trio: false, size: 2, seed: 25 },
-    { name: 'trio of seven', players: 7, trio: true, size: 3, seed: 25 },
-    { name: 'trio of nine', players: 9, trio: true, size: 3, seed: 25 },
+    { name: 'pair of four', players: 4, trio: false, size: 2, seed: 112 },
+    { name: 'pair of ten', players: 10, trio: false, size: 2, seed: 112 },
+    { name: 'trio of seven', players: 7, trio: true, size: 3, seed: 112 },
+    { name: 'trio of nine', players: 9, trio: true, size: 3, seed: 112 },
   ];
 
   it('finds a turn with two purchases', () => {
-    const t = twoStars(4, false, 2, 25);
-    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/21/1', 15]);
+    const t = twoStars(4, false, 2, 112);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['21/star/26/1', 15]);
     t.phone(t.pub.choice!.playerId, buy(t.choiceId));
-    expect([t.choiceId, t.pub.star!.price]).toEqual(['20/star/22/1', 17]);
+    expect([t.choiceId, t.pub.star!.price]).toEqual(['21/star/27/1', 17]);
   });
 
   it.each(cases)('a second purchase needs fresh permission ($name)', ({ players, trio, size, seed }) => {
@@ -508,7 +510,7 @@ describe('Q368: permission covers one decision', () => {
   });
 
   it('waits for a solo player at both purchases', () => {
-    const t = twoStars(3, false, 1, 25);
+    const t = twoStars(3, false, 1, 112);
     const { playerId } = t.pub.choice!;
     for (let i = 0; i < 2; i++) {
       t.show().drop(playerId);

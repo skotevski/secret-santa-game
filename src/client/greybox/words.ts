@@ -1,15 +1,18 @@
 import { KINDS, LEVER_NAMES, routeName, STOP_NAMES } from '../../shared/board';
 import { CASINO_GAMES, type CasinoDoor } from '../../shared/casino';
+import type { Contest, Side, SoloPrize, Stake } from '../../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ItemType } from '../../shared/items';
 import { pawnLetter, type MatchDecision, type MatchPublicState, type MatchThreat } from '../../shared/match';
-import type { TurnEvent } from '../../shared/turnEvents';
-import { nameOf } from './parts';
+import type { Cause, TurnEvent } from '../../shared/turnEvents';
+import { joinNames, nameOf } from './parts';
 
 /** What the TV and the phones say about items, shops and decisions, so both use the same words. */
 
 export const TYPE_TEXT: Record<ItemType, string> = { active: 'You use it', passive: 'Works by itself', reactive: 'For the right moment' };
 
 export const itemName = (id: ItemId | null): string => (id === null ? 'an item' : ITEMS[id].name);
+/** What moved coins or stars, in words. */
+export const causeName = (why: Cause): string => (why === 'duel' ? 'a Duel' : why === 'solo' ? 'a Solo challenge' : itemName(why));
 export const pawnName = (s: MatchPublicState, pawn: number): string => `${s.teams[pawn >> 1].name}’s pawn ${pawnLetter(pawn)}`;
 /** With a real minus sign, since a team can owe coins. */
 export const signless = (n: number): string => (n < 0 ? `−${-n}` : String(n));
@@ -23,6 +26,34 @@ export function doorText({ credit, least, most }: CasinoDoor, who = 'You'): stri
   return least === most ? `${who} have to bet everything: ${coinsText(least)}.` : `${who} have to make at least one bet, of ${coinsText(least)} or more.`;
 }
 
+// ---------- Duels and Solo challenges ----------
+
+export const sideNames = (s: MatchPublicState, { players }: Side): string => joinNames(players.map((id) => nameOf(s, id)));
+export const sideText = (s: MatchPublicState, side: Side): string => `${s.teams[side.team].name} (${sideNames(s, side)})`;
+/** What a Duel is for, in a few words. */
+export function stakeText({ kind, amount }: Stake): string {
+  return { coins: coinsText(amount), item: 'A random item', star: 'A star', swap: 'Swap places', lever: 'Pull a lever', dice: 'Steps from a roll', ticket: 'A free casino ticket' }[kind];
+}
+/** What winning it does. */
+export function stakeEffect({ kind, amount }: Stake): string {
+  return {
+    coins: `The loser pays the winner ${coinsText(amount)}.`,
+    item: 'The winner gets one random item that the loser carries.',
+    star: 'The loser gives the winner a star. An Insurance Policy keeps it, and then the bank gives one.',
+    swap: 'The winner may swap the pawn that landed here with the rival’s next pawn.',
+    lever: 'The winner may pull any open lever.',
+    dice: 'The winner’s next roll after the loser’s next one gets up to 3 of its steps. The loser always keeps at least 1.',
+    ticket: 'The bank pays for one small casino bet for the winner. The loser loses nothing.',
+  }[kind];
+}
+export const stepsText = (n: number): string => `${n} ${n === 1 ? 'step' : 'steps'}`;
+export function prizeText({ kind, amount }: SoloPrize): string {
+  if (kind === 'coins') return coinsText(amount);
+  if (kind === 'steps') return `+${stepsText(amount)} on this pawn’s next roll`;
+  return amount === 1 ? '1 random item' : `${amount} random items`;
+}
+/** The side that has won a contest that has been played. */
+export const winnerOf = ({ sides, won }: Contest): Side => (won ? sides[0] : sides[1]);
 
 /** Each kind of decision: as a subject, and as what someone is doing. */
 const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> = {
@@ -39,11 +70,20 @@ const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> =
   swap: { the: 'The star wager', doing: 'deciding whether to change vaults' },
   again: { the: 'The star wager', doing: 'deciding whether to bet one more star' },
   credit: { the: 'The bet on credit', doing: 'deciding on a bet on credit' },
+  rival: { the: 'The choice of rival', doing: 'choosing a rival for the Duel' },
+  stake: { the: 'The choice of stake', doing: 'choosing what the Duel is for' },
+  raise: { the: 'The Duel', doing: 'deciding whether to raise the Duel' },
+  reply: { the: 'The answer to the raise', doing: 'answering the raise' },
+  solo: { the: 'The Solo challenge', doing: 'choosing how hard the Solo challenge is' },
+  places: { the: 'The prize', doing: 'deciding whether to swap places' },
+  remote: { the: 'The prize', doing: 'deciding on a lever' },
+  room: { the: 'The prize', doing: 'making room for a prize' },
 };
 export const decisionWords = (d: MatchDecision) => DECISIONS[d.kind];
 
 /** "3", or "3 + 2 = 5" when something changed it. */
-export function rollText({ face, bonus, capped, total }: Extract<TurnEvent, { type: 'roll' }>): string {
+export function rollText({ face, bonus, capped, total, taken = 0 }: Extract<TurnEvent, { type: 'roll' }>): string {
+  if (taken) return `${rollText({ type: 'roll', face, bonus, capped, total: total + taken, item: null })}, less ${taken} won by a rival = ${total}`;
   if (!bonus && !capped) return String(total);
   const sum = bonus ? `${face} ${bonus < 0 ? '−' : '+'} ${Math.abs(bonus)}` : String(face);
   return `${sum} = ${total}${capped ? ' (Tripwire: 3 at most)' : face + bonus < 1 ? ' (always at least 1)' : ''}`;
@@ -53,6 +93,7 @@ export function rollText({ face, bonus, capped, total }: Extract<TurnEvent, { ty
 export function threatText(s: MatchPublicState, { item, by, team, pawn, loss, coins }: MatchThreat): string {
   const target = pawn === null ? s.teams[team].name : pawnName(s, pawn);
   const who = by === null ? 'A trapped lever' : s.teams[by].name;
+  if (item === 'duel') return `${target} is about to lose a star to ${who}.`;
   switch (item) {
     case ITEM.deadWeight:
       return `${who} wants to take 2 off the next roll of ${target}.`;
@@ -90,9 +131,11 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       if (event.item !== null) return event.item === ITEM.payday ? `Payday! ${team} gains ${event.coins} coins` : `Rain Boots: ${team} loses nothing`;
       if (event.coins) return event.coins > 0 ? `${team} gains ${event.coins} coins` : `${team} loses ${-event.coins} coins`;
       if (event.kind === 'red') return `${team} has no coins to lose`;
+      if (event.kind === 'duel') return 'Duel space!';
+      if (event.kind === 'solo') return 'Solo space!';
       return event.kind === 'item' ? 'Item space: a free item!' : `${KINDS[event.kind].name} space: nothing happens yet`;
     case 'lever':
-      return event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
+      return event.team !== undefined ? `${s.teams[event.team].name} pulls the ${LEVER_NAMES[event.lever].name}!` : event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
     case 'preview':
       return 'Look where the next star will be!';
     case 'star':
@@ -123,6 +166,7 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       const [first, second] = event.changes;
       const n = Math.abs(first.coins);
       if (second) return `${s.teams[second.team].name} takes ${coinsText(n)} from ${s.teams[first.team].name}`;
+      if (event.why === 'solo') return first.coins > 0 ? `${s.teams[first.team].name} wins ${coinsText(n)}!` : `${s.teams[first.team].name} loses ${coinsText(n)}`;
       if (event.why === ITEM.timeCapsule) return first.coins > 0 ? `Time Capsule: ${s.teams[first.team].name} gets ${n} coins back` : `${s.teams[first.team].name} puts ${n} coins away for ${ITEM_RULES.capsuleRounds} rounds`;
       return `${s.teams[first.team].name} ${event.why === ITEM.heist ? 'pays' : 'loses'} ${coinsText(n)}`;
     }
@@ -157,19 +201,52 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
     case 'starWager':
       return event.stars > 0 ? `${team} wins ${starsText(event.stars)}!` : `${team} loses a star`;
     case 'refund':
-      return `${itemName(ITEM.safetyNet)}: ${team} gets ${coinsText(event.coins)} back`;
+      return `${itemName(ITEM.safetyNet)}: ${s.teams[event.team].name} gets ${coinsText(event.coins)} back`;
     case 'ticket':
-      return event.coins ? `${team}’s free casino ticket wins ${coinsText(event.coins)}!` : `${team}’s free casino ticket wins nothing`;
+      return `${s.teams[event.team].name}’s free casino ticket wins ${event.coins ? `${coinsText(event.coins)}!` : 'nothing'}`;
+    case 'duel':
+      return event.contest.format === 'team' ? 'Duel! Two against two' : 'Duel! One against one';
+    case 'rival':
+      if (event.how === 'spun') return 'Spinning for a rival';
+      return `${s.teams[event.contest.sides[0].team].name} duels ${s.teams[event.contest.sides[1].team].name}`;
+    case 'stake':
+      return `The Duel is for: ${stakeText(event.contest.stake!)}`;
+    case 'raise': {
+      const { team: by, to } = event.contest.raise!;
+      return `${s.teams[by].name} wants to raise it to ${coinsText(to)}`;
+    }
+    case 'reply': {
+      const { accepted, to, from } = event.contest.raise!;
+      return accepted ? `Agreed: ${coinsText(to)}` : `No raise. It stays at ${coinsText(from)}`;
+    }
+    case 'solo':
+      return `Solo challenge for ${who}`;
+    case 'ready': {
+      const { sides, prize, type } = event.contest;
+      return type === 'solo' ? `${who} takes the hard version for ${prizeText(prize!)}` : `${sideNames(s, sides[0])} against ${sideNames(s, sides[1])}`;
+    }
+    case 'outcome':
+      if (event.contest.type === 'solo') return event.contest.won ? `${who} wins the Solo challenge!` : `${who} loses the Solo challenge`;
+      return `${s.teams[winnerOf(event.contest).team].name} wins the Duel!`;
+    case 'left':
+      return `${s.teams[event.team].name} ${{ swap: 'stays where it is', lever: 'leaves the levers alone' }[event.what as string] ?? 'leaves the item'}`;
+    case 'drain':
+      return `Up to 3 steps of the next roll of ${pawnName(s, event.from)} will go to ${pawnName(s, event.to)}`;
+    case 'drained':
+      return `${pawnName(s, event.to)} gets ${stepsText(event.steps)} of this roll`;
+    case 'steps':
+      return `${pawnName(s, event.pawn)} gets ${stepsText(event.steps)} on its next roll`;
   }
   return '';
 }
 
 /** What is waiting for a pawn, in a few words each. Everyone may see these. */
 export function pawnEffects(s: MatchPublicState, pawn: number): string[] {
-  const { bonus, tripwire, detour } = s.teams[pawn >> 1].pawns[pawn & 1];
+  const { bonus, tripwire, detour, drain } = s.teams[pawn >> 1].pawns[pawn & 1];
   return [
     ...(bonus ? [`${bonus > 0 ? '+' : '−'}${Math.abs(bonus)} next roll`] : []),
     ...(tripwire ? ['Tripwire: next roll 3 at most'] : []),
+    ...(drain !== null ? [`Lost in a Duel: up to 3 steps of the next roll go to ${pawnName(s, drain)}`] : []),
     ...(detour !== null ? [`Detour: ${s.teams[detour].name} picks the next road`] : []),
   ];
 }

@@ -1,9 +1,11 @@
 import { STOP_NAMES } from '../../shared/board';
+import { isEncounterStep } from '../../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/items';
 import type { MatchPublicState } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { Playback } from './board/playback';
 import { CasinoChoice, CasinoEvent, isCasinoEvent } from './Casino';
+import { EncounterChoice, EncounterEvent, isEncounterEvent } from './Encounters';
 import { joinNames, nameOf } from './parts';
 import { eventText, itemName, SIMULATED, threatText } from './words';
 
@@ -13,6 +15,7 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
   if (busy && event) {
     if (event.type === 'shop' && event.open) return <ShopPanel s={s} shop={event.shop} />;
     if (isCasinoEvent(event)) return <CasinoEvent s={s} play={play} event={event} />;
+    if (isEncounterEvent(event)) return <EncounterEvent s={s} play={play} event={event} />;
     const item = shownItem(event);
     if (item === undefined) return null;
     return (
@@ -36,7 +39,7 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
       </section>
     );
   }
-  return <CasinoChoice s={s} play={play} />;
+  return s.choice && isEncounterStep(s.choice.kind) ? <EncounterChoice s={s} play={play} /> : <CasinoChoice s={s} play={play} />;
 }
 
 /** The item an event is about, null for a free one that stays secret, or undefined if it needs no card of its own. */
@@ -51,7 +54,7 @@ function shownItem(event: TurnEvent): ItemId | null | undefined {
       return event.item;
     case 'coins':
     case 'stars':
-      return event.why;
+      return typeof event.why === 'number' ? event.why : null;
     case 'trap':
       return ITEM.sabotage;
     default:
