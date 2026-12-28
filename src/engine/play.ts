@@ -1,4 +1,5 @@
 import type { LeverId, SpaceId } from '../shared/board';
+import type { CasinoGame } from '../shared/casino';
 import type { ItemId, ShopId } from '../shared/items';
 import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
 import { playbackMs, type TurnEvent } from '../shared/turnEvents';
@@ -29,7 +30,47 @@ export type Pending =
   | { kind: 'walk' }
   | { kind: 'shop'; shop: ShopId }
   | { kind: 'item'; items: ItemId[] }
-  | { kind: 'defend'; attack: Attack };
+  | { kind: 'defend'; attack: Attack }
+  /** At the casino. What it is about is in `Play.visit`. */
+  | { kind: CasinoStep };
+
+export type CasinoStep = 'wager' | 'invite' | 'vault' | 'swap' | 'again' | 'credit';
+
+/**
+ * A team at the casino, or offered a wager on credit where it stands. It is settled completely before the pawn takes
+ * another step. Nothing in here is public as it is: `questions.ts` says what may be shown.
+ */
+export interface Visit {
+  /** Counts visits from 1. Every payment is named after it, so none can be made twice. */
+  number: number;
+  team: number;
+  /** Seats that decide. Null is whoever's turn it is. */
+  seats: number[] | null;
+  /** The pawn walked in, so it steps out on the far side. False for credit offered on the spot. */
+  road: boolean;
+  credit: boolean;
+  next: CasinoStep | 'end';
+  game: CasinoGame | null;
+  /** Hidden numbers that decide the coin wagers, drawn as the team went in so that nothing it does can change them. */
+  draws: number[];
+  /** Coin wagers made. */
+  wagers: number;
+  /** The star wager in progress. */
+  vaults: Vaults | null;
+}
+
+export interface Vaults {
+  count: number;
+  /** Where the star is. Hidden until the wager is over. */
+  prize: number;
+  /** Stars gained by finding it. */
+  wins: number;
+  picked: number | null;
+  /** The empty vault that was opened, of three. */
+  opened: number | null;
+  /** The second wager of the visit, which is the last. */
+  extra: boolean;
+}
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
 export type Choice = Pending & {
@@ -70,7 +111,10 @@ export interface Offer extends Permission {
  * Something still to settle where the pawn stands. `arrival` is a star that appeared under it between turns.
  * Each entry is removed before it is acted on, so nothing here can happen twice.
  */
-export type Todo = 'arrival' | 'land' | 'star' | 'lever';
+export type Todo = 'arrival' | 'land' | 'star' | 'lever' | Consequence;
+
+/** What a Duel will be able to leave behind (Stage 5B): a free casino ticket, or a wager on credit after falling into debt. */
+export type Consequence = 'ticket' | 'credit';
 
 export interface Turn {
   turnId: number;
@@ -134,6 +178,11 @@ export interface Play {
   game: MatchPublicGame | null;
   choice: Choice | null;
   offer: Offer | null;
+  visit: Visit | null;
+  /** Casino visits so far, and credit offered on the spot. */
+  visits: number;
+  /** Test scenarios only, until Duels exist: what these turns begin with. Always empty in an ordinary match. */
+  prepared: { turn: number; what: Consequence }[];
   /** Decisions and offers made so far. */
   decisions: number;
   /** By team, what happened to its bags. Never sent to anyone else. */

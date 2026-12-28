@@ -7,7 +7,7 @@ import { moveAt, rollOpening } from '../src/engine/foundation/schedule';
 import { stream } from '../src/engine/foundation/streams';
 import { stepsFor } from '../src/engine/powers';
 import { STAR_SITES } from '../src/shared/board';
-import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, NOT_YET, SHELVES, SHOPS, tierOf } from '../src/shared/items';
+import { COMMON_ITEMS, isPowerful, ITEM, ITEM_RULES, ITEMS, SHELVES, SHOPS, tierOf } from '../src/shared/items';
 import { ROSTERS, Table } from './table';
 
 // The verified study, read only. Production code never imports it.
@@ -17,8 +17,6 @@ const study = historical(40);
 const { finalRoll } = require('../docs/round-39/board.cjs');
 const { schedule, Streams } = require('../docs/round-39/foundation.cjs');
 const { Inventory } = require('../docs/round-39/inventory.cjs');
-
-const swallow = (id: number, list: readonly number[]) => list.includes(id);
 
 describe('the approved catalogue', () => {
   it('has the names, kinds and prices of the design', () => {
@@ -36,12 +34,8 @@ describe('the approved catalogue', () => {
       for (let round = 1; round <= rounds; round++)
         SHOPS.forEach((shop, region) => {
           const theirs = study.stockFor(region, round, rounds, seed);
-          expect(stockFor(shop, round, rounds, seed, [])).toEqual(theirs);
-          const ours = stockFor(shop, round, rounds, seed);
-          // Safety Net is drawn again. Any shelf without it is untouched.
-          if (!theirs.some((id: number) => swallow(id, NOT_YET))) expect(ours).toEqual(theirs);
-          expect(ours.some((id) => swallow(id, NOT_YET))).toBe(false);
-          expect(new Set(ours).size).toBe(5);
+          expect(stockFor(shop, round, rounds, seed)).toEqual(theirs);
+          expect(new Set(theirs).size).toBe(5);
         });
   });
 
@@ -65,8 +59,7 @@ describe('the approved catalogue', () => {
           const got = drawFree({ round, rounds: 40, behind }, ours);
           expect(got).toHaveLength(3);
           expect(new Set(got).size).toBe(3);
-          if (!expected.some((id: number) => swallow(id, NOT_YET))) expect(got).toEqual(expected);
-          else expect(got.some((id) => swallow(id, NOT_YET))).toBe(false);
+          expect(got).toEqual(expected);
         }
   });
 
@@ -100,11 +93,12 @@ describe('rules shared with the study', () => {
         for (const { id, name } of ITEMS) {
           const label = `${name}, turn ${turn} of ${rounds} rounds`;
           const ours = worthHaving(play, id);
-          if (NOT_YET.includes(id)) expect(ours, label).toBe(false);
           // The study asked for a whole round after the trap. One later rival is enough.
-          else if (id === ITEM.sabotage) expect(ours, label).toBe(!!own && later.some((m: { turn: number; team: number }) => m.turn > own.turn && m.team !== move.team));
+          if (id === ITEM.sabotage) expect(ours, label).toBe(!!own && later.some((m: { turn: number; team: number }) => m.turn > own.turn && m.team !== move.team));
           // Nobody has a star, an item or enough coins here, so tests/stage4Review.test.ts covers this one.
           else if (id === ITEM.insurance) continue;
+          // It also needs a pawn that can get to the casino: tests/casino.test.ts.
+          else if (id === ITEM.safetyNet) expect(!ours || !!inv.usableLater(id), label).toBe(true);
           else if (own || !byWalk.includes(id)) expect(ours, label).toBe(!!inv.usableLater(id));
         }
       }

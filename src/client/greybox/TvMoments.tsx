@@ -3,19 +3,21 @@ import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/
 import type { MatchPublicState } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { Playback } from './board/playback';
+import { CasinoChoice, CasinoEvent, isCasinoEvent } from './Casino';
 import { joinNames, nameOf } from './parts';
-import { eventText, itemName, threatText } from './words';
+import { eventText, itemName, SIMULATED, threatText } from './words';
 
 /** What the TV shows over the board while someone shops, uses an item or is under attack. */
 export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playback; secs: number | null }) {
   const { event, busy } = play;
   if (busy && event) {
     if (event.type === 'shop' && event.open) return <ShopPanel s={s} shop={event.shop} />;
+    if (isCasinoEvent(event)) return <CasinoEvent s={s} play={play} event={event} />;
     const item = shownItem(event);
     if (item === undefined) return null;
     return (
       <section className={`gb-card gb-moment ${event.type}`} data-testid="moment" data-event={event.type}>
-        {event.type === 'contest' && <p className="gb-simulated">Simulated result. No game was played.</p>}
+        {event.type === 'contest' && <p className="gb-simulated">{SIMULATED}</p>}
         <h2>{eventText(s, event)}</h2>
         {item !== null && ['use', 'buy', 'gain', 'snatch'].includes(event.type) && <p>{ITEMS[item].text}</p>}
       </section>
@@ -34,7 +36,7 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
       </section>
     );
   }
-  return null;
+  return <CasinoChoice s={s} play={play} />;
 }
 
 /** The item an event is about, null for a free one that stays secret, or undefined if it needs no card of its own. */

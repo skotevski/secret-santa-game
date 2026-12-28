@@ -107,12 +107,6 @@ export function tierOf(id: ItemId): 0 | 1 | 2 | null {
 /** Late items. Anyone getting one is announced, even when it was free. */
 export const isPowerful = (id: ItemId): boolean => tierOf(id) === 2;
 
-/**
- * Items that can't do anything yet, so no shop sells them and no draw offers them. Safety Net needs the casino,
- * which is part of Stage 5: empty this list then.
- */
-export const NOT_YET: readonly ItemId[] = [ITEM.safetyNet];
-
 export const ITEM_RULES = {
   bagSize: 3,
   /** Rounds between new shelves. */

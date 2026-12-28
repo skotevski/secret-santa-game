@@ -86,7 +86,7 @@ function Sign({ id }: { id: keyof typeof SIGNS }) {
       <text x={sign.x} y={sign.y + 7}>
         {casino ? 'CASINO' : 'SHOP'}
       </text>
-      <title>{casino ? `${STOP_NAMES[id]}, opens in a later stage` : STOP_NAMES[id]}</title>
+      <title>{STOP_NAMES[id]}</title>
     </g>
   );
 }

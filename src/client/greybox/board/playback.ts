@@ -42,6 +42,12 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
       return event.result === 'bought' ? { ...paid(-event.price), stars: add(scene.stars, team, 1), star: { site: event.site, price: event.nextPrice, next: null } } : scene;
     case 'coins':
       return { ...scene, coins: event.changes.reduce((list, c) => add(list, c.team, c.coins), scene.coins) };
+    case 'wager':
+    case 'refund':
+    case 'ticket':
+      return { ...scene, coins: add(scene.coins, event.team, event.coins) };
+    case 'starWager':
+      return { ...scene, stars: add(scene.stars, event.team, event.stars) };
     case 'stars':
       return { ...scene, stars: event.changes.reduce((list, c) => add(list, c.team, c.stars), scene.stars) };
     default:
@@ -129,6 +135,6 @@ export function usePlayback(s: MatchPublicState, { reduced = false, frames }: { 
 /** A team's coins and stars as far as the board has shown why they changed. */
 export const shownTotals = ({ scene }: Playback, team: number): { coins: number; stars: number } => ({ coins: scene.coins[team], stars: scene.stars[team] });
 
-/** Items a pawn carries, counting a Payday or Rain Boots until the board has shown it being used. */
+/** Items a pawn carries, counting a Payday, Rain Boots or Safety Net until the board has shown it being used. */
 export const shownItems = (s: MatchPublicState, { pending }: Playback, pawn: number): number =>
-  s.teams[pawn >> 1].pawns[pawn & 1].items + (s.turn?.pawn === pawn ? pending.filter((e) => e.type === 'land' && e.item !== null).length : 0);
+  s.teams[pawn >> 1].pawns[pawn & 1].items + (s.turn?.pawn === pawn ? pending.filter((e) => (e.type === 'land' && e.item !== null) || e.type === 'refund').length : 0);

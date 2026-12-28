@@ -1,4 +1,5 @@
 import { KINDS, LEVER_NAMES, routeName, STOP_NAMES } from '../../shared/board';
+import { CASINO_GAMES, type CasinoDoor } from '../../shared/casino';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ItemType } from '../../shared/items';
 import { pawnLetter, type MatchDecision, type MatchPublicState, type MatchThreat } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
@@ -10,7 +11,18 @@ export const TYPE_TEXT: Record<ItemType, string> = { active: 'You use it', passi
 
 export const itemName = (id: ItemId | null): string => (id === null ? 'an item' : ITEMS[id].name);
 export const pawnName = (s: MatchPublicState, pawn: number): string => `${s.teams[pawn >> 1].name}’s pawn ${pawnLetter(pawn)}`;
-export const coinsText = (n: number): string => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+/** With a real minus sign, since a team can owe coins. */
+export const signless = (n: number): string => (n < 0 ? `−${-n}` : String(n));
+export const coinsText = (n: number): string => `${signless(n)} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
+export const starsText = (n: number): string => `${n} ${n === 1 ? 'star' : 'stars'}`;
+export const SIMULATED = 'Simulated result. No game was played.';
+
+/** What taking the casino road commits a team to. */
+export function doorText({ credit, least, most }: CasinoDoor, who = 'You'): string {
+  if (credit) return `One bet on credit, of ${most === 1 ? '1 coin' : `1 to ${most} coins`}. Losing it means owing more.`;
+  return least === most ? `${who} have to bet everything: ${coinsText(least)}.` : `${who} have to make at least one bet, of ${coinsText(least)} or more.`;
+}
+
 
 /** Each kind of decision: as a subject, and as what someone is doing. */
 const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> = {
@@ -21,6 +33,12 @@ const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> =
   shop: { the: 'The shop visit', doing: 'at the shop' },
   item: { the: 'The free item', doing: 'picking a free item' },
   defend: { the: 'The defence', doing: 'deciding whether to defend' },
+  wager: { the: 'The casino bet', doing: 'betting at the casino' },
+  invite: { the: 'The star wager', doing: 'deciding whether to bet a star' },
+  vault: { the: 'The star wager', doing: 'picking a vault' },
+  swap: { the: 'The star wager', doing: 'deciding whether to change vaults' },
+  again: { the: 'The star wager', doing: 'deciding whether to bet one more star' },
+  credit: { the: 'The bet on credit', doing: 'deciding on a bet on credit' },
 };
 export const decisionWords = (d: MatchDecision) => DECISIONS[d.kind];
 
@@ -122,6 +140,26 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       return event.item === ITEM.gust ? `${pawnName(s, event.moves[0].pawn)} is blown ${event.path.length} ${event.path.length === 1 ? 'step' : 'steps'} back` : event.item === ITEM.portal ? `${who} jumps through the Portal` : 'They swap places';
     case 'signal':
       return 'The star moves!';
+    case 'casino':
+      if (event.what === 'shut') return `${team} has nothing to bet, so ${who} walks past the casino`;
+      return event.what === 'leave' ? `${who} leaves the casino` : `${who} goes into the casino${event.credit ? ' to bet on credit' : ''}`;
+    case 'casinoGame':
+      return `The game is ${CASINO_GAMES[event.game].name}`;
+    case 'invite':
+      return `${who} is invited to bet a star instead!`;
+    case 'wager': {
+      const by = s.teams[event.team].name;
+      if (!event.coins) return `${by} gets the ${coinsText(event.stake)} back`;
+      return event.coins > 0 ? `${by} wins ${coinsText(event.coins)}!` : `${by} loses ${coinsText(-event.coins)}`;
+    }
+    case 'opened':
+      return event.prize ? `Vault ${event.vault + 1} had the stars!` : `Vault ${event.vault + 1} is empty`;
+    case 'starWager':
+      return event.stars > 0 ? `${team} wins ${starsText(event.stars)}!` : `${team} loses a star`;
+    case 'refund':
+      return `${itemName(ITEM.safetyNet)}: ${team} gets ${coinsText(event.coins)} back`;
+    case 'ticket':
+      return event.coins ? `${team}’s free casino ticket wins ${coinsText(event.coins)}!` : `${team}’s free casino ticket wins nothing`;
   }
   return '';
 }

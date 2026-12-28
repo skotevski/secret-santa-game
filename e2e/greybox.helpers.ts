@@ -15,11 +15,12 @@ export interface GreyboxPhone {
 }
 
 /** The TV's line while it waits for the player whose turn it is. */
-const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way)| rolled \d+: | is at the .* shop$| picks a free item$)/;
+const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet)| rolled \d+: | is at the .* shop$| picks a free item$)/;
 
-type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk';
-/** The button that changes nothing, for each kind of choice except a road. */
-const NOTHING: Record<Exclude<Stop, 'route'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk' };
+const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] as const;
+type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk' | (typeof CASINO)[number];
+/** The button that changes nothing, or as little as it can, for each kind of choice except a road or a bet. */
+const NOTHING: Record<Exclude<Stop, 'route' | 'wager'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk', invite: 'decline-star', vault: 'vault-1', swap: 'keep-vault', again: 'stop-stars', credit: 'credit-1' };
 
 /** A real greybox server in its own process, so tests can stop and restart it like the host's laptop. */
 export class Greybox {
@@ -170,7 +171,7 @@ export class Greybox {
   async finishTurn(name: string, { stopAt, towards }: { stopAt?: Stop; towards?: SpaceId } = {}): Promise<boolean> {
     const page = this.phone(name);
     const [roll, end] = ['roll', 'end-turn'].map((id) => page.getByTestId(id));
-    const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk'];
+    const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk', ...CASINO];
     const any = kinds.reduce((found, kind) => found.or(page.getByTestId(`${kind}-choice`)), roll.or(end));
     for (;;) {
       // Six steps, an item and a new star can take longer to show than the usual five seconds.
@@ -189,7 +190,9 @@ export class Greybox {
       const kind = kinds[shown.indexOf(true)];
       if (!kind) continue;
       if (stopAt === kind) return true;
-      const answer = kind === 'route' ? await this.road(page, towards) : page.getByTestId(NOTHING[kind]);
+      const leave = page.getByTestId('leave-casino');
+      const bet = async () => ((await leave.isVisible()) ? leave : page.getByTestId('wager-choice').getByRole('button').first());
+      const answer = kind === 'route' ? await this.road(page, towards) : kind === 'wager' ? await bet() : page.getByTestId(NOTHING[kind]);
       const left = await page.getByTestId(`${kind}-choice`).elementHandle();
       await answer.click();
       // The next question can be of the same kind, so wait for this one to go.
@@ -206,6 +209,50 @@ export class Greybox {
     }
     throw new Error(`nobody reached a ${stopAt} choice`);
   }
+}
+
+/** The smallest phone the game has to fit. */
+export const PHONE = { width: 320, height: 568 };
+
+/** A match in a prepared test situation, at the first turn. */
+export async function openScenario(game: Greybox, scenario: string, names = ['Ana', 'Ben', 'Cy', 'Dot'], phone = PHONE): Promise<Page> {
+  await game.kill();
+  game.scenario = scenario;
+  await game.start();
+  const tv = await game.openTv();
+  await game.join(names, phone);
+  await game.toRoundOne();
+  await expect(tv.getByTestId('scenario')).toHaveText(`Test: ${scenario}`);
+  return tv;
+}
+
+/** Everyone of the same team as `name`, and everyone else. */
+export async function split(game: Greybox, name: string): Promise<{ mate: string; rivals: string[] }> {
+  const mate = (await game.phone(name).locator('.gb-my-team').innerText()).match(/ with (.+)$/)![1];
+  return { mate, rivals: game.phones.map((p) => p.name).filter((n) => n !== name && n !== mate) };
+}
+
+/** Everything this page was ever sent, as text. */
+export function listen(page: Page): string[] {
+  const heard: string[] = [];
+  page.on('websocket', (ws) => ws.on('framereceived', (f) => void heard.push(String(f.payload))));
+  return heard;
+}
+
+/** Nothing sticks out sideways, and these are on screen or can be scrolled to in full. */
+export async function fits(page: Page, ids: string[]): Promise<void> {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  // No item's text runs under its button or out of its card.
+  expect(await page.locator('.gb-item, .gb-item > div').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+  for (const id of ids) {
+    const at = page.getByTestId(id).first();
+    await at.scrollIntoViewIfNeeded();
+    const box = (await at.boundingBox())!;
+    expect(box.x, id).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, id).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await at.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)), id).toBeGreaterThanOrEqual(13);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 export const test = base.extend<{ game: Greybox }>({

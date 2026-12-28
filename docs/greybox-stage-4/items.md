@@ -2,12 +2,12 @@
 
 Names, prices, shelves and stock come from the approved trial catalogue and haven't changed. The code is in [`items.ts`](../../src/shared/items.ts), [`powers.ts`](../../src/engine/powers.ts) and [`shop.ts`](../../src/engine/shop.ts).
 
-**27 items work in full, 2 work with a made-up contest result, and 1 is held back.**
+**27 items work in full and 2 work with a made-up contest result. The last one, Safety Net, came with the casino.**
 
 | Status | Items |
 | --- | --- |
 | **Temporary result** | Heist Contract (its star theft) and Star Challenge. Everything around the contest is real: who can be targeted, what it costs, how to defend and what changes hands. Only who wins is made up. The TV says "Simulated result. No game was played." |
-| **Held back** | Safety Net only works at the casino, which is Stage 5. No shop sells it and no Item space offers it. |
+| **Added in Stage 5A** | Safety Net only works at the casino. The [casino reference](../greybox-stage-5a/casino.md#safety-net) covers it. |
 
 ## Where and when
 
@@ -59,7 +59,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | Rain Boots | 4 | Early | Passive | Own next Red space | It costs nothing. | Next turn, or a Red space this walk can end on |
 | Payday | 7 | Early | Passive | Own next Blue space | 6 more coins, never doubled. | Next turn, or a Blue space this walk can end on |
 | Time Capsule | 5 | Middle | Active | Own team | Puts away 5 more coins. Pays 15 four rounds later, of which 10 count as income. | Five rounds left |
-| Safety Net | 7 | Middle | Reactive | Casino loss | **Held back until Stage 5.** | |
+| Safety Net | 7 | Middle | Reactive | Casino loss | [Half a casino loss back](../greybox-stage-5a/casino.md#safety-net), rounded down | |
 | Star Compass | 9 | Middle | Active | Own team | Privately shows the next star until the current one is sold. | Next turn |
 | Counterfeit Coin | 10 | Late | Reactive | Own star purchase | Half price, rounded up. 25% chance of being caught: pay up to 5 coins and miss the star. | Next turn, or the star on this walk with enough coins left |
 | Remote Lever | 13 | Late | Active | Any unlocked lever | Pulls it from anywhere, after the usual comparison. Locks it for the round. Sets off a trap. | Next turn |

@@ -1479,7 +1479,13 @@ No prices, stock, chances or limits changed. The [item table](greybox-stage-4/it
 - **Q375 A · Several teams can trap the same lever.** The traps wait in the order they were set, and each pull sets off only the oldest. A Shield uses up only that one. A team can have one trap waiting on a lever. Rivals' traps never change which levers a team can choose, so owners, places and how many are waiting stay secret. Not chosen: B the new trap replaces the old one, C the new trap does nothing, D a refund, which would reveal the trap.
 - **Q254, applied more exactly.** Shops and Item spaces also look at what the last walk can still reach, what the team can still pay for on it and which rivals still move. The [item table](greybox-stage-4/items.md#the-last-turns) lists the differences from Round 39.
 
-**Open.** Nothing. The next question is Q376.
+## Stage 5A · Q376 and Q377
+
+- **Q376 A · A Safety Net pays at once.** Coins from a refund arrive as soon as the net is used, so the team can bet them again in the same visit, and an all-in loss doesn't have to end it. Not chosen: B the refund arrives as the visit ends. That matches the Round 39 simulation, which therefore had slightly less casino play than the game now allows.
+
+- **Q377 A · A Safety Net is decided with the bet.** The player privately ticks it before betting, and it pays only if the bet loses. The review of Stage 5A found that stopping after a loss, which only happened with a net in the team, gave the net away. The stake is known beforehand, so deciding early costs the player nothing. A teammate's net has to be passed over before the bet. Not chosen: B every team stops after every loss, which adds a press to many visits. C the net is always used on the first loss, which takes the choice away. D hide it only when another bet follows, which leaves part of the leak.
+
+**Open.** Nothing. The next question is Q378.
 
 **Placeholders, not decisions.** The Heist defence uses 17.5% and the Star Challenge 50%, as in Round 39, until their contests exist. Safety Net isn't sold before the casino.
 
