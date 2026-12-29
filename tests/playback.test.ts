@@ -8,9 +8,10 @@ import { MatchEngine } from '../src/engine/match';
 import { choiceId } from '../src/engine/play';
 import type { MatchState } from '../src/engine/match';
 import { BET_RULES } from '../src/shared/betting';
+import { AUCTION_RULES } from '../src/shared/boss';
 import { MATCH_RULES, type MatchPublicState } from '../src/shared/match';
 import { eventMs, playbackMs, SETTLE_MS } from '../src/shared/turnEvents';
-import { closeBetting } from './table';
+import { closeAuction, closeBetting } from './table';
 
 let ids = 0;
 const host = (m: MatchEngine, command: object) => m.hostCommand({ commandId: `h${++ids}`, command }, m.clock);
@@ -38,6 +39,7 @@ const move = (m: MatchEngine, option?: string) => {
   const s = m.publicState();
   const { turn, choice, phase, round } = s;
   if (phase === 'scheduledGame') return host(m, { type: 'finishRound', round });
+  if (choice?.kind === 'reel') return phone(m, choice.playerId, { type: 'stopReel', reelId: choiceId(m.checkpoint().play!), at: m.clock });
   if (choice) return phone(m, choice.playerId, { type: 'answer', choiceId: choiceId(m.checkpoint().play!), option: option ?? (choice.kind === 'star' ? 'buy' : choice.kind === 'lever' ? 'pull' : towardsStar(s)) });
   return phone(m, turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
 };
@@ -100,6 +102,11 @@ describe('nothing can be done until the move has been shown', () => {
             // Time to bet starts once everything has been shown, and nobody has to do anything.
             expect(m.publicState().endsAt).toBe(m.clock + BET_RULES.windowMs);
             closeBetting(m);
+            continue;
+          }
+          if (m.publicState().phase === 'auction') {
+            expect(m.publicState().endsAt).toBe(m.clock + AUCTION_RULES.windowMs);
+            closeAuction(m);
             continue;
           }
           const at = m.clock;
@@ -215,6 +222,7 @@ describe('what the screens show', () => {
         }
         show(m);
         if (m.publicState().phase === 'betting') closeBetting(m);
+        else if (m.publicState().phase === 'auction') closeAuction(m);
         else move(m);
       }
     }

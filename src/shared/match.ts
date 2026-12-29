@@ -1,6 +1,8 @@
 import type { MatchPrivateBetting, MatchPublicBetting, Outcome, Skill } from './betting';
 import type { BoardState, LeverId, SpaceId } from './board';
+import type { BossDecision, MatchPrivateAuction, MatchPublicAuction } from './boss';
 import type { CasinoDoor, CasinoGame } from './casino';
+import type { ChanceDecision } from './chance';
 import type { EncounterDecision } from './encounters';
 import type { ItemId, ShopId } from './items';
 import type { TurnEvent } from './turnEvents';
@@ -12,7 +14,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-16',
+  version: 'greybox-17',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -109,6 +111,8 @@ export type MatchPhase =
   | 'choice'
   /** Spectators may bet on a contest that is about to be played, and then see everyone's bets. */
   | 'betting'
+  /** Every team bids in a Boss Auction. */
+  | 'auction'
   | 'handoff'
   /** The result of the game that ends a round. */
   | 'scheduledGame'
@@ -135,7 +139,9 @@ export type MatchDecision =
   /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
   | { kind: 'defend'; threat: MatchThreat }
   | CasinoDecision
-  | EncounterDecision;
+  | EncounterDecision
+  | BossDecision
+  | ChanceDecision;
 
 /** Decisions at the casino that everyone may follow. */
 export type CasinoDecision =
@@ -198,6 +204,8 @@ export interface BagItem {
  * - rival: `pick/<team>` or `spin`; stake: `stake/<kind>`; raise: `raise/<coins>` or `keep`; reply: `accept` or `keep`
  * - solo: `standard` or `hard`; places: `swap` or `leave`; remote: `pull/<lever>` or `leave`
  * - room: `swap/<uid>` to throw that copy out for the prize, `take` once there is room, or `leave`
+ * - bossCard: `pick/<card>`; bossSwitch: `keep`, or `pick/<card>` for one that is still hidden
+ * - nominate: `name/<player>`; reel: none, because it takes a `stopReel`
  */
 export type MatchQuestion = { options: string[] } & (
   | { kind: 'star'; price: number; half: number | null }
@@ -210,6 +218,8 @@ export type MatchQuestion = { options: string[] } & (
   /** A teammate wants to pass this on, and the bag it would go into is full. */
   | { kind: 'transfer'; item: ItemId; from: number }
   | CasinoDecision
+  | BossDecision
+  | ChanceDecision
   | Exclude<EncounterDecision, { kind: 'room' }>
   /** The item that was won, and the pawn it would go to. */
   | (Extract<EncounterDecision, { kind: 'room' }> & { item: ItemId; to: number })
@@ -221,12 +231,13 @@ export type MatchQuestion = { options: string[] } & (
  * - decision: the one in `MatchPublicState.choice`
  * - team: something between teammates. What it is stays on the team's own phones.
  * - contest: they are about to play one, and time to bet stands still. The host may go on without them (Q330 A).
+ * - auction: nobody on their team is connected, and time to bid stands still. The host may go on without them (Q388 A).
  *
  * For a decision, or something in a team, the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
  */
 export interface MatchRecovery {
   playerId: PlayerId;
-  what: 'openingRoll' | 'roll' | 'decision' | 'team' | 'contest';
+  what: 'openingRoll' | 'roll' | 'decision' | 'team' | 'contest' | 'auction';
   /** Teammates who are connected. */
   helpers: PlayerId[];
   allowed: boolean;
@@ -250,6 +261,10 @@ export type MatchPlayerCommand =
   /** Places a bet, or replaces the one this player has. If it is refused, the earlier one stands. */
   | { type: 'bet'; bettingId: string; outcome: Outcome; amount: number }
   | { type: 'cancelBet'; bettingId: string }
+  /** Sets the team's one bid in a Boss Auction. The last one the match accepts from any teammate counts. */
+  | { type: 'bid'; auctionId: string; amount: number }
+  /** Stops a reel. `at` is when it was pressed, on the match's clock, so the entry is the one the player saw. It never says which entry. */
+  | { type: 'stopReel'; reelId: string; at: number }
   | { type: 'endTurn'; turnId: number };
 
 export type MatchHostCommand =
@@ -277,6 +292,8 @@ export type MatchHostCommand =
    * drops out later, is still waited for. It ends when a player is back.
    */
   | { type: 'playWithout'; bettingId: string; playerIds: PlayerId[] }
+  /** Q388 A: lets time to bid run on while these players are disconnected. Their teams' last bids stand. */
+  | { type: 'bidWithout'; auctionId: string; playerIds: PlayerId[] }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
@@ -293,8 +310,12 @@ export interface MatchPublicPawn {
   tripwire: boolean;
   /** The rival team that chooses its next fork. */
   detour: number | null;
-  /** The rival pawn that gets up to three steps of its next roll. */
+  /** The pawn that gets up to three steps of its next roll: a rival's, or the team's own other one (Borrowed Time). */
   drain: number | null;
+  /** A Boss Auction caps its next roll. */
+  slowed: boolean;
+  /** The Trickster turns its next roll around. */
+  backwards: boolean;
 }
 
 /** The board and the race as everyone sees them at one moment. */
@@ -302,10 +323,14 @@ export interface BoardScene {
   board: BoardState;
   /** By pawn id. */
   pawns: SpaceId[];
+  /** `price` is what it costs now, with any Price Surge. */
   star: { site: SpaceId; price: number; next: SpaceId | null };
   /** By team. */
   coins: number[];
   stars: number[];
+  /** Effects on the whole table, each through turn `until`. */
+  surge: { until: number } | null;
+  bounty: { marked: number[]; until: number } | null;
 }
 
 export interface MatchPublicTeam {
@@ -319,6 +344,8 @@ export interface MatchPublicTeam {
   coins: number;
   stars: number;
   pawns: MatchPublicPawn[];
+  /** It has to walk past the next shop. */
+  missesShop: boolean;
   /** Members in the order they take turns. Empty until the opening rolls are done. */
   controllers: PlayerId[];
   /** Pawns in the order they move, starting in round 1. Empty until the opening rolls are done. */
@@ -379,8 +406,13 @@ export interface MatchPublicState {
   /** Whether Blue and Red count double this round. */
   doubled: boolean;
   board: BoardState | null;
-  /** `next` is the queued site, and stays null until a pawn comes close enough to reveal it. */
-  star: { site: SpaceId; price: number; next: SpaceId | null } | null;
+  /**
+   * `next` is the queued site, and stays null until a pawn comes close enough to reveal it. `ordinary` is the price
+   * without a Price Surge, which is what every other stake goes by (Q253).
+   */
+  star: { site: SpaceId; price: number; ordinary: number; next: SpaceId | null } | null;
+  surge: BoardScene['surge'];
+  bounty: BoardScene['bounty'];
   turn: {
     turnId: number;
     team: number;
@@ -414,6 +446,8 @@ export interface MatchPublicState {
   choice: (MatchDecision & { playerId: PlayerId; playerIds: PlayerId[]; pawn: number; cover: boolean }) | null;
   /** Bets on the contest that is about to be played, from when they open until the result. */
   betting: MatchPublicBetting | null;
+  /** A Boss Auction, while bids are open. */
+  auction: MatchPublicAuction | null;
   /** What each shop has out. Everyone can look at any time. */
   shops: { shop: ShopId; items: { item: ItemId; left: number | null }[] }[];
   /** The round in which the shelves change next, or null if they won't again. */
@@ -449,6 +483,8 @@ export interface MatchPrivateState {
   sending: { choiceId: string; item: ItemId; playerId: PlayerId } | null;
   /** This player's bet, while bets are open and they may make one. */
   bet: MatchPrivateBetting | null;
+  /** The team's bid, while a Boss Auction is open. */
+  auction: MatchPrivateAuction | null;
   /** What only this team knows. */
   secrets: {
     /** Where the next star will be, from a Star Compass. */

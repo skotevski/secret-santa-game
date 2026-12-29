@@ -1279,7 +1279,7 @@ describe('whole matches with Duels and Solo challenges', () => {
     while (t.pub.phase !== 'finished') {
       t.show();
       const by = t.pub.players.find((p) => t.me(p.id).choice)?.id;
-      if (!by) {
+      if (!by || t.pub.choice?.kind === 'reel') {
         t.step();
         continue;
       }

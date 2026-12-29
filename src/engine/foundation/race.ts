@@ -1,4 +1,4 @@
-import { afterPull, distancesTo, exitsFrom, initialBoard, OPENING_STAR_SITES, STAR_SITES, START, type BoardState, type LeverId, type SpaceId } from '../../shared/board';
+import { afterPull, distancesTo, exitsFrom, initialBoard, OPENING_STAR_SITES, SPACES, STAR_SITES, START, type BoardState, type LeverId, type SpaceId } from '../../shared/board';
 import { rule } from './errors';
 import { stream, type StreamState } from './streams';
 
@@ -70,6 +70,17 @@ export function stepBack(race: Race, pawn: number): boolean {
   rule(trail.length > 1, 'no_trail');
   trail.pop();
   race.pawns[pawn] = trail.at(-1)!;
+  return preview(race);
+}
+
+/** Every space with an arrow to where this pawn stands, as the board is now. */
+export const waysBack = ({ board, pawns }: Race, pawn: number): SpaceId[] => SPACES.filter((from) => exitsFrom(board, from).includes(pawns[pawn]));
+
+/** One step against an arrow, for a pawn whose own path is used up. Returns whether the queued star just appeared. */
+export function stepInto(race: Race, pawn: number, to: SpaceId): boolean {
+  rule(waysBack(race, pawn).includes(to), 'illegal_step');
+  race.pawns[pawn] = to;
+  race.trails[pawn] = [to];
   return preview(race);
 }
 

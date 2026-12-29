@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, face Duels and Solo challenges, and bet on everyone else's.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, face Duels and Solo challenges, bet on everyone else's, and meet the Boss, the Trickster and Chance.
 
 ## Start it
 
@@ -42,17 +42,23 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Duels.** Landing on a crossed-swords space starts one. Pick a rival or spin for one, then see what it is for. For coins, either side can propose one raise. One player speaks for each side. Losing can put a team in debt, which brings one bet on credit. [All the rules](greybox-stage-5b/encounters.md).
 - **Solo challenges.** The player who landed plays alone for coins, an item or extra steps. Now and then there is a hard version: twice the prize, but losing costs 5 coins.
 - **Betting on the others.** When you aren't in a Duel, a Solo challenge or a Star Challenge, you have ten seconds to bet on who wins. Press a stake to bet, press another one to change it, or take it back. Your team shares its coins, but each of you picks alone. Rivals learn nothing until betting closes. [All the rules and rates](greybox-stage-5c/betting.md).
+- **The Boss.** Pick one of the hidden cards. Then another one opens, and you can keep yours or change. Most of them hurt, and nothing you carry protects you. One is a free star.
+- **Boss Auction.** Every team has 15 seconds for one secret bid, and anyone on the team can change it. The lowest bid keeps its coins but gets a hidden penalty. All the others pay.
+- **Trickster.** A wheel decides, and nobody has to press anything.
+- **Chance.** Whoever lands there stops two reels by pressing at the right moment. They say which team starts and what it does. That team names one of its players to stop the last reel, for the other team. Yours may not be involved at all. [All the rules of the four](greybox-stage-5d/spaces.md).
+- **Lasting effects.** The TV shows a **Price Surge** or a **Bounty** above the scores for as long as it runs.
 - **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
 - **Attacks.** The TV shows who is attacked. That team has five seconds to defend on the phone. If nobody answers, the attack lands and the item is kept. The pause is always the same, so it never shows who could have defended.
 - **Secrets.** Rivals see how many items you hold, not which. Purchases are announced to everyone. Setting a trap on a lever isn't announced. Several teams can trap the same lever without knowing it. Each pull sets off the oldest trap, and the others wait.
 - **Timing.** Phones ask only once the TV has shown the move, whatever their motion settings.
-- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag, casino bet, Duel, Solo challenge or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
+- **Missing player.** The game waits. The host can roll for them, or let a connected teammate answer one question: a star, road, lever, shop, free item, full bag, casino bet, Duel, Solo challenge, Boss card, reel or item after the roll. The next question needs a new press, even in the same shop. If the player comes back first, the question is theirs again.
 
 | Works now | Placeholder for now |
 | --- | --- |
-| Blue, Red, Item, Duel and Solo spaces | Every other symbol. Landing there does nothing. |
+| Blue, Red, Item, Duel, Solo, Boss, Trickster and Chance spaces | Lucky, Unlucky and Event spaces. Landing there does nothing. |
+| Boss Auctions, Price Surge and Bounty | Who gets through Survival. The TV says it was simulated. |
 | Stars, levers, forks and overpasses | Who wins a Duel or a Solo challenge. The TV says it was simulated. |
 | Duel stakes, raises, debt and free tickets | Which skill a contest or round game tests. Both screens call it temporary. |
 | Betting on other teams' contests | How likely each side is to win, before any results count |
@@ -104,6 +110,19 @@ npm run greybox -- --scenario shops --fresh
 | `bet-odds` | As `solo` for coins, with made-up earlier results, so the rates of the second challenge move. |
 | `bet-duel` | The same for Duels. Needs three teams, so five players or more. |
 | `bet-star` | Every team has a star and a Star Challenge. Needs three teams for bets. |
+| `new-spaces` | One step from the Boss, the Trickster and Chance in turn, left to luck |
+| `boss-peek` | Pick card 1, and the free star opens. Nobody can have it. |
+| `boss-…` | Card 1 is the one you name: `redistribute`, `robbery`, `tax`, `survival`, `shuffle`, `surge`, `bounty`, `donation`, `purge`, `auction` or `gift` |
+| `auction-…` | Card 1 is the auction, with this penalty: `coins`, `half`, `item`, `star`, `rolls`, `shop` or `nothing` |
+| `auction-ties` | If nobody bids, two tosses settle nothing before a third |
+| `auction-broke` | The first team has 4 coins, and the second owes 3 |
+| `trick-…` | The wheel stops on this one: `trade`, `bags`, `reverse`, `mystery`, `give`, `lever`, `signal`, `crossed`, `borrow`, `coins` or `boost`. Take the right-hand road. |
+| `trick-nothing` | A match of one round without coins. The wheel can do nothing. |
+| `lasting` | A match of three rounds. A Price Surge, a Bounty and doubled spaces run together, and the first two end in turns 2 and 3. |
+| `chance` | Every team is one step from Chance, with coins, stars and items |
+| `chance-rare` | As `chance`, and the first exchange reel includes the swap of all stars |
+| `chance-nothing` | Nobody has anything to exchange |
+| `last-spaces` | A match of one round. Teams land on the Boss, the Trickster and Chance. |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
 
@@ -112,6 +131,54 @@ The TV shows a yellow **Test** label all match. These matches save in their own 
 Automated browsers have covered these steps, but nobody has confirmed them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
+
+### Stage 5D checks
+
+About 70 minutes with four phones, and 25 more with two extra players. That is an estimate from the number of steps. Start each scenario with the command above and choose **10 rounds**, unless it sets its own. The die shows 1 in round 1. For the Boss, pick **card 1** and keep it. For the Trickster, take the right-hand road.
+
+**The Boss**
+
+- [ ] **BN. Keep or switch** (`boss-peek`). Pick card 1. The free star should open, and nobody can take it. Does everyone on the couch understand what was picked, what opened and what is still hidden? Did it get a reaction?
+- [ ] **BO. A free star** (`boss-gift`). Keep card 1. The first team should have one more star, and the star on the board should stay at the same price.
+- [ ] **BP. Price Surge** (`boss-surge`). The star should show 30 coins and four more rounds. The second team buys it for 30. The surge should end at once, and the next star should cost 17.
+- [ ] **BQ. Bounty** (`boss-bounty`). The first team should be marked next to the star price and on its own score card. The second team rolls into a Duel against it. If it wins, 10 extra coins should come from the bank. Can people say who is marked, and for how long, without asking?
+- [ ] **BR. Survival** (`boss-survival`). Both teams should see whether they got through. Each one that failed should lose 8 coins once, not once for each player. Is it clear that the result was made up?
+- [ ] **BS. The other cards** (`boss-shuffle`, `boss-redistribute`, `boss-donation`, `boss-purge`). Play one turn of each. Could everyone say who gained and who lost?
+
+**The auction**
+
+- [ ] **BT. One bid for two** (`auction-coins`). Both phones of a team change the bid. Both should always show the same one, with the name of whoever set it. Watch the TV and the other team's phones: nothing there should move. Were 15 seconds enough to agree?
+- [ ] **BU. The reveal** (`auction-coins`). The lowest bid should keep its coins and lose up to 15 as the penalty. The other team should pay its bid once.
+- [ ] **BV. Nobody bids** (`auction-ties`). The TV should toss three times. Is it exciting or just long?
+- [ ] **BW. Lose one phone, then the whole team** (`auction-half`). Turn on airplane mode on one phone. The clock should run on. Turn it on for the partner too. Now the clock should stop, and the TV should name both. Bring one back, and it should go on. In a second try, press **Go on without them**. Their last bid should count.
+- [ ] **BX. Restart** (`auction-item`). Bid on both teams, then stop the server and start it again without `--fresh`. After **Continue**, both bids should be there, and the time within about a second.
+- [ ] **BY. A shut shop and slow pawns** (`auction-shop`, `auction-rolls`). Play on for two rounds. The losing team should walk past its next shop once, or roll 3 at most once with each pawn. Did they remember why?
+
+**The Trickster**
+
+- [ ] **BZ. The wheel** (`trick-reverse`, `trick-borrow`, `trick-trade`, `trick-signal`). Can everyone see what happened, and does the team know what will happen on its next roll? Reverse should send the pawn backwards once.
+- [ ] **CA. A secret purchase** (`trick-mystery`). The team should pay 5 coins. Only its phones should name the item.
+- [ ] **CB. Nothing up its sleeve** (`trick-nothing`). Is the joke on the TV understood and long enough to read?
+
+**Chance.** With two teams there is no last reel, since only one team is left.
+
+- [ ] **CC. Your timing counts** (`chance`). The player says out loud which entry they are aiming for, then presses. The reel should stop on what their phone showed. Repeat with each phone, old and new. Write down how often they hit it. Is it too easy, too hard or unfair on one phone?
+- [ ] **CD. TV and phone.** While a reel runs, look at both. If the TV is visibly behind, note by how much, and try its game mode. The phone counts.
+- [ ] **CE. Reduced motion** (`chance`). A phone with reduced motion should show the same entries at the same pace. Check that nobody finds it unpleasant.
+- [ ] **CF. Pause and restart** (`chance`). Press **Pause** while a reel runs, then go on. It should continue from the same entry. Then stop the server during a reel and start it again. The same reel should run on after **Continue**.
+- [ ] **CG. Lose the player** (`chance`). Turn on airplane mode during a reel. Press **Let … answer**, and the teammate stops it. In a second try, bring the first phone back before that.
+- [ ] **CH. Nothing to exchange** (`chance-nothing`). The reels should run anyway, and then the TV should say that there is nothing to exchange.
+- [ ] **CI. Lasting effects run out** (`lasting`). The Bounty should end after the second turn and the surge after the third, unless someone buys the star. Is the TV still easy to read with all of it on?
+
+**With two extra players on the laptop.** Set up six players [as for Stage 5C](#stage-5c-checks), with both windows next to each other.
+
+- [ ] **CJ. Name someone** (`chance`). After the second reel, anyone of the first team should be able to name who stops the last one. Let someone on a phone be named. Is it clear whose moment it is?
+- [ ] **CK. Someone else's trouble** (`chance`). Try to get two teams that didn't land there. The team that landed should neither gain nor lose anything. Do people enjoy that, or feel left out?
+- [ ] **CL. Three bids** (`auction-star`). All three bids should open together, the lowest should lose a star or up to 10 coins, and both others should pay.
+- [ ] **CM. The rare swap** (`chance-rare`). Look for **Swap all stars** on the second reel and try to hit it. If you do, the two teams should swap all their stars.
+- [ ] **CN. Time them.** Time an auction, the Boss without one, the Trickster and Chance from landing to the end of the turn. When did attention drift?
+
+The browser windows check the rules and let one person play several seats. They say nothing about touch, Wi-Fi delay or timing on a phone, so repeat CC on real phones only.
 
 ### Stage 5C checks
 

@@ -319,7 +319,7 @@ function Wager({ s, me, choice, coins, disabled, onAnswer, forMate }: { s: Match
       </div>
     );
   const sizes = ['Small', 'Medium', 'Large'];
-  const ladder: number[] = stakeLadder(s.star!.price);
+  const ladder: number[] = stakeLadder(s.star!.ordinary);
   return (
     <div data-testid="wager-choice">
       {forMate}

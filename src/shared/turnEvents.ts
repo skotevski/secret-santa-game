@@ -1,8 +1,11 @@
 import type { Bet } from './betting';
 import type { LeverId, SpaceId, SpaceKind } from './board';
+import type { BossCard, OpenCard, Penalty, Toss } from './boss';
 import type { CasinoGame } from './casino';
+import type { Deal, Exchange, ReelName } from './chance';
 import type { Contest, Side, StakeKind } from './encounters';
 import type { ItemId, ShopId } from './items';
+import type { Trick } from './trickster';
 import type { PlayerId } from './types';
 
 /**
@@ -13,12 +16,13 @@ import type { PlayerId } from './types';
 export type TurnEvent =
   /**
    * `total` is the steps to walk: the die, plus `bonus`, no more than three if `capped`. `item` changed an earlier roll.
-   * `taken` steps are already off it, because a rival won them in a Duel.
+   * `taken` steps are already off it, because a rival won them in a Duel, or `lent` to the team's own other pawn. `slowed`
+   * says the cap comes from a Boss Auction, which leaves the die as it fell.
    */
-  | { type: 'roll'; face: number; bonus: number; capped: boolean; total: number; item: ItemId | null; taken?: number }
+  | { type: 'roll'; face: number; bonus: number; capped: boolean; total: number; item: ItemId | null; taken?: number; lent?: boolean; slowed?: boolean }
   | { type: 'route'; to: SpaceId }
   | { type: 'step'; to: SpaceId }
-  /** One step backwards with Reverse Gear. */
+  /** One step backwards with Reverse Gear, or because of the Trickster. */
   | { type: 'back'; to: SpaceId }
   /**
    * `coins` is what the team really gained or lost, after doubling and never going below zero. `item` is the
@@ -35,8 +39,8 @@ export type TurnEvent =
   | { type: 'star'; result: 'caught'; price: number }
   /** The queued star came into view. */
   | { type: 'preview'; site: SpaceId }
-  /** Passing a shop. `open` is false when there is nothing the team can buy. */
-  | { type: 'shop'; shop: ShopId; open: boolean }
+  /** Passing a shop. `open` is false when there is nothing the team can buy, or when it has to miss this one (`missed`). */
+  | { type: 'shop'; shop: ShopId; open: boolean; missed?: boolean }
   | { type: 'buy'; item: ItemId; price: number }
   /** A free item. Named only if it is a powerful one. */
   | { type: 'gain'; item: ItemId | null }
@@ -45,17 +49,17 @@ export type TurnEvent =
   /** A defender stopped what was coming. */
   | { type: 'block'; team: number; item: ItemId }
   | { type: 'trap'; lever: LeverId }
-  /** Coins that moved for another reason than the ones above. `why` is the item or contest behind it. */
+  /** Coins that moved for another reason than the ones above. `why` is what was behind it. */
   | { type: 'coins'; why: Cause; changes: { team: number; coins: number }[] }
-  /** Stars that changed hands because of an item or a Duel. */
+  /** Stars that came, went or changed hands without being bought. */
   | { type: 'stars'; why: Cause; changes: { team: number; stars: number }[] }
   /** The outcome of a contest that has no game yet, so it was made up. `won` is whether the attacker won it. `players` lists who played a Star Challenge. */
   | { type: 'contest'; item: ItemId; team: number; rival: number; won: boolean; players: PlayerId[] }
   /** An item changed bags. Named only if it is a powerful one. */
   | { type: 'snatch'; from: number; to: number; item: ItemId | null }
-  /** Pawns moved without walking. `path` is how a Gust pushed one back. Without an item, a Duel was won. */
-  | { type: 'warp'; item: ItemId | null; moves: { pawn: number; to: SpaceId }[]; path: SpaceId[] }
-  /** Star Signal moved the star that is for sale. */
+  /** Pawns moved without walking. `path` is how a Gust pushed one back. Without an item, a Duel was won, or `by` says whose doing it was. */
+  | { type: 'warp'; item: ItemId | null; moves: { pawn: number; to: SpaceId }[]; path: SpaceId[]; by?: 'boss' | 'trickster' }
+  /** The star that is for sale moved. */
   | { type: 'signal'; site: SpaceId }
   /** Going into the casino, coming out, or having to walk past because there is nothing to bet with. */
   | { type: 'casino'; what: 'enter' | 'leave' | 'shut'; team: number; credit: boolean }
@@ -100,11 +104,50 @@ export type TurnEvent =
   | { type: 'drain'; from: number; to: number }
   /** They have: `steps` of them now wait for the next roll of pawn `to`. */
   | { type: 'drained'; from: number; to: number; steps: number }
-  /** A Solo prize that waits for this pawn's next roll. */
-  | { type: 'steps'; pawn: number; steps: number };
+  /** Something good that waits for this pawn's next roll. */
+  | { type: 'steps'; pawn: number; steps: number }
+  /** The Boss dealt this many hidden cards. */
+  | { type: 'boss'; cards: number }
+  /** One was picked, and another opened blind. */
+  | { type: 'bossShown'; cards: number; picked: number; shown: OpenCard }
+  /** The decision is final and all cards are open. `first` is the one that was picked before that. */
+  | { type: 'bossCard'; faces: BossCard[]; first: number; picked: number }
+  /** Who got through. Simulated. */
+  | { type: 'survival'; teams: { team: number; through: boolean }[] }
+  /** The star costs `price` through turn `until`, unless someone buys it. */
+  | { type: 'surge'; until: number; price: number }
+  /** These teams are marked through turn `until`. */
+  | { type: 'bounty'; marked: number[]; until: number }
+  | { type: 'donation'; from: number; to: number; percent: number }
+  /** Each of these pawns lost an item for good. Which one is only its team's business. */
+  | { type: 'purge'; pawns: number[] }
+  /** A Boss Auction begins. */
+  | { type: 'auction' }
+  /** Every bid at once, by team. */
+  | { type: 'bids'; bids: number[] }
+  | { type: 'tosses'; tosses: Toss[]; loser: number }
+  /** What the lowest bidder gets. `fine` is what it pays instead, if the penalty has nothing to take. */
+  | { type: 'penalty'; team: number; penalty: Penalty; fine: number | null }
+  /** The next rolls of these pawns are capped. */
+  | { type: 'slowed'; pawns: number[] }
+  | { type: 'missShop'; team: number }
+  /** Where the Trickster's wheel stopped, and what happens. They differ when the first was impossible, and without `got` nothing in that group was possible. */
+  | { type: 'trickster'; spun: Trick; got: Trick | null }
+  | { type: 'backwards'; pawn: number }
+  /** Bags changed by a swap or a gift between teams. `items` is by how many. Only powerful items are named. */
+  | { type: 'bags'; whole: boolean; changes: { pawn: number; items: number }[]; named: { pawn: number; item: ItemId }[]; pawns: [number, number][] }
+  /** A pawn landed on Chance. */
+  | { type: 'chance'; deal: Deal }
+  /** A reel was stopped, or had only one entry. */
+  | { type: 'reel'; reel: ReelName; deal: Deal }
+  | { type: 'nominated'; deal: Deal }
+  /** What the two teams really exchange, if that isn't what the reel said, or null if nothing is possible. */
+  | { type: 'exchange'; deal: Deal; got: Exchange | null }
+  /** It had nothing to work on. */
+  | { type: 'fizzle'; card: BossCard };
 
-/** What moved coins or stars: an item, or a contest. */
-export type Cause = ItemId | 'duel' | 'solo';
+/** What moved coins or stars: an item, a contest or a space. */
+export type Cause = ItemId | 'duel' | 'solo' | 'boss' | 'bounty' | 'auction' | 'trickster' | 'chance';
 
 /** How long an event stays on screen. The rules use it too, so the end-of-turn countdown starts once the pawn has stopped. */
 export function eventMs(event: TurnEvent): number {
@@ -140,8 +183,10 @@ export function eventMs(event: TurnEvent): number {
     case 'ticket':
       return 2600;
     case 'trap':
-    case 'coins':
       return 1500;
+    case 'coins':
+      // Longer when there are more teams to read.
+      return 1500 + 250 * Math.max(0, event.changes.length - 2);
     case 'buy':
     case 'gain':
     case 'use':
@@ -168,7 +213,38 @@ export function eventMs(event: TurnEvent): number {
       // A spin needs time to run past every rival.
       return event.how === 'spun' ? 3400 : 2400;
     case 'left':
+    case 'fizzle':
       return 1400;
+    case 'boss':
+    case 'chance':
+    case 'auction':
+    case 'reel':
+      return 1800;
+    case 'nominated':
+    case 'slowed':
+    case 'missShop':
+    case 'backwards':
+    case 'purge':
+      return 2000;
+    case 'bossShown':
+    case 'surge':
+    case 'bounty':
+    case 'donation':
+    case 'bags':
+    case 'exchange':
+    case 'penalty':
+      return 2600;
+    case 'bossCard':
+    case 'survival':
+      return 3400;
+    case 'trickster':
+      // The wheel has to turn before it stops, and once more if it lands on something impossible.
+      return event.got === event.spun ? 4000 : 5200;
+    case 'bids':
+      return 2000 + 200 * event.bids.length;
+    case 'tosses':
+      // A tie can take any number of tosses. After a few, they go by faster.
+      return 1000 + 1200 * Math.min(4, event.tosses.length) + 300 * Math.max(0, Math.min(8, event.tosses.length - 4));
     case 'bets':
     case 'betsSettled':
       // Longer when there are more names to read.

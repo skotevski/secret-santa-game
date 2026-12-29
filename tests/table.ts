@@ -4,6 +4,7 @@ import { stream } from '../src/engine/foundation/streams';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import type { Outcome } from '../src/shared/betting';
+import { cellAt, CHANCE_RULES } from '../src/shared/chance';
 import { exitsFrom, SPACES, START, STOPS, type SpaceId } from '../src/shared/board';
 import type { ShopId } from '../src/shared/items';
 import type { TurnEvent } from '../src/shared/turnEvents';
@@ -15,6 +16,10 @@ export const ROSTERS: [number, boolean][] = [[3, false], [4, false], [5, false],
 /** Lets the time to bet run out, and the bets be shown, up to the result. Does nothing while no bets are open. */
 export function closeBetting(m: MatchEngine) {
   while (m.publicState().phase === 'betting') m.tick(m.publicState().endsAt!);
+}
+/** The same for a Boss Auction. */
+export function closeAuction(m: MatchEngine) {
+  while (m.publicState().phase === 'auction') m.tick(m.publicState().endsAt!);
 }
 
 /** One match in memory, with every accepted input kept as a journal would. */
@@ -129,6 +134,22 @@ export class Table {
     this.show();
     return this.try(id, { type: 'answer', choiceId: this.me(id).choice?.id, option });
   }
+  bid(id: string, amount: number) {
+    return this.try(id, { type: 'bid', auctionId: this.pub.auction?.id, amount });
+  }
+  /** Lets the time to bid run out, up to where the match needs somebody. */
+  closeAuction() {
+    if (this.pub.phase === 'auction' && this.pub.endsAt === null) this.host({ type: 'bidWithout', auctionId: this.pub.auction!.id, playerIds: this.pub.waitingFor });
+    closeAuction(this.m);
+  }
+  /** Stops the reel on this entry, by waiting until it shows. Without one it is stopped where it is. */
+  stop(result?: number) {
+    this.show();
+    const { choice } = this.pub;
+    if (choice?.kind !== 'reel') throw new Error('no reel is running');
+    while (result !== undefined && choice.reel.cells[cellAt(choice.reel, this.m.clock)] !== result) this.m.tick(this.m.clock + CHANCE_RULES.stepMs);
+    return this.try(choice.playerId, { type: 'stopReel', reelId: this.me(choice.playerId).choice!.id, at: this.m.clock });
+  }
   /** Lets the screens finish showing the move so far. */
   show() {
     // Once the bets have been shown, the result comes by itself and has to be shown too.
@@ -150,9 +171,11 @@ export class Table {
   step(option = towardsStar(this.pub)) {
     const { phase, turn, round } = this.pub;
     if (phase === 'scheduledGame') this.host({ type: 'finishRound', round });
+    else if (phase === 'choice' && this.pub.choice!.kind === 'reel') expect(this.stop()).toEqual({ ok: true });
     else if (phase === 'choice') this.answer(option);
     else if (phase === 'awaitRoll') this.roll();
     else if (phase === 'betting') this.closeBetting();
+    else if (phase === 'auction') this.closeAuction();
     else {
       this.show();
       this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
@@ -181,8 +204,13 @@ export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = 
     Object.assign(play.race.star, { site: star, next, revealed: false, waiting: [] });
     play.price = 15;
     play.ledger.cash.fill(cash);
-    // Duels and Solo challenges on the way here may have left something behind.
-    const { bags, bonus, drains } = play.inv;
+    // Duels, Solo challenges and the rest on the way here may have left something behind.
+    const { bags, bonus, drains, slowed, backwards, missShop } = play.inv;
+    slowed.fill(false);
+    backwards.fill(false);
+    missShop.fill(false);
+    play.surge = null;
+    play.bounty = null;
     bags.forEach((bag) => (bag.length = 0));
     bonus.fill(0);
     drains.fill(null);
@@ -258,6 +286,21 @@ export function anything(t: Table, seed: number, check: (t: Table) => void = () 
       const { uid, sends } = pick(bag.items);
       expect(t.try(id, { type: 'sendItem', turnId: s.turn!.turnId, from: bag.pawn, uid, sends })).toEqual({ ok: true });
       count(t.play.offer ? 'offer' : 'send');
+    } else if (s.choice?.kind === 'reel') {
+      // Any moment will do, within a few turns of the reel.
+      t.m.tick(t.m.clock + pick(Array.from({ length: 97 }, (_, i) => 131 * i)));
+      expect(t.stop()).toEqual({ ok: true });
+      count(`reel ${s.choice.reel.name}`);
+    } else if (s.phase === 'auction') {
+      // A few bids and changes by anyone, and then time runs out.
+      for (let n = active ? pick([0, 1, 2, 5, 9]) : 0; n > 0; n--) {
+        const { id, me } = pick(people);
+        expect(t.bid(id, pick([0, 1, 4, 9, me.auction!.most].filter((x) => x <= me.auction!.most)))).toEqual({ ok: true });
+        count('bid');
+        check(t);
+      }
+      t.m.tick(t.pub.endsAt!);
+      count('auction');
     } else if (asked.length) {
       const { id, me } = pick(asked);
       const { options, kind } = me.choice!;

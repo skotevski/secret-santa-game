@@ -1,4 +1,5 @@
 import { LEVER_NAMES, LEVERS, type LeverId, type SpaceId } from '../shared/board';
+import { AUCTION_RULES } from '../shared/boss';
 import { DUEL_RULES } from '../shared/encounters';
 import { isPowerful, ITEM, ITEM_RULES, ITEMS, type ItemId } from '../shared/items';
 import { MATCH_RULES, pawnLetter } from '../shared/match';
@@ -9,7 +10,7 @@ import { available, post } from './foundation/ledger';
 import { canPull, farSites, moveStar, pullLever, pushBack, warp } from './foundation/race';
 import { moveAt, nextMove, pairOf, type Move } from './foundation/schedule';
 import { stream } from './foundation/streams';
-import { ask, bagNote, beginEncounter, contestNow, controllerOf, currentMove, note, openContest, otherPawn, revealNext, sideOf, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
+import { ask, askingPrice, bagNote, beginEncounter, contestNow, controllerOf, currentMove, note, openContest, otherPawn, revealNext, sideOf, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
 import { simulateContest } from './simulatedContests';
 import { rivalsMoveLater } from './worth';
 
@@ -23,19 +24,22 @@ const pawnName = (s: MatchState, pawn: number) => `${teamName(s, teamOfPawn(pawn
 
 type Dice = Turn['dice'];
 
-/** Q251: the die or what replaces it, then bonuses, then a Tripwire's cap. Never less than one step. */
-const beforeDrain = ({ face, bonus, capped }: Dice): number => Math.max(1, Math.min(capped ? 3 : Infinity, face! + bonus));
+/** Q251: the die or what replaces it, then bonuses, then the cap of a Tripwire or a Boss Auction. Never less than one step. */
+const beforeDrain = ({ face, bonus, capped, slowed }: Dice): number => Math.max(1, Math.min(capped ? 3 : Infinity, slowed ? AUCTION_RULES.cap : Infinity, face! + bonus));
 
-/** What a rival who won this roll in a Duel gets of it. At least one step stays. */
+/** What goes to the pawn that part of this roll was won or borrowed for. At least one step stays. */
 export const drainOf = (dice: Dice): number => (dice.drain === null ? 0 : Math.min(DUEL_RULES.diceSteps, beforeDrain(dice) - 1));
 
 export const stepsFor = (dice: Dice): number => beforeDrain(dice) - drainOf(dice);
 
 /** Settles what the roll is worth now, and says so. */
-export function showRoll(turn: Turn, item: ItemId | null): void {
+export function showRoll(play: Play, item: ItemId | null): void {
+  const { turn } = play;
+  const { face, bonus, capped, slowed, drain } = turn.dice;
   turn.roll = turn.stepsLeft = stepsFor(turn.dice);
   const taken = drainOf(turn.dice);
-  turn.events.push({ type: 'roll', face: turn.dice.face!, bonus: turn.dice.bonus, capped: turn.dice.capped, total: turn.roll, item, ...(taken ? { taken } : {}) });
+  const lent = taken > 0 && teamOfPawn(drain!) === currentMove(play).team;
+  turn.events.push({ type: 'roll', face: face!, bonus, capped, total: turn.roll, item, ...(taken ? { taken } : {}), ...(lent ? { lent } : {}), ...(slowed ? { slowed } : {}) });
 }
 
 // ---------- what an item may be aimed at ----------
@@ -56,7 +60,7 @@ function possibleDice({ turn, inv, opening }: Play): Dice[] {
   const { pawn } = moveAt(opening, turn.turnId);
   const capped = inv.tripped[pawn];
   // A Tripwire replaces the die with a 1, 2 or 3.
-  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped, drain: inv.drains[pawn] }));
+  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped, slowed: inv.slowed[pawn], drain: inv.drains[pawn] }));
 }
 
 /**
@@ -92,7 +96,8 @@ export function targetsFor(s: MatchState, play: Play, id: ItemId): string[] {
     case ITEM.loadedDice:
       return FACES_OF_DIE.flatMap((face) => (matters(() => ({ face })) ? [`face/${face}`] : []));
     case ITEM.reverseGear:
-      return when(race.trails[pawn].length > 1);
+      // A roll that goes backwards anyway has no use for it.
+      return when(race.trails[pawn].length > 1 && !inv.backwards[pawn] && !turn.backwards);
     case ITEM.relayBaton:
       return when(movesAgain(otherPawn(pawn)));
     case ITEM.deadWeight:
@@ -193,7 +198,7 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
   /** Changes the roll now, or keeps the change for the roll to come. */
   const change = (dice: Partial<Dice>) => {
     Object.assign(turn.dice, dice);
-    if (turn.roll !== null) showRoll(turn, id);
+    if (turn.roll !== null) showRoll(play, id);
   };
   const personal = { item: id, by: team, team: teamOfPawn(aim.pawn ?? 0), pawn: aim.pawn, stoppedBy: ITEM.shield, coins: 0, lever: null, winner: null };
   switch (id) {
@@ -225,15 +230,8 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
     case ITEM.starCompass:
       inv.compass.push(team);
       return;
-    case ITEM.starSignal: {
-      const sites = farSites(race, ITEM_RULES.signalSteps);
-      const site = sites[uniform(powerDraw(s), 0, sites.length - 1)];
-      const shown = moveStar(race, site);
-      turn.events.push({ type: 'signal', site });
-      note(s, 'The star moved');
-      if (shown) revealNext(play);
-      return;
-    }
+    case ITEM.starSignal:
+      return signalStar(s, play, powerDraw(s));
     case ITEM.timeCapsule: {
       const { capsuleDeposit: amount, capsuleRounds } = ITEM_RULES;
       post(ledger, { id: `deposit/${turn.turnId}`, reason: 'deposit', from: team, amount });
@@ -277,18 +275,32 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
   }
 }
 
+/** Moves the star that is for sale to a random site far away. There has to be one. */
+export function signalStar(s: MatchState, play: Play, draw: () => number): void {
+  const sites = farSites(play.race, ITEM_RULES.signalSteps);
+  const site = sites[uniform(draw, 0, sites.length - 1)];
+  const shown = moveStar(play.race, site);
+  play.turn.events.push({ type: 'signal', site });
+  note(s, 'The star moved');
+  if (shown) revealNext(play);
+}
+
 /** Moves pawns without walking. The pawn whose turn it is may buy a star it arrives on (Q150). */
-function jump(play: Play, item: ItemId | null, moves: { pawn: number; to: SpaceId }[], later: number[]): void {
-  const shown = warp(play.race, moves, later);
-  play.turn.events.push({ type: 'warp', item, moves, path: [] });
+export function jump(play: Play, item: ItemId | null, moves: { pawn: number; to: SpaceId }[], later: number[], by?: 'boss' | 'trickster'): void {
+  const { turn, race } = play;
+  const shown = warp(race, moves, later);
+  turn.events.push({ type: 'warp', item, moves, path: [], ...(by ? { by } : {}) });
   if (shown) revealNext(play);
   const { pawn } = currentMove(play);
-  if (moves.some((m) => m.pawn === pawn) && !later.includes(pawn)) play.turn.todo.push('star');
+  if (!moves.some((m) => m.pawn === pawn)) return;
+  // Whatever was still open about the star belongs to the space it stood on.
+  turn.todo = turn.todo.filter((job) => job !== 'star');
+  if (!later.includes(pawn)) turn.todo.push('star');
 }
 
 /** Swaps two pawns. Those in `later` may only buy a star they arrive on once their own turn begins (Q150). */
-export const swap = (play: Play, a: number, b: number, later = [b], item: ItemId | null = ITEM.switcheroo) =>
-  jump(play, item, [{ pawn: a, to: play.race.pawns[b] }, { pawn: b, to: play.race.pawns[a] }], later);
+export const swap = (play: Play, a: number, b: number, later = [b], item: ItemId | null = ITEM.switcheroo, by?: 'trickster') =>
+  jump(play, item, [{ pawn: a, to: play.race.pawns[b] }, { pawn: b, to: play.race.pawns[a] }], later, by);
 
 // ---------- levers ----------
 
@@ -407,7 +419,7 @@ export function strike(s: MatchState, play: Play, attack: Attack): void {
   }
 }
 
-function moveStars(play: Play, why: Cause, changes: { team: number; stars: number }[]): void {
+export function moveStars(play: Play, why: Cause, changes: { team: number; stars: number }[]): void {
   for (const { team, stars } of changes) play.stars[team] += stars;
   play.turn.events.push({ type: 'stars', why, changes });
 }
@@ -435,7 +447,7 @@ export function counterfeitCaught(s: MatchState, play: Play, uid: number, id: st
   if (powerDraw(s)() >= ITEM_RULES.counterfeitRisk) return false;
   const fine = Math.min(ITEM_RULES.counterfeitFine, available(ledger, team));
   if (fine) post(ledger, { id, reason: 'fine', from: team, amount: fine });
-  turn.events.push({ type: 'star', result: 'caught', price: play.price });
+  turn.events.push({ type: 'star', result: 'caught', price: askingPrice(play) });
   if (fine) turn.events.push({ type: 'coins', why: ITEM.counterfeit, changes: [{ team, coins: -fine }] });
   note(s, `${teamName(s, team)} was caught with a Counterfeit Coin`);
   return true;

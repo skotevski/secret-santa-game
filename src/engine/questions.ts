@@ -7,6 +7,8 @@ import { holds, isFull, type Copy } from './foundation/inventory';
 import { available } from './foundation/ledger';
 import { currentMove, otherPawn, type Attack, type Choice, type Offer, type Play } from './play';
 import { defences } from './powers';
+import { bossDecision, bossQuestion } from './boss';
+import { chanceDecision, chanceQuestion } from './chance';
 import { canBuy, offersAt } from './shop';
 import { halfPrice } from './worth';
 
@@ -33,6 +35,12 @@ export function decisionOf(play: Play, choice: Choice): MatchDecision {
     case 'walk':
     case 'item':
       return { kind: choice.kind };
+    case 'bossCard':
+    case 'bossSwitch':
+      return bossDecision(play, choice.kind);
+    case 'reel':
+    case 'nominate':
+      return chanceDecision(play, choice.kind);
     default:
       return isEncounterStep(choice.kind) ? encounterDecision(play, choice.kind) : casinoDecision(play, choice.kind);
   }
@@ -71,6 +79,12 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
       return { kind: 'item', items: [...choice.items], options: [...choice.items.flatMap((id) => waysIn(`take/${id}`, full, bag)), 'pass'] };
     case 'defend':
       return { kind: 'defend', threat: threatOf(choice.attack), options: [...defences(play, choice.attack).map((d) => `block/${d.copy.uid}`), 'take'] };
+    case 'bossCard':
+    case 'bossSwitch':
+      return bossQuestion(play, choice.kind);
+    case 'reel':
+    case 'nominate':
+      return chanceQuestion(play, choice.kind);
     default:
       return isEncounterStep(choice.kind) ? encounterQuestion(play, choice.kind) : casinoQuestion(play, choice.kind);
   }

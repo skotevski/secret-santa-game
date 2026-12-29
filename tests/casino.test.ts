@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyEvent } from '../src/client/greybox/board/playback';
 import { CASINO, doorFor, offerCredit, redeemTicket } from '../src/engine/casino';
 import { moneyAwards } from '../src/engine/foundation/awards';
@@ -14,6 +14,14 @@ import { distancesTo, exitsFrom, kindOf, START, type SpaceId } from '../src/shar
 import { CASINO_GAMES, CASINO_POOL, CASINO_RULES, casinoDoor, CREDIT_RISKS, creditRoom, invitationRate, stakeLadder, stakesFor, type CreditPays } from '../src/shared/casino';
 import { ITEM } from '../src/shared/items';
 import { atShop, ROSTERS, setUp, sides, Table } from './table';
+
+/** The Boss, the Trickster and Chance can upset anything. A test that sets `quiet.on` asks what the older rules say when none of them is near. */
+const quiet = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/engine/upsets', async (real) => {
+  const { isUpset, toUpset } = await real<typeof import('../src/engine/upsets')>();
+  return { isUpset: (space: string) => !quiet.on && isUpset(space), toUpset: (space: string) => (quiet.on ? Infinity : toUpset(space)) };
+});
+afterEach(() => void (quiet.on = false));
 
 const require = createRequire(import.meta.url);
 const study = require('../docs/round-39/historical.cjs')(40);
@@ -838,6 +846,7 @@ describe('Safety Net', () => {
     };
 
     it('the other pawn has to be close enough for its roll, whether it is bought or free', () => {
+      quiet.on = true;
       for (const left of [0, 1]) for (let n = 0; n <= 9; n++) expect(ask({ mate: away(n), left }), `${n} steps, ${left} left`).toBe(n <= 5);
       // What already waits for that roll counts.
       expect(ask({ mate: away(9), change: (play) => void (play.inv.bonus[pawn ^ 1] = 4) })).toBe(true);
@@ -846,6 +855,7 @@ describe('Safety Net', () => {
     });
 
     it('an item helps from either bag, but only if it gets the pawn there', () => {
+      quiet.on = true;
       for (const p of [pawn, pawn ^ 1]) {
         expect([7, 8].map((n) => ask({ mate: away(n), bags: { [p]: [ITEM.stride] } }))).toEqual([true, false]);
         expect(ask({ bags: { [p]: [ITEM.doubleDice] } })).toBe(true);
@@ -861,6 +871,7 @@ describe('Safety Net', () => {
     });
 
     it('an item on the shelf helps only if both can be paid for', () => {
+      quiet.on = true;
       expect([10, 11].map((coins) => ask({ mate: away(7), shelf: [ITEM.stride], coins }))).toEqual([false, true]);
       // The Loyalty Card makes the net cost 3.
       expect([6, 7].map((coins) => ask({ mate: away(7), shelf: [ITEM.stride], coins, bags: { [pawn]: [ITEM.loyaltyCard] } }))).toEqual([false, true]);
@@ -881,6 +892,7 @@ describe('Safety Net', () => {
     });
 
     it('a rival’s item counts by what any item could do, never by which it is', () => {
+      quiet.on = true;
       const verdicts = (place: SpaceId) => [ITEM.shield, ITEM.switcheroo, ITEM.gust, ITEM.stride].map((id) => ask({ bags: { [rival]: [id] }, change: (play) => void ((play.race.pawns[rival] = place), (play.race.trails[rival] = [place])) }));
       // It could swap the pawn to where it stands itself.
       expect(verdicts(away(4))).toEqual([true, true, true, true]);
@@ -893,6 +905,7 @@ describe('Safety Net', () => {
     });
 
     it('a debt that can’t be paid by then leaves nothing to bet', () => {
+      quiet.on = true;
       const owing = (coins: number, used: boolean, bags = {}) => ask({ mate: away(0), left: 0, coins, bags, change: (play) => void (play.ledger.creditUsed[pawn >> 1] = used) });
       expect([owing(-9, true), owing(-9, false), owing(-3, true), owing(-4, true), owing(-9, true, { [pawn]: [ITEM.heist] })]).toEqual([false, true, true, false, true]);
     });
@@ -974,6 +987,7 @@ it('a win at the casino can pay for the star behind it, so an item for that star
 });
 
 it('an Insurance Policy counts a star that a rival with empty bags could still buy on its only walk', () => {
+  quiet.on = true;
   // The last round but one: the rival walks once, then this team plays its Star Challenge on its last turn.
   const t = setUp({ at: 'A', face: 1, star: 'p23', turn: 38 });
   const { pawn, team } = t.pub.turn!;
@@ -1067,7 +1081,7 @@ function play(t: Table, seed: number, check: (t: Table) => void = () => {}): Rec
     t.show();
     check(t);
     const { choice } = t.pub;
-    if (!choice) t.step();
+    if (!choice || choice.kind === 'reel') t.step();
     else {
       const all = t.me(choice.playerId).choice!.options;
       met[choice.kind] = (met[choice.kind] ?? 0) + 1;

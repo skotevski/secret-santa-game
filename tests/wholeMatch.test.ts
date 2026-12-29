@@ -11,9 +11,16 @@ const uids = (t: Table) => t.play.inv.bags.flat().map((c) => c.uid);
 
 describe('whole matches', () => {
   const seen: Record<string, number> = {};
-  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo'], [6, false, 'bet-star'], [7, true, 'bet-funds'], [8, false, 'bet-odds'], [9, false, 'bet-duel']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
+  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo'], [6, false, 'bet-star'], [7, true, 'bet-funds'], [8, false, 'bet-odds'], [9, false, 'bet-duel'], [4, false, 'new-spaces'], [7, true, 'new-spaces'], [10, false, 'new-spaces'], [4, false, 'boss-auction'], [9, true, 'auction-ties'], [5, false, 'chance-rare'], [8, false, 'chance'], [6, false, 'boss-surge'], [6, false, 'boss-bounty']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
     const t = Table.open(players, { trio, scenario, rounds: scenario ? 6 : 12, seed: players + Number(trio) });
     t.keepBetting = true;
+    if (scenario?.includes('auction')) {
+      // Its first team takes the card that the scenario is about.
+      t.roll();
+      if (t.pub.choice?.kind === 'walk') t.answer('walk');
+      t.answer('pick/0');
+      t.answer('keep');
+    }
     let n = 0;
     const met = anything(t, 7 * players, (now) => {
       const { play, pub } = now;
@@ -27,6 +34,9 @@ describe('whole matches', () => {
         const sorted = (x: ReturnType<typeof sceneNow>) => ({ ...x, board: { ...x.board, locked: [...x.board.locked].sort() } });
         expect(sorted(pub.turn.events.reduce((scene, e) => applyEvent(scene, e, pub.turn!.pawn), pub.turn.before))).toEqual(sorted(sceneNow(play)));
       }
+      // Neither the Boss's cards, nor whether anybody has bid.
+      if (play.boss) expect(JSON.stringify([pub.choice, ...pub.players.map((p) => now.me(p.id).choice)])).not.toContain('faces');
+      if (play.auction) expect([pub.auction, JSON.stringify(pub).includes('"penalty"')]).toEqual([{ id: `${pub.turn!.turnId}/auction`, left: null }, false]);
       // Nothing private in what everyone gets, or on anyone else's phone.
       const keys = new Set<string>();
       JSON.stringify(pub, (k, v) => (keys.add(k), v));
@@ -50,8 +60,8 @@ describe('whole matches', () => {
   it('met every kind of moment often enough to mean something', () => {
     for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer', 'wager']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
     // Rarer, and tried one by one in casino.test.ts and encounters.test.ts.
-    for (const kind of ['rival', 'stake', 'raise', 'reply', 'solo', 'bet', 'cancelBet']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
-    for (const kind of ['invite', 'vault', 'swap', 'again', 'refund', 'credit', 'places', 'remote', 'room']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
+    for (const kind of ['rival', 'stake', 'raise', 'reply', 'solo', 'bet', 'cancelBet', 'bossCard', 'bossSwitch', 'reel from', 'reel exchange', 'reel to', 'nominate']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
+    for (const kind of ['invite', 'vault', 'swap', 'again', 'refund', 'credit', 'places', 'remote', 'room', 'auction', 'bid']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
   });
 
   it.each(ROSTERS)('finishes without anyone touching an item: %i players (trio: %s)', (players, trio) => {
@@ -88,7 +98,17 @@ describe('whole matches', () => {
         helped.contest = (helped.contest ?? 0) + 1;
         continue;
       }
-      expect(more).toBeUndefined();
+      if (stuck?.what === 'auction') {
+        // Every team that has nobody left keeps the clock from running, until the host goes on without them.
+        expect(s.endsAt).toBeNull();
+        expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+        expect(host({ type: 'bidWithout', auctionId: s.auction!.id, playerIds: s.waitingFor })).toEqual(ok);
+        expect(t.pub.recovery).toEqual([]);
+        helped.auction = (helped.auction ?? 0) + 1;
+        continue;
+      }
+      // Anyone on a team may name who stops the last reel, so if they are all gone it waits for any of them.
+      if (s.choice?.kind !== 'nominate') expect(more).toBeUndefined();
       const { turnId } = s.turn ?? {};
       if (!stuck) {
         // Nothing the host could press for a missing player is right now.
@@ -102,7 +122,7 @@ describe('whole matches', () => {
       } else {
         if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'item_waiting' });
         const allowed = host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
-        expect(allowed).toEqual(stuck.helpers.length ? ok : { ok: false, error: 'no_teammate' });
+        expect(allowed).toEqual(stuck.helpers.length ? ok : { ok: false, error: s.choice?.kind === 'nominate' && !t.play.offer ? 'must_wait' : 'no_teammate' });
         if (!allowed.ok) {
           // Nobody can step in, so it waits for the player.
           expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
@@ -111,8 +131,8 @@ describe('whole matches', () => {
           continue;
         }
         const by = pick(stuck.helpers);
-        const { kind, options } = t.me(by).choice!;
-        expect(t.say(by, pick(options))).toEqual(ok);
+        const { id, kind, options } = t.me(by).choice!;
+        expect(kind === 'reel' ? t.try(by, { type: 'stopReel', reelId: id, at: t.m.clock }) : t.say(by, pick(options))).toEqual(ok);
         const what = stuck.what === 'team' ? 'transfer' : kind;
         helped[what] = (helped[what] ?? 0) + 1;
         continue;
@@ -120,7 +140,8 @@ describe('whole matches', () => {
       const people = t.pub.players.filter((p) => p.connected).map((p) => ({ id: p.id, me: t.me(p.id) }));
       const asked = people.filter((p) => p.me.choice);
       const senders = people.filter((p) => p.me.actions.includes('sendItem'));
-      if (asked.length) {
+      if (s.choice?.kind === 'reel') t.step();
+      else if (asked.length) {
         const { id, me } = pick(asked);
         expect(t.say(id, pick(me.choice!.options))).toEqual(ok);
       } else if (senders.length && pick([0, 1])) {
@@ -143,7 +164,7 @@ describe('whole matches', () => {
   }, 60_000);
 
   it('had help with every kind of decision along the way', () => {
-    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer', 'wager', 'contest']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
+    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer', 'wager', 'contest', 'reel']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
   });
 
   it('money adds up and nothing is settled twice', () => {

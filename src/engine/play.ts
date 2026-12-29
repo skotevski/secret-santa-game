@@ -1,6 +1,8 @@
 import type { Bet, Outcome, Quote } from '../shared/betting';
 import type { LeverId, SpaceId } from '../shared/board';
+import { BOSS_RULES, type BossCard, type Penalty } from '../shared/boss';
 import type { CasinoGame } from '../shared/casino';
+import type { Deal, Reel } from '../shared/chance';
 import type { Contest, EncounterStep, Side, Stake } from '../shared/encounters';
 import type { ItemId, ShopId } from '../shared/items';
 import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
@@ -37,7 +39,13 @@ export type Pending =
   /** At the casino. What it is about is in `Play.visit`. */
   | { kind: CasinoStep }
   /** In a Duel or a Solo challenge. What it is about is in `Play.encounter`. */
-  | { kind: EncounterStep };
+  | { kind: EncounterStep }
+  /** In front of the Boss, see `Play.boss`, or at the reels, see `Play.chance`. */
+  | { kind: BossStep }
+  | { kind: ChanceStep };
+
+export type BossStep = 'bossCard' | 'bossSwitch';
+export type ChanceStep = 'reel' | 'nominate';
 
 export type CasinoStep = 'wager' | 'invite' | 'vault' | 'swap' | 'again' | 'credit';
 
@@ -116,6 +124,35 @@ export interface Betting {
   without: PlayerId[];
 }
 
+/** A hand that the Boss has dealt. What is on the cards stays hidden until the decision is final. */
+export interface BossHand {
+  faces: BossCard[];
+  /** The first pick. */
+  picked: number | null;
+  /** The card that was opened blind after it. */
+  shown: number | null;
+}
+
+/** A Boss Auction whose bids are open. Everything in it but the clock is private. */
+export interface Auction {
+  /** By team. A team has one bid, and any of its players may change it. */
+  bids: ({ amount: number; seat: number } | null)[];
+  /** Drawn before anybody could bid, so no bid can change it. Hidden until the loser is known. */
+  penalty: Penalty;
+  left: number | null;
+  without: PlayerId[];
+}
+
+/** A Chance space in progress. */
+export interface Chance {
+  deal: Deal;
+  next: 'from' | 'exchange' | 'nominate' | 'to' | 'settle';
+  /** The reel that is running, or the last one that was. */
+  reel: Reel | null;
+  /** The match last started running at this moment. A press can't have been made before that. */
+  since: number;
+}
+
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
 export type Choice = Pending & {
   /** Counts every decision of the match from 1. */
@@ -164,7 +201,7 @@ export interface Turn {
   turnId: number;
   before: BoardScene;
   /** The die and what changes it. Items used before the roll are kept here until it. */
-  dice: { face: number | null; bonus: number; capped: boolean; drain: number | null };
+  dice: { face: number | null; bonus: number; capped: boolean; slowed: boolean; drain: number | null };
   roll: number | null;
   stepsLeft: number;
   /** An active item has been used. One is allowed, before or after the roll. */
@@ -173,6 +210,8 @@ export interface Turn {
   walking: boolean;
   /** Reverse Gear: this roll goes backwards. */
   reverse: boolean;
+  /** The Trickster turned this roll around. Unlike Reverse Gear, it goes on where the pawn's own path ends. */
+  backwards: boolean;
   /** The shop beside the next step has been dealt with. */
   shopped: boolean;
   todo: Todo[];
@@ -211,8 +250,12 @@ export interface Play {
   ledger: Ledger;
   stars: number[];
   race: Race;
-  /** Price of the star that is for sale now. */
+  /** The ordinary price of the star that is for sale now. `askingPrice` adds a Price Surge (Q253). */
   price: number;
+  /** Runs through turn `until`, or until a star is sold. */
+  surge: { until: number } | null;
+  /** The marked teams stay the same through turn `until`, whatever the standings do (Q384 A). */
+  bounty: { marked: number[]; until: number } | null;
   inv: Inventory;
   turn: Turn;
   /** Who plays the scheduled game of each round, drawn at the start and hidden until then. */
@@ -229,6 +272,9 @@ export interface Play {
   /** Every Duel, Star Challenge and Solo challenge so far. All public. */
   contests: Contest[];
   betting: Betting | null;
+  boss: BossHand | null;
+  auction: Auction | null;
+  chance: Chance | null;
   /** Every round game so far, as everyone saw it end. */
   results: GameResult[];
   /** Formats of the ordinary Duels to come, of the pair that is being used up. True is two against two. */
@@ -279,6 +325,9 @@ export const currentMove = (play: Play): Move => moveAt(play.opening, play.turn.
 export const teamOfPawn = (pawn: number): number => pawn >> 1;
 export const otherPawn = (pawn: number): number => pawn ^ 1;
 
+/** What the star costs now. Everything else that goes by the price of a star uses `ordinaryPrice`. */
+export const askingPrice = ({ price, surge }: Pick<Play, 'price' | 'surge'>): number => (surge ? BOSS_RULES.surgeTimes * price : price);
+
 /** Blue and Red count double in the last rounds. */
 export const doubled = (play: Play): boolean => currentMove(play).round > play.totalRounds - MATCH_RULES.doubledRounds;
 
@@ -323,25 +372,28 @@ export function bagNote(play: Play, team: number, line: string): void {
 }
 
 /** The public picture of the match at this moment. */
-export function sceneNow({ race, price, ledger, stars }: Pick<Play, 'race' | 'price' | 'ledger' | 'stars'>): BoardScene {
+export function sceneNow({ race, price, surge, bounty, ledger, stars }: Pick<Play, 'race' | 'price' | 'surge' | 'bounty' | 'ledger' | 'stars'>): BoardScene {
   return structuredClone({
     board: race.board,
     pawns: race.pawns,
-    star: { site: race.star.site, price, next: race.star.revealed ? race.star.next : null },
+    star: { site: race.star.site, price: askingPrice({ price, surge }), next: race.star.revealed ? race.star.next : null },
     coins: ledger.cash,
     stars,
+    surge,
+    bounty,
   });
 }
 
 export const newTurn = (turnId: number, before: BoardScene): Turn => ({
   turnId,
   before,
-  dice: { face: null, bonus: 0, capped: false, drain: null },
+  dice: { face: null, bonus: 0, capped: false, slowed: false, drain: null },
   roll: null,
   stepsLeft: 0,
   used: false,
   walking: false,
   reverse: false,
+  backwards: false,
   shopped: false,
   todo: [],
   sends: {},
@@ -369,6 +421,22 @@ export function lapse(open: Permission): void {
 export function showFirst(s: MatchState, turn: Turn): void {
   const ms = playbackMs(turn.events.slice(turn.seen));
   turn.readyAt = ms ? s.now + ms : null;
+}
+
+/**
+ * Stops the clock of an open window while somebody it can't go on without is missing, and lets it run on after that.
+ * Call this after anything that changes who is here. A pause has its own way of moving deadlines, so this counts from
+ * when it began.
+ */
+export function holdWindow(s: MatchState, window: { left: number | null }, missing: boolean): void {
+  const from = Math.max(s.pausedAt ?? s.now, s.play!.turn.readyAt ?? 0);
+  if (missing && window.left === null) {
+    window.left = Math.max(0, s.endsAt! - from);
+    s.endsAt = null;
+  } else if (!missing && window.left !== null) {
+    s.endsAt = from + window.left;
+    window.left = null;
+  }
 }
 
 export const requireShown = (play: Play): void => rule(play.turn.readyAt === null, 'still_moving');

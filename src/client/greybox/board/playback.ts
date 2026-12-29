@@ -10,9 +10,11 @@ export function sceneOf(s: MatchPublicState): Scene {
   return {
     board: s.board ?? initialBoard(),
     pawns: s.teams.flatMap((t) => t.pawns).map((p) => p.space),
-    star: s.star ?? { site: START, price: 0, next: null },
+    star: s.star ? { site: s.star.site, price: s.star.price, next: s.star.next } : { site: START, price: 0, next: null },
     coins: s.teams.map((t) => t.coins),
     stars: s.teams.map((t) => t.stars),
+    surge: s.surge,
+    bounty: s.bounty,
   };
 }
 
@@ -39,10 +41,14 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
     case 'buy':
       return paid(-event.price);
     case 'star':
-      return event.result === 'bought' ? { ...paid(-event.price), stars: add(scene.stars, team, 1), star: { site: event.site, price: event.nextPrice, next: null } } : scene;
+      return event.result === 'bought' ? { ...paid(-event.price), stars: add(scene.stars, team, 1), star: { site: event.site, price: event.nextPrice, next: null }, surge: null } : scene;
     case 'coins':
     case 'betsSettled':
       return { ...scene, coins: event.changes.reduce((list, c) => add(list, c.team, c.coins), scene.coins) };
+    case 'surge':
+      return { ...scene, surge: { until: event.until }, star: { ...scene.star, price: event.price } };
+    case 'bounty':
+      return { ...scene, bounty: { marked: event.marked, until: event.until } };
     case 'wager':
     case 'refund':
     case 'ticket':
@@ -90,8 +96,8 @@ export function playbackAt(s: MatchPublicState, clock: number): Playback {
   return { scene, event, progress, busy: true, done, pending: events.slice(at), until };
 }
 
-/** The server's clock as this device knows it. It can only be behind, by the time a message takes to arrive. */
-function useServerClock(s: MatchPublicState): () => number {
+/** The server's clock as this device has heard it. It can only be behind, by the time a message takes to arrive. */
+export function useHeardClock(s: MatchPublicState): () => number {
   const offset = useRef<number | null>(null);
   const heard = useRef<MatchPublicState | null>(null);
   if (heard.current !== s) {
@@ -111,7 +117,7 @@ function useServerClock(s: MatchPublicState): () => number {
  */
 export function usePlayback(s: MatchPublicState, { reduced = false, frames }: { reduced?: boolean; frames: boolean }): Playback {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const clock = useServerClock(s);
+  const clock = useHeardClock(s);
   const now = s.pausedAt ?? clock();
   const play = playbackAt(s, now);
   const { busy, until, pending } = play;
@@ -136,6 +142,22 @@ export function usePlayback(s: MatchPublicState, { reduced = false, frames }: { 
 /** A team's coins and stars as far as the board has shown why they changed. */
 export const shownTotals = ({ scene }: Playback, team: number): { coins: number; stars: number } => ({ coins: scene.coins[team], stars: scene.stars[team] });
 
-/** Items a pawn carries, counting a Payday, Rain Boots or Safety Net until the board has shown it being used. */
+/** How many items this event takes out of a pawn's bag. Negative if it puts them in. */
+function itemsLost(event: TurnEvent, pawn: number, mover: number): number {
+  switch (event.type) {
+    case 'refund':
+      return Number((event.pawn ?? mover) === pawn);
+    case 'land':
+      return Number(event.item !== null && mover === pawn);
+    case 'purge':
+      return Number(event.pawns.includes(pawn));
+    case 'bags':
+      return -(event.changes.find((c) => c.pawn === pawn)?.items ?? 0);
+    default:
+      return 0;
+  }
+}
+
+/** Items a pawn carries, as far as the board has shown them being used up, lost or swapped. */
 export const shownItems = (s: MatchPublicState, { pending }: Playback, pawn: number): number =>
-  s.teams[pawn >> 1].pawns[pawn & 1].items + pending.filter((e) => (e.type === 'refund' ? (e.pawn ?? s.turn!.pawn) : e.type === 'land' && e.item !== null ? s.turn!.pawn : null) === pawn).length;
+  s.teams[pawn >> 1].pawns[pawn & 1].items + pending.reduce((n, e) => n + itemsLost(e, pawn, s.turn!.pawn), 0);

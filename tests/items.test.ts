@@ -600,7 +600,7 @@ describe('items that work by themselves', () => {
 
 describe('Counterfeit Coin', () => {
   const atStar = (cash: number, caught: boolean) => {
-    const t = draws(holding([ITEM.counterfeit], { at: into('t0'), face: 2, star: 't0', cash }), 'powers', caught ? 0 : 0.25, caught ? 0.25 : 1);
+    const t = draws(holding([ITEM.counterfeit], { at: into('t7'), face: 2, star: 't7', next: 't5', cash }), 'powers', caught ? 0 : 0.25, caught ? 0.25 : 1);
     t.roll();
     return t;
   };
@@ -623,7 +623,7 @@ describe('Counterfeit Coin', () => {
       expect(t.pub.teams[team].stars).toBe(0);
       expect(t.play.ledger.entries.filter((e) => e.reason === 'fine')).toMatchObject([{ from: team, amount: fine }]);
       expect(t.bag(pawn)).toEqual([]);
-      expect(t.pub.star).toMatchObject({ site: 't0', price: 15 });
+      expect(t.pub.star).toMatchObject({ site: 't7', price: 15 });
       expect(kinds(t.events)).toContain('star caught');
       expect(t.pub.phase).toBe('handoff');
     }

@@ -34,7 +34,8 @@ import { sceneOf, shownItems, shownTotals, type Playback } from './board/playbac
 import { casinoHeadline } from './Casino';
 import { encounterHeadline } from './Encounters';
 import { TvMoments } from './TvMoments';
-import { contestText, decisionWords, eventText, itemName, pawnEffects, pawnName, signless, skillText } from './words';
+import { chanceHeadline, useMatchClock } from './Wheels';
+import { contestText, decisionWords, itemName, leftText, liveText, pawnEffects, pawnName, signless, skillText } from './words';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -630,22 +631,37 @@ function Playing(view: View) {
   const { s, run, disabled, getSocket } = view;
   const { play, reduced } = useTvBoard(s);
   const secs = useCountdown(s.endsAt, s.serverNow, s.pausedAt);
+  const clock = useMatchClock(s, getSocket);
   const { turn } = s;
   const team = turn && s.teams[turn.team];
   const next = s.nextPlayerId;
   const steps = stepsLeftIn(play.done);
-  const { star } = play.scene;
+  const { star, surge, bounty } = play.scene;
   /** In a Duel, a rival can have something to decide on someone else's turn. */
   const asked = !play.busy && s.choice && s.choice.kind !== 'defend' ? s.teams.find((x) => x !== team && x.members.includes(s.choice!.playerId)) : undefined;
   return (
     <main className="gb-play">
       <TvBoard s={s} play={play} reduced={reduced} getSocket={getSocket} />
-      <TvMoments s={s} play={play} secs={s.paused ? null : secs} />
+      <TvMoments s={s} play={play} secs={s.paused ? null : secs} clock={clock} />
       <aside className="gb-side">
         <section className="gb-card gb-race" data-testid="race">
           <p className="gb-price">
             <span aria-hidden="true">★</span> <b data-testid="price">{star.price}</b> coins
           </p>
+          {surge && (
+            <p className="gb-lasting" data-testid="surge" data-until={surge.until}>
+              <b>Price Surge</b> {leftText(s, surge.until)} or a sale, then {s.star!.ordinary}
+            </p>
+          )}
+          {bounty && (
+            <p className="gb-lasting" data-testid="bounty" data-until={bounty.until} data-marked={bounty.marked.join(',')}>
+              <b>Bounty</b>{' '}
+              {bounty.marked.map((t) => (
+                <TeamMark key={t} team={s.teams[t]} />
+              ))}{' '}
+              {leftText(s, bounty.until)}
+            </p>
+          )}
           {s.doubled && (
             <p className="gb-double" data-testid="doubled">
               Blue and Red count double
@@ -713,7 +729,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
               <span data-testid={`stars-${t}`}>★ {stars}</span>
               <span data-testid={`coins-${t}`}>{signless(coins)} coins</span>
             </h3>
-            <p>
+            <p className="gb-members">
               {x.controllers.map((id) => (
                 <span key={id} className={`gb-member${turn?.activePlayerId === id ? ' active' : ''}`}>
                   <span className={`dot ${isOnline(s, id) ? 'on' : 'off'}`} />
@@ -736,9 +752,13 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
                     {p.tripwire && <b className="gb-tag">Trip</b>}
                     {p.detour !== null && <b className="gb-tag">Detour</b>}
                     {p.drain !== null && <b className="gb-tag">Up to −3</b>}
+                    {p.slowed && <b className="gb-tag">Max 3</b>}
+                    {p.backwards && <b className="gb-tag">Back</b>}
                   </span>
                 );
               })}
+              {play.scene.bounty?.marked.includes(t) && <b className="gb-tag" data-testid={`marked-${t}`}>Bounty</b>}
+              {x.missesShop && <b className="gb-tag">Misses a shop</b>}
             </p>
           </li>
         );
@@ -748,14 +768,19 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
 }
 
 /** One line on what is happening right now. */
-function headline(s: MatchPublicState, { event }: Playback): string {
+function headline(s: MatchPublicState, { event, progress }: Playback): string {
   const who = nameOf(s, s.turn!.activePlayerId);
-  if (event) return eventText(s, event);
+  if (event) return liveText(s, event, progress);
   if (s.phase === 'awaitRoll') return `${who} to roll`;
   if (s.phase === 'handoff') return `${who} is done`;
   if (s.betting) return contestText(s, s.betting.contest);
+  if (s.auction) return 'Every team bids in secret';
   const { choice } = s;
   switch (choice?.kind) {
+    case 'bossCard':
+      return `${who}: pick a card from the Boss`;
+    case 'bossSwitch':
+      return `${who}: keep the card, or change?`;
     case 'star':
       return `${who}: buy the star for ${choice.price} coins?`;
     case 'lever':
@@ -771,7 +796,7 @@ function headline(s: MatchPublicState, { event }: Playback): string {
     case 'defend':
       return `${choice.threat.item === 'duel' ? 'Duel' : itemName(choice.threat.item)}: will ${s.teams[choice.threat.team].name} defend?`;
   }
-  return choice ? (encounterHeadline(s, choice) ?? casinoHeadline(s, choice)) : '';
+  return choice ? (chanceHeadline(s, choice) ?? encounterHeadline(s, choice) ?? casinoHeadline(s, choice)) : '';
 }
 
 /** The game that ended the round. Its result is made up until minigames exist, and says so. */
@@ -802,7 +827,8 @@ function GameResult({ s }: { s: MatchPublicState }) {
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
   if (!s.recovery.length || s.paused) return null;
-  if (s.betting) {
+  if (s.betting || s.auction) {
+    const { auction } = s;
     const missing = s.recovery.map((r) => r.playerId);
     const names = joinNames(missing.map((id) => nameOf(s, id)));
     // Only covers who is named here, so somebody who drops out just before the press still has to be decided on.
@@ -813,9 +839,11 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
             <b>
               {names} {missing.length > 1 ? 'are' : 'is'} disconnected.
             </b>{' '}
-            Time to bet stands still until {missing.length > 1 ? 'they are' : `${names} is`} back, or you go on without them.
+            {auction
+              ? `Time to bid stands still until someone from ${joinNames([...new Set(missing.map((id) => s.teams.find((t) => t.members.includes(id))!.name))])} is back, or you go on without them. What they bid so far would stand.`
+              : `Time to bet stands still until ${missing.length > 1 ? 'they are' : `${names} is`} back, or you go on without them.`}
           </p>
-          <button className="btn" disabled={disabled} onClick={() => run({ type: 'playWithout', bettingId: s.betting!.id, playerIds: missing })} data-testid="play-without">
+          <button className="btn" disabled={disabled} onClick={() => run(auction ? { type: 'bidWithout', auctionId: auction.id, playerIds: missing } : { type: 'playWithout', bettingId: s.betting!.id, playerIds: missing })} data-testid="play-without">
             Go on without them
           </button>
         </div>
@@ -860,7 +888,7 @@ function PausedCard({ s, run, disabled }: View) {
   const recovered = s.pauseReason === 'recovered';
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
-    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : s.betting ? (s.betting.bets ? ', bets are closed' : ', bets are open') : ''}`
+    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : s.betting ? (s.betting.bets ? ', bets are closed' : ', bets are open') : s.auction ? ', bids are open' : ''}`
     : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">

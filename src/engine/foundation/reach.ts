@@ -39,3 +39,9 @@ export function fewestSteps(to: SpaceId, again = false): Record<SpaceId, number>
   if (again) steps[to] = 1 + Math.min(...boards.flatMap((board) => exitsFrom(board, to).map((next) => steps[next])));
   return steps;
 }
+
+/** The fewest steps from a space to any of these, always taking at least one. */
+export function stepsToAny(spaces: SpaceId[]): (space: SpaceId) => number {
+  const each = spaces.map((space) => fewestSteps(space, true));
+  return (space) => Math.min(...each.map((steps) => steps[space]));
+}
