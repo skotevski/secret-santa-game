@@ -42,6 +42,10 @@ export function showRoll(play: Play, item: ItemId | null): void {
   turn.events.push({ type: 'roll', face: face!, bonus, capped, total: turn.roll, item, ...(taken ? { taken } : {}), ...(lent ? { lent } : {}), ...(slowed ? { slowed } : {}) });
 }
 
+/** Every way that a pawn's next roll could come out, without using an item. A Tripwire replaces the die with a 1, 2 or 3. */
+export const nextDice = ({ inv }: Play, pawn: number): Dice[] =>
+  (inv.tripped[pawn] ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: inv.bonus[pawn], capped: inv.tripped[pawn], slowed: inv.slowed[pawn], drain: inv.drains[pawn] }));
+
 // ---------- what an item may be aimed at ----------
 
 /** Items that set the die to a number of their own. */
@@ -55,12 +59,10 @@ const FACES_OF_DIE = Array.from({ length: MATCH_RULES.dieSides }, (_, i) => i + 
  * How the roll stands, or before it every way the die could still fall. Looking at all of them, rather than trying
  * one, needs no random number and never misses an item that only sometimes helps.
  */
-function possibleDice({ turn, inv, opening }: Play): Dice[] {
+function possibleDice(play: Play): Dice[] {
+  const { turn } = play;
   if (turn.roll !== null) return [turn.dice];
-  const { pawn } = moveAt(opening, turn.turnId);
-  const capped = inv.tripped[pawn];
-  // A Tripwire replaces the die with a 1, 2 or 3.
-  return (capped ? [1, 2, 3] : FACES_OF_DIE).map((face) => ({ face, bonus: turn.dice.bonus + inv.bonus[pawn], capped, slowed: inv.slowed[pawn], drain: inv.drains[pawn] }));
+  return nextDice(play, currentMove(play).pawn).map((dice) => ({ ...dice, bonus: dice.bonus + turn.dice.bonus }));
 }
 
 /**

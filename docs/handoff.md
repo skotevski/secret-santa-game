@@ -1,4 +1,4 @@
-# Party board handoff · Q1–388
+# Party board handoff · Q1–389
 
 **Milestone 2 Stages 1 to 5C are merged. Stage 5D, Boss, Boss Auction, Trickster and Chance, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks) and [Stage 5D](greybox-guide.md#stage-5d-checks) is still outstanding. Steve handles it separately. Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
@@ -10,7 +10,7 @@ The last big encounters work in a real match. The Boss deals hidden cards. In a 
 
 ![A Boss Auction with bidding open](greybox-stage-5d/tv-auction.png)
 
-**Decided in this stage** ([reasons and alternatives](board-design.md#stage-5d--q383-to-q388))
+**Decided in this stage** ([reasons and alternatives](board-design.md#stage-5d--q383-to-q389))
 
 | | |
 | --- | --- |
@@ -20,8 +20,9 @@ The last big encounters work in a real match. The Boss deals hidden cards. In a 
 | **Q386 A** | The Trickster does nothing if its whole group is impossible |
 | **Q387 A** | Reels run at 235 ms and stop exactly where the player presses |
 | **Q388 A** | The auction clock stops only for a team with nobody connected |
+| **Q389 C** | Whether items can change hands never depends on what they are, because everyone would see it |
 
-No product question of this stage is open. The next one is Q389. **One scope gap needs Steve:** [Lucky, Unlucky and Event spaces](roadmap.md#spaces-without-a-stage) belong to no approved stage and still do nothing.
+No product question of this stage is open. The next one is Q390. **One scope gap needs Steve:** [Lucky, Unlucky and Event spaces](roadmap.md#spaces-without-a-stage) belong to no approved stage and still do nothing.
 
 **Temporary.** Only Survival's result is made up. Look at its real difficulty again in Stage 6.
 
@@ -34,12 +35,27 @@ No product question of this stage is open. The next one is Q389. **One scope gap
 
 **Saves and open pages.** The rules version is now `greybox-17`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish or drop any match first, then reload every TV and phone page.
 
+### After the first review
+
+Astra reviewed commit `10df200` and found five problems. Four were faults, and all of them came up only around a pause, after a crash or near the end of a match.
+
+| Finding | Now |
+| --- | --- |
+| **A press from before a pause** could stop the reel on another entry | It is refused, and the player presses again |
+| **A running reel went back to its start** after a crash | Its time is saved every second, so about a second at most is lost |
+| **Miss a shop** did nothing if no shop could be reached | It costs up to 15 coins instead |
+| **Slow pawns** did nothing if the roll couldn't get any shorter | The same |
+| **Useless items could change hands** | They still can. Steve decided that secrecy comes first (Q389 C). |
+
+- **Found along the way.** Losing an item after the last turn of the match cost nothing, so it costs coins now. A phone whose picture was stuck sent the current time instead of what it showed. It sends what it showed now.
+- **Tests.** `tests/stage5dReview.test.ts` has the review's cases and those next to them. 1,500 random presses meet pauses, delays and clocks that disagree. Random late matches are played on to check that nobody who paid coins instead passes a shop afterwards.
+
 ### Evidence for Stage 5D
 
 | Kind | Result |
 | --- | --- |
-| **Automated** | 1,465 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
-| **Browser** | All 93 tests have passed on the final code, but not all in one run. Two runs, one failure in the last. Both are explained below. |
+| **Automated** | 1,521 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | 93 of 93 pass on the final code, in one run, one test at a time with nothing else running (32.9 minutes). |
 | **Screens** | Checked in Chromium only, at 720p, 1080p and on small phones, with ten long names. [Screenshots](greybox-stage-5d/spaces.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
@@ -51,10 +67,11 @@ What the new tests compare with something independent:
 - **Recovery.** Whole matches for every roster, with random play and restarts, and a second set in which phones keep dropping out. Restarts during a hand, an auction and a reel bring back exactly the same one.
 - **What shops leave out.** 900 late positions are played on. Nothing that was held back could have been used.
 
-**The browser runs**
+**The browser runs before the review**
 
 - **First run,** one test at a time with nothing else running: 91 of 93 passed. The two that failed were right. The ninth introduction card pushed the first row over the TV's top bar at 720p and 1080p. The cards now stand in three columns with shorter texts.
-- **Second run,** on the final code, with the original game first and then the greybox on four servers at once: 92 of 93 passed, including those two. A camera test allows 2,100 ms for the TV to go back to the game and measured 2,137. It had passed in the first run, and it then passed 6 of 6 alone. The test was left as it is.
+- **Second run,** on commit `10df200`, with the original game first and then the greybox on four servers at once: 92 of 93 passed, including those two. A camera test allows 2,100 ms for the TV to go back to the game and measured 2,137. It had passed in the first run, and it then passed 6 of 6 alone. The test was left as it is.
+- **Astra's run** of that commit: 92 of 93. Tap Frenzy failed, and failed the same way on `main`, so it was left alone. It passed in the final run here.
 
 **Older tests that changed.** None was relaxed to hide a fault.
 

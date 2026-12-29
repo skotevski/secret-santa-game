@@ -132,7 +132,8 @@ interface Ahead {
   mayReach: (at: Move, steps: (space: SpaceId) => number, items?: boolean) => boolean;
 }
 
-function lookFurther(play: Play, brings: Brings): Ahead {
+/** With `openly` it only goes by what the whole room can see, also for the team that moves. */
+function lookFurther(play: Play, brings: Brings, openly = false): Ahead {
   const { race, inv, turn } = play;
   const now = currentMove(play);
   const moves = turnsAhead(play);
@@ -147,7 +148,7 @@ function lookFurther(play: Play, brings: Brings): Ahead {
    * stands, or from where somebody could still put it, with its die and the one item it may use.
    */
   const mayReach = (at: Move, steps: (space: SpaceId) => number, items = true): boolean => {
-    const mine = at.team === now.team;
+    const mine = !openly && at.team === now.team;
     if (moves.some((m) => m.turn < at.turn && m.team === at.team)) return true;
     const { pawn } = at;
     // A pawn that goes backwards leaves the arrows behind.
@@ -395,6 +396,49 @@ function lossesFor(price: number, coins: number, wagers = CASINO_RULES.wagers): 
       return Math.max(Number(back > 0) + lossesFor(price, coins - stake + back, wagers - 1), lossesFor(price, coins + stake * (BEST_WAGER - 1), wagers - 1));
     }),
   );
+}
+
+// ---------- what a penalty could still take away ----------
+
+const SHOP_STOPS = STOPS.filter((stop) => stop !== CASINO);
+/** The fewest steps of a walk that visits a shop. It takes the step beside it, too. */
+const shopSteps = SHOP_STOPS.map(({ from }) => fewestSteps(from));
+const toShop = (space: SpaceId): number => 1 + Math.min(...shopSteps.map((steps) => steps[space]));
+const toLever = stepsToAny(Object.values(LEVERS));
+const toGift = stepsToAny(SPACES.filter((space) => ['item', 'solo'].includes(kindOf(space))));
+
+/**
+ * Whether a team could still walk past a shop after this turn. Everyone sees what comes of this, so it only goes by what
+ * everyone can see: an item in a bag could be any. A shop counts whatever it sells, as it does for the penalty itself.
+ */
+export function shopAhead(play: Play, team: number): boolean {
+  const { race, inv } = play;
+  const further = lookFurther(play, () => false, true);
+  const { moves, duels, mayReach, upsetBefore } = further;
+  const now = currentMove(play);
+  const own = moves.filter((m) => m.team === team);
+  return own.some((at) => {
+    const { pawn } = at;
+    const before = moves.filter((m) => m.turn < at.turn);
+    const moved = before.some((m) => m.pawn === pawn);
+    // A roll that goes backwards passes no shop.
+    if (inv.backwards[pawn] && !moved) return false;
+    /** Whether nothing before then can change where this pawn stands, how far it goes or how the levers are set. */
+    const calm =
+      !moved && !carried(play, team) && !upsetBefore(at) && before.every((m) => !carried(play, m.team) && !duels.includes(m) && !mayReach(m, toLever) && (m.team !== team || !mayReach(m, toGift)));
+    if (!calm) return mayReach(at, toShop);
+    const board = at.round > now.round ? { ...race.board, locked: [] } : race.board;
+    return passesShop(board, race.pawns[pawn], mostSteps(inv.tripped[pawn], inv.bonus[pawn], inv.drains[pawn] !== null, inv.slowed[pawn]));
+  });
+}
+
+/** Whether a walk of this many steps could pass a shop, whatever is pulled on the way. */
+const passesShop = (board: BoardState, at: SpaceId, steps: number): boolean => steps > 0 && stepsFrom(board, at).some(({ to, shop, boards }) => !!shop || boards.some((b) => passesShop(b, to, steps - 1)));
+
+/** Whether anything could still add to this pawn's next roll. Again only by what everyone can see. */
+export function mayGainSteps(play: Play, at: Move): boolean {
+  const { moves, duels, upsetBefore } = lookFurther(play, () => false, true);
+  return carried(play, at.team) > 0 || upsetBefore(at) || [...moves.filter((m) => m.team === at.team), ...duels].some((m) => m.turn < at.turn);
 }
 
 // ---------- attacks still to come ----------

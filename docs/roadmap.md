@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q388 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5C are merged, with physical testing of Stages 3, 4, 5A, 5B and 5C outstanding. Stage 5D, Boss, Boss Auction, Trickster and Chance, is [built](handoff.md#stage-5d--boss-auction-trickster-and-chance--built-awaiting-review) and awaits independent review.
+**Approved through Q389 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5C are merged, with physical testing of Stages 3, 4, 5A, 5B and 5C outstanding. Stage 5D, Boss, Boss Auction, Trickster and Chance, is [built](handoff.md#stage-5d--boss-auction-trickster-and-chance--built-awaiting-review) and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -429,4 +429,4 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 Stage 5D is built. Read its [outcome and limits](handoff.md#stage-5d--boss-auction-trickster-and-chance--built-awaiting-review), then wait for Steve to approve it and authorise the next stage. Before Stage 6, he also decides about the [spaces without a stage](#spaces-without-a-stage) and [motion](#motion-decision-before-stage-6). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q389** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q390** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

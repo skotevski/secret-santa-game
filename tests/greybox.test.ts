@@ -912,6 +912,30 @@ describe('Boss Auctions and reels, over the network', () => {
     expect(resumed.cells).toEqual(reelOf(t.host.pub).cells);
     expect(cellAt(resumed, resumed.startedAt + (pausedAt! - reelOf(t.host.pub).startedAt))).toBe(showing);
   }, 30_000);
+
+  it('a reel that nobody touches keeps its time through a crash, and refuses what was pressed before it', async () => {
+    const dataDir = tmp();
+    const t = await opened(dataDir, 'chance', 6);
+    for (let i = 0; i < 4 && (await t.host.sync()).pub.choice?.kind !== 'reel'; i++) expect(await step(t)).toEqual({ ok: true });
+    const choice = t.host.pub.choice!;
+    const reel = (choice.kind === 'reel' ? choice.reel : null)!;
+    const id = (await t.phones.get(choice.playerId)!.view()).me.choice!.id;
+    // Long enough for several saves of the clock. No phone sends anything.
+    await new Promise((done) => setTimeout(done, reel.startedAt + 3500 - Date.now()));
+    const crashed = Date.now();
+    const r = await recovered(t, dataDir, 'chance');
+    expect(r.host.pub.choice).toEqual(choice);
+    const lost = crashed - r.host.pub.pausedAt!;
+    expect(lost).toBeGreaterThanOrEqual(0);
+    // A second between saves, and a little for the server's timer and this test's own.
+    expect(lost).toBeLessThan(1400);
+    expect(await r.host.send({ type: 'resume' })).toEqual({ ok: true });
+    const page = r.phones.get(choice.playerId)!;
+    expect(await page.send({ type: 'stopReel', reelId: id, at: Date.now() })).toEqual({ ok: false, error: 'press_late' });
+    const now = (await page.view()).me.choice!;
+    expect(now.kind === 'reel' && now.deal).toEqual(choice.kind === 'reel' && choice.deal);
+    expect(await page.send({ type: 'stopReel', reelId: now.id, at: Date.now() })).toEqual({ ok: true });
+  }, 30_000);
 });
 
 describe('joining and connection health', () => {

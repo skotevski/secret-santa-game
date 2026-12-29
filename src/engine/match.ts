@@ -23,7 +23,7 @@ import { backInContest, cancelBet, closeBetting, holdClock, missingFromContest, 
 import { backInAuction, bidWithout, closeAuction, holdAuction, missingFromAuction, placeBid, privateAuction, publicAuction } from './auction';
 import { answerBoss, startBoss } from './boss';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
-import { carryOnChance, nominate, startChance, stopReel } from './chance';
+import { carryOnChance, nominate, sameReel, startChance, stopReel } from './chance';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
@@ -241,7 +241,7 @@ export class MatchEngine {
   tick(now: number): boolean {
     this.now = Math.max(this.now, now);
     if (timerDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok;
-    if (timerRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
+    if (clockRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
     return false;
   }
 
@@ -455,7 +455,7 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       skipPlayback(s);
       return { ok: true };
     case 'tick':
-      if (!timerRunning(s)) return { ok: true, unchanged: true };
+      if (!clockRunning(s)) return { ok: true, unchanged: true };
       // Otherwise only the clock moves on, so a restart knows how much of the timer was used.
       if (s.play && playbackOver(s, s.now)) s.play.turn.readyAt = null;
       if (s.endsAt !== null && s.now >= s.endsAt) {
@@ -680,8 +680,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       s.quiet++;
       return;
     case 'stopReel': {
-      const { choice } = play;
-      rule(choice && cmd.reelId === choiceId(play), 'stale');
+      rule(sameReel(play, cmd.reelId), 'stale');
       rule(mayAnswer(s, play, playerId), 'not_your_choice');
       requireShown(play);
       play.turn.seen = play.turn.events.length;
@@ -1396,6 +1395,9 @@ function timerRunning(s: MatchState): boolean {
   return (s.endsAt !== null || readyAt(s) !== null) && !pauseReason(s);
 }
 
+/** Whether a restart has to know what time it was: for a deadline, or for a reel, which runs without one. */
+const clockRunning = (s: MatchState): boolean => timerRunning(s) || (!!s.play?.chance?.reel && !pauseReason(s));
+
 const playbackOver = (s: MatchState, now: number) => now >= (readyAt(s) ?? Infinity);
 
 function timerDue(s: MatchState, now: number): boolean {
@@ -1403,13 +1405,13 @@ function timerDue(s: MatchState, now: number): boolean {
 }
 
 /**
- * Moves the start of a running reel, so it stands still for as long as the match does. After a pause, `since` keeps a
- * press from counting for a moment before it.
+ * Moves the start of a running reel, so it stands still for as long as the match does. From then on another entry belongs
+ * to the same moment, so the reel gets a new edition: a press from before names the old one.
  */
-function moveReel({ chance }: Play, by: number, since?: number): void {
-  if (!chance?.reel) return;
+function moveReel({ chance, choice }: Play, by: number): void {
+  if (!chance?.reel || !by) return;
   chance.reel.startedAt += by;
-  chance.since = Math.max(chance.reel.startedAt, since ?? 0);
+  choice!.edition++;
 }
 
 /** Freezes the running timers while paused by moving their deadlines on by the length of the pause. */
@@ -1420,7 +1422,7 @@ function syncPause(s: MatchState): void {
     const paused = s.now - s.pausedAt;
     if (s.endsAt !== null) s.endsAt += paused;
     if (s.play && s.play.turn.readyAt !== null) s.play.turn.readyAt += paused;
-    if (s.play) moveReel(s.play, paused, s.now);
+    if (s.play) moveReel(s.play, paused);
     s.pausedAt = null;
   }
 }

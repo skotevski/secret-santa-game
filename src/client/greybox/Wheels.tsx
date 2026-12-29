@@ -44,8 +44,9 @@ export function useMatchClock(s: MatchPublicState, getSocket: () => Socket | nul
  */
 function useCell(reel: Reel, clock: () => number, pausedAt: number | null) {
   const now = () => pausedAt ?? clock();
-  const [cell, setCell] = useState(() => cellAt(reel, now()));
-  const drawn = useRef(now());
+  const [first] = useState(now);
+  const [cell, setCell] = useState(() => cellAt(reel, first));
+  const drawn = useRef(first);
   const time = useRef(now);
   time.current = now;
   useEffect(() => {
@@ -243,14 +244,15 @@ export function Nominate({ s, me, choice, disabled, onAnswer }: AnswerProps) {
 /** A running reel with one large button. The press counts from when the finger comes down, for the entry on this screen. */
 export function StopReel({ s, me, choice, disabled, clock, onStop }: { s: MatchPublicState; me: MatchPrivateState; choice: Extract<ChanceQuestion, { kind: 'reel' }>; disabled: boolean; clock: () => number; onStop: (at: number) => Promise<boolean> }) {
   const { reel, deal } = choice;
+  // A pause gives the reel a new id and this component a new start, so what was drawn always belongs to `choice.id`.
   const { cell, drawn } = useCell(reel, clock, s.pausedAt);
   const [stopped, setStopped] = useState<number | null>(null);
   const pressed = useRef(false);
   const stop = async () => {
     if (disabled || s.paused || pressed.current) return;
     pressed.current = true;
-    // A screen that has stopped drawing says nothing about now.
-    const at = Math.floor(clock() - drawn.current < 250 ? drawn.current : clock());
+    // Always what this screen showed. If it was stuck for longer than a press may take, the server refuses it.
+    const at = Math.floor(drawn.current);
     setStopped(cellAt(reel, at));
     if (!(await onStop(at))) {
       // It came too late, or was not saved. The reel is still running.

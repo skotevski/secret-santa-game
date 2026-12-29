@@ -31,12 +31,10 @@ interface Targets {
 function targetsNow(play: Play): Targets {
   const { inv, race, ledger } = play;
   const { team, pawn } = currentMove(play);
-  const later = laterIn(play);
   const rivals = race.pawns.flatMap((_, p) => (teamOfPawn(p) === team ? [] : [p]));
   return {
     trade: rivals.filter((p) => swapMatters(play, p)),
-    // At least one of the two has to get something that it can still use.
-    bags: rivals.filter((p) => (inv.bags[p].length > 0 && later((m) => m.team === team)) || (inv.bags[pawn].length > 0 && later((m) => m.team === teamOfPawn(p)))),
+    bags: rivals.filter((p) => mayExchange(play, inv.bags[pawn].length, teamOfPawn(p)) || mayExchange(play, inv.bags[p].length, team)),
     // Q385 A: only what can really be bought, for a slot that is free.
     mystery: available(ledger, team) >= TRICK_RULES.mystery && !isFull(inv, pawn) ? COMMON_ITEMS.filter((id) => worthHaving(play, id, TRICK_RULES.mystery)) : [],
   };
@@ -46,6 +44,12 @@ const laterIn =
   ({ opening, totalRounds, turn }: Play) =>
   (fits: (move: Move) => boolean) =>
     !!nextMove(opening, totalRounds, turn.turnId, fits);
+
+/**
+ * Q389 C: whether a team could get any use out of this many items that change hands. What they are stays secret, and
+ * everyone sees whether an exchange was possible, so this must never look at them. Something useless may change hands.
+ */
+export const mayExchange = (play: Play, items: number, to: number): boolean => items > 0 && laterIn(play)((m) => m.team === to);
 
 /** Whether trading places with this pawn makes any difference: one of the two moves again, or the star can be bought at once. */
 function swapMatters(play: Play, other: number): boolean {

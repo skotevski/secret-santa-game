@@ -149,8 +149,6 @@ export interface Chance {
   next: 'from' | 'exchange' | 'nominate' | 'to' | 'settle';
   /** The reel that is running, or the last one that was. */
   reel: Reel | null;
-  /** The match last started running at this moment. A press can't have been made before that. */
-  since: number;
 }
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
@@ -158,8 +156,8 @@ export type Choice = Pending & {
   /** Counts every decision of the match from 1. */
   number: number;
   /**
-   * Goes up when a purchase or a transfer changes what this decision offers, so an answer to how it looked before
-   * is out of date.
+   * Goes up when a purchase or a transfer changes what this decision offers, or a pause moves a reel, so an answer to how
+   * it looked before is out of date.
    */
   edition: number;
   /** Seats that may answer. More than one only when a whole team may defend itself. */

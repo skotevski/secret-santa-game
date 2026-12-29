@@ -6,11 +6,10 @@ import { handOver } from './boss';
 import { rule } from './foundation/errors';
 import { takeOut, uniform } from './foundation/inventory';
 import { available } from './foundation/ledger';
-import { nextMove } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import { ask, choiceId, currentMove, nameOf, note, teamName, type Chance, type ChanceStep, type MatchState, type Play } from './play';
 import { moveStars } from './powers';
-import { moveCopy } from './trickster';
+import { mayExchange, moveCopy } from './trickster';
 
 /**
  * Chance: three reels, and each is stopped by a press. A reel begins on a random entry and runs at a fixed speed, so
@@ -30,7 +29,7 @@ const membersOf = (play: Play, team: number): PlayerId[] => play.ledger.members[
 /** A pawn landed on Chance. The reels always run, whoever they pick. */
 export function startChance(s: MatchState, play: Play): void {
   const { team, seat } = currentMove(play);
-  play.chance = { deal: { by: play.seats[seat - 1], from: null, exchange: null, stopper: null, to: null }, next: 'from', reel: null, since: 0 };
+  play.chance = { deal: { by: play.seats[seat - 1], from: null, exchange: null, stopper: null, to: null }, next: 'from', reel: null };
   play.turn.events.push({ type: 'chance', deal: { ...play.chance.deal } });
   note(s, `${teamName(s, team)} landed on Chance`);
 }
@@ -60,25 +59,31 @@ export function carryOnChance(s: MatchState, play: Play): boolean {
       const seat = play.seats.indexOf(next === 'to' ? deal.stopper! : deal.by) + 1;
       ask(s, play, { kind: 'reel' }, [seat]);
       // It begins to run once every screen has caught up, the same moment for all of them.
-      chance.since = play.turn.readyAt ?? s.now;
-      chance.reel = { name: next, cells, first, startedAt: chance.since };
+      chance.reel = { name: next, cells, first, startedAt: play.turn.readyAt ?? s.now };
       return true;
     }
   }
 }
 
+/** Whether this names the reel that is running now, on whichever side of a pause it was seen. */
+export const sameReel = (play: Play, id: unknown): boolean => play.choice?.kind === 'reel' && typeof id === 'string' && id.replace(/\d+$/, '') === choiceId(play).replace(/\d+$/, '');
+
 /**
  * Stops the reel on the entry that showed when the player pressed. The press may arrive a little later, which is allowed
  * for up to a limit. An older one is refused, and the reel runs on.
+ *
+ * `id` also says from which side of a pause the player saw it. The same moment belongs to different entries on the two
+ * sides, so a press that was made before the match heard of a pause is refused as well, however quickly it arrives.
  */
 export function stopReel(s: MatchState, play: Play, id: string, at: number): void {
   const { chance, choice } = play;
-  rule(chance?.reel && choice?.kind === 'reel' && id === choiceId(play), 'stale');
+  rule(chance?.reel && choice?.kind === 'reel' && sameReel(play, id), 'stale');
+  rule(id === choiceId(play), 'press_late');
   rule(Number.isFinite(at) && at <= s.now + CHANCE_RULES.earlyMs, 'invalid_press');
   rule(at >= s.now - CHANCE_RULES.lateMs, 'press_late');
   const { reel } = chance;
-  // Two clocks never agree exactly, so a press can seem to come from just before it began.
-  settleReel(s, play, reel.name, reel.cells[cellAt(reel, Math.max(at, chance.since))]);
+  // Two clocks never agree exactly, so a press can seem to come from just before it began. The phone showed its first entry then.
+  settleReel(s, play, reel.name, reel.cells[cellAt(reel, at)]);
 }
 
 function settleReel(s: MatchState, play: Play, name: ReelName, result: number): void {
@@ -125,11 +130,10 @@ export const chanceQuestion = (play: Play, step: ChanceStep): MatchQuestion => (
 const both = (team: number) => [2 * team, 2 * team + 1];
 const carried = ({ inv }: Play, team: number): number => both(team).reduce((n, p) => n + inv.bags[p].length, 0);
 
-/** Whether this would change anything between the two teams. Items need somebody who can still use them (Q254). */
+/** Whether this would change anything between the two teams (Q254). For items that only goes by what everyone can see (Q389 C). */
 export function exchangeWorks(play: Play, from: number, to: number, exchange: Exchange): boolean {
-  const { ledger, stars, opening, totalRounds, turn } = play;
+  const { ledger, stars } = play;
   const coins = available(ledger, from);
-  const uses = (team: number) => !!nextMove(opening, totalRounds, turn.turnId, (m) => m.team === team);
   switch (exchange) {
     case 0:
       return coins > 0;
@@ -138,9 +142,9 @@ export function exchangeWorks(play: Play, from: number, to: number, exchange: Ex
     case 2:
       return coins !== available(ledger, to);
     case 3:
-      return carried(play, from) > 0 && carried(play, to) < 2 * ITEM_RULES.bagSize && uses(to);
+      return mayExchange(play, carried(play, from), to) && carried(play, to) < 2 * ITEM_RULES.bagSize;
     case 4:
-      return (carried(play, from) > 0 && uses(to)) || (carried(play, to) > 0 && uses(from));
+      return mayExchange(play, carried(play, from), to) || mayExchange(play, carried(play, to), from);
     case 5:
       return stars[from] > 0;
     default:

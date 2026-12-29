@@ -6,8 +6,9 @@ import { uniform } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
 import { nextMove } from './foundation/schedule';
 import { stream } from './foundation/streams';
-import { holdWindow, note, showFirst, teamName, type MatchState, type Play } from './play';
-import { moveStars } from './powers';
+import { holdWindow, note, showFirst, teamName, teamOfPawn, type MatchState, type Play } from './play';
+import { drainOf, moveStars, nextDice, stepsFor } from './powers';
+import { mayGainSteps, shopAhead } from './worth';
 
 /**
  * The Boss Auction. Every team has one secret bid, and nothing that anybody outside the team can see may show that one
@@ -110,15 +111,33 @@ export function closeAuction(s: MatchState, play: Play): void {
   punish(s, play, loser, auction.penalty);
 }
 
+/**
+ * Whether capping this pawn's next roll could still cost the team a step (Q254). A Tripwire caps it already. So can what
+ * was taken off it, unless something could still be added. Steps that go to a rival anyway are no loss.
+ */
+export function capMatters(play: Play, pawn: number): boolean {
+  const { opening, totalRounds, turn } = play;
+  const next = nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === pawn);
+  if (!next) return false;
+  const costs = (more: number) =>
+    nextDice(play, pawn).some((roll) => {
+      const dice = { ...roll, bonus: roll.bonus + more };
+      const lent = dice.drain !== null && teamOfPawn(dice.drain) === next.team;
+      const worth = (slowed: boolean) => stepsFor({ ...dice, slowed }) + (lent ? drainOf({ ...dice, slowed }) : 0);
+      return worth(true) < worth(dice.slowed);
+    });
+  return costs(0) || (costs(Infinity) && mayGainSteps(play, next));
+}
+
 function punish(s: MatchState, play: Play, team: number, penalty: Penalty): void {
   const { ledger, stars, inv, turn, opening, totalRounds } = play;
   const draw = auctionDraw(s);
   const pawns = [2 * team, 2 * team + 1];
   const moves = (fits: Parameters<typeof nextMove>[3]) => !!nextMove(opening, totalRounds, turn.turnId, fits);
-  const bags = pawns.filter((p) => inv.bags[p].length);
-  // A roll that is capped already has nothing more to lose, and neither does a team that misses a shop anyway.
-  const rolls = pawns.filter((p) => !inv.slowed[p] && moves((m) => m.pawn === p));
-  const shop = !inv.missShop[team] && moves((m) => m.team === team);
+  // Q254: only what could still matter can be lost. All of this is announced, so it only goes by what everyone can see.
+  const bags = moves(() => true) ? pawns.filter((p) => inv.bags[p].length) : [];
+  const rolls = pawns.filter((p) => capMatters(play, p));
+  const shop = !inv.missShop[team] && shopAhead(play, team);
   const { fine, starFine } = AUCTION_RULES;
   const cost = { coins: fine, half: Math.floor(available(ledger, team) / 2), item: bags.length ? 0 : fine, star: stars[team] ? 0 : starFine, rolls: rolls.length ? 0 : fine, shop: shop ? 0 : fine, nothing: 0 }[penalty];
   const replaced = cost > 0 && penalty !== 'coins' && penalty !== 'half';

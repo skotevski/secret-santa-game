@@ -59,14 +59,16 @@ The penalty is drawn when the auction opens. The screens only say that it is hid
 | --- | ---: | --- |
 | Lose 15 coins | 25% | Whatever the team has. Never a debt. |
 | Lose half | 20% | Nothing |
-| Lose a random item | 15% | Up to 15 coins |
+| Lose a random item | 15% | Up to 15 coins. Also if nobody moves after this turn. |
 | Lose a star | 15% | Up to 10 coins |
-| Next roll of both pawns is worth 3 at most | 10% | Up to 15 coins, if neither pawn has another roll that isn't capped already |
-| Miss the next shop | 10% | Up to 15 coins, if the team has no turn left or misses one already |
+| Next roll of both pawns is worth 3 at most | 10% | Up to 15 coins, if a cap can't cost either pawn a step any more |
+| Miss the next shop | 10% | Up to 15 coins, if the team can't reach a shop any more or misses one already |
 | Nothing | 5% | |
 
-- **A capped roll** is counted after bonuses. The die itself doesn't change. If only one pawn still moves, only that one is capped.
-- **The missed shop** is the next one a pawn of that team reaches. It walks past, and the penalty is over.
+- **A capped roll** is counted after bonuses. The die itself doesn't change. Only pawns that can lose a step are capped, and one is enough. A roll that a Tripwire holds at 3 can't, whatever is added to it. Neither can one that enough steps were taken off, unless something could still add to it.
+- **The missed shop** is the next one a pawn of that team reaches, whatever it sells. It walks past, and the penalty is over.
+- **Can it still reach one?** That goes by the turns left, where the pawns stand, how the levers are set and what waits for the next roll. It counts everything that could still change this, such as a rival near a lever.
+- **Coins instead give nothing away.** Everyone sees them, so both checks use only what everyone can see. Any item in a bag could be the one that helps.
 - **It never ends early,** even if everyone has bid, because that would show it.
 
 ![All bids, then the penalty](tv-penalty.png)
@@ -82,7 +84,7 @@ One spin. If that outcome is impossible, one more among what is still possible i
 | **Reverse.** This pawn's next roll goes backwards. | Disruptive | 15% | This pawn moves again |
 | **Mystery Purchase.** Pay 5 for Stride, Second Chance or Shield (Q385 A). | Disruptive | 15% | The team has 5 coins, the bag has room, and at least one of them can still be used |
 | **Give It Up.** Up to 4 coins to a random team. | Disruptive | 15% | The team has a coin |
-| **Mixed Bags.** Swap a random item with a random rival pawn. | Situational | 8% | One of the two gets something it can still use |
+| **Mixed Bags.** Swap a random item with a random rival pawn. | Situational | 8% | One of the two gets an item and has another turn (Q389 C) |
 | **Crossed Wires.** The team's pawns swap places. | Situational | 8% | It makes a difference |
 | **Trade Places.** Swap with a random rival pawn. | Situational | 7% | It makes a difference |
 | **Borrowed Time.** Up to 3 steps of this pawn's next roll go to the other one. | Situational | 7% | Both move again, in that order |
@@ -113,11 +115,13 @@ No reel has a time limit.
 | First gives second half of its coins | 20% | The first has 2 coins |
 | They swap their coins. Debts stay. | 15% | They have different amounts |
 | First gives second a random item | 15% | The first has one, and the second has room and another turn |
-| They swap everything they carry, pawn A for A and B for B | 10% | One of them gets something it can still use |
+| They swap everything they carry, pawn A for A and B for B | 10% | One of them gets an item and has another turn |
 | First gives second a star | 10% | The first has one |
 | They swap all their stars | 1 entry of 21, on 1% of exchange reels | They have different numbers |
 
 An impossible exchange is replaced at random by a possible one from the reel, between the same two teams, and the TV says so. Without any, nothing happens. Swapping all stars never comes up as a replacement.
+
+**Secret items stay secret (Q389 C).** Everyone sees whether an exchange was possible. So Give an item, Swap bags and Mixed Bags go only by how many items there are, the room for them and who has another turn. What the items are never matters. Something useless may change hands, such as a Time Capsule that can't pay out any more.
 
 ### A press decides, not luck
 
@@ -125,6 +129,7 @@ An impossible exchange is replaced at random by a possible one from the reel, be
 - **The phone sends only a time,** the one of the last picture it drew. It can't send a result. The server works out which entry was showing then. No random number follows.
 - **Slow Wi-Fi is allowed for.** A press may arrive up to a second late. An older one, or one more than 0.3 seconds ahead of the server, is refused. The reel then runs on, and the player presses again.
 - **A second press,** or one for an earlier reel, does nothing.
+- **Around a pause.** A press names the reel as the phone saw it, and a pause gives the reel a new name. One from before the pause, or by a phone that hasn't heard of it yet, is refused. The player presses again.
 - **Reduced motion** shows the same entries at the same pace, because they are the game. Only the decoration stops.
 - **In a pause** the reel stands still, and it goes on from the same entry.
 
@@ -175,7 +180,7 @@ The TV shows what is running next to the star price, with the time left. Phones 
 | **Auction: one of a pair is away** | Nothing stops |
 | **Auction: a whole team is away** | The clock stops, and no bid can change (Q388 A). It goes on when one is back, or when the host presses **Go on without them**. Their last bid stands, or 0. If they return and drop out again, that is a new decision. |
 | **The host pauses** | Auction time and reels stand still |
-| **The server restarts** | It waits for the host, with the same cards, bids, penalty, time and reel. Up to a second of time can come back. |
+| **The server restarts** | It waits for the host, with the same cards, bids, penalty, time and reel. Up to about a second of time can come back. A reel has no time limit, but its time is saved every second as well. |
 
 - **Saved before shown.** A failed save changes nothing, and the press can be repeated.
 - **Random numbers** come from sequences of their own: `boss`, `bossEffects`, `survival`, `auction`, `trickster`, `backwards`, `chanceReels`, `chanceInclusion` and `chanceExchanges`. Dice, shops, Duels and prizes are unaffected.
@@ -216,7 +221,7 @@ The rules come from Round 39. Tests compare the hands, shares, groups and possib
 | **Survival, Bounty** | Trial values | The same values, now decided (Q383 A, Q384 A) |
 | **Nothing possible at the Trickster** | Back two spaces | Nothing happens (Q386 A) |
 | **Possible outcomes** | Some could do nothing late in a match | Left out where nothing would change (Q254) |
-| **Auction penalties** | Coins only when no turn is left | Also when the roll is capped or the shop missed already |
+| **Auction penalties** | Coins only when no turn is left | Also when no shop can be reached, a cap can't cost a step or nobody moves any more |
 | **Swap all stars, both with the same number** | Counts as done | Impossible, so another exchange is drawn |
 | **Replacement exchange** | Drawn from the possible kinds | Drawn by their share of the reel |
 | **The reels** | Drawn, because no person pressed | Stopped by the press |
@@ -244,7 +249,9 @@ The rules come from Round 39. Tests compare the hands, shares, groups and possib
 | Trickster | [`src/engine/trickster.ts`](../../src/engine/trickster.ts) |
 | Chance and reel timing | [`src/engine/chance.ts`](../../src/engine/chance.ts), `cellAt` in [`src/shared/chance.ts`](../../src/shared/chance.ts) |
 | Bounty payment | `payBounty` in [`src/engine/encounters.ts`](../../src/engine/encounters.ts) |
+| Whether a penalty still matters | `capMatters` in [`src/engine/auction.ts`](../../src/engine/auction.ts), `shopAhead` in [`src/engine/worth.ts`](../../src/engine/worth.ts) |
+| Whether items can change hands | `mayExchange` in [`src/engine/trickster.ts`](../../src/engine/trickster.ts) |
 | Silent bids | `isPrivate` in [`src/engine/match.ts`](../../src/engine/match.ts) |
 | What is still useful late | [`src/engine/worth.ts`](../../src/engine/worth.ts), [`src/engine/upsets.ts`](../../src/engine/upsets.ts) |
 | Screens | [`Boss.tsx`](../../src/client/greybox/Boss.tsx), [`Wheels.tsx`](../../src/client/greybox/Wheels.tsx) |
-| Tests | `boss`, `auction`, `trickster`, `chance`, `newSpaceWorth`, `scenarios` and `greybox` in `tests`, and [`e2e/greybox-spaces.spec.ts`](../../e2e/greybox-spaces.spec.ts) |
+| Tests | `boss`, `auction`, `trickster`, `chance`, `newSpaceWorth`, `stage5dReview`, `scenarios` and `greybox` in `tests`, and [`e2e/greybox-spaces.spec.ts`](../../e2e/greybox-spaces.spec.ts) |

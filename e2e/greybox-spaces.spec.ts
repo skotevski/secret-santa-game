@@ -249,7 +249,17 @@ for (const motion of ['reduce', 'no-preference'] as const)
     await member!.getByTestId('nominate-choice').getByRole('button').last().click();
     const last = await stopper(game);
     await expect(tv.getByTestId('headline')).toHaveText(`${last}: stop the reel!`);
+    if (motion === 'no-preference') {
+      // A pause moves the reel, and presses on the phone go on counting for what it shows.
+      for (let i = 0; i < 2; i++) {
+        await tv.getByTestId('pause').click();
+        await expect(game.phone(last).getByTestId('paused')).toBeVisible();
+        await tv.getByTestId('resume').click();
+        await expect(game.phone(last).getByTestId('paused')).toHaveCount(0);
+      }
+    }
     const to = await press(game.phone(last), '0');
+    expect(to).toBe('0');
     await expect(tv.getByTestId('reel-to')).toHaveAttribute('data-value', to);
     await tv.screenshot({ path: info.outputPath('tv-reels-done.png') });
     await expect(page.getByTestId('end-turn')).toBeVisible(LONG);
