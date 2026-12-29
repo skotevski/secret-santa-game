@@ -67,11 +67,13 @@
 .gb-team .gb-empty { color: #8a93a0; font-weight: 400; }
 .gb-total { margin-left: auto; font-size: 1.3em; font-weight: 900; }
 
-.gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1.1fr) minmax(0, 1fr); }
+.gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.25fr); }
 .gb-intro > section:first-child { padding: 0.3em; min-height: 0; }
-.gb-intro-cards { display: grid; gap: 0.7em; align-content: center; }
-.gb-intro-cards h3 { font-size: 1.35em; }
-.gb-intro-cards p { font-size: 1.15em; margin: 0; }
+.gb-intro-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6em; align-content: center; }
+.gb-intro-cards .gb-card { padding: 0.5em 0.8em; }
+.gb-intro-cards .gb-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.gb-intro-cards h3 { font-size: 1.2em; margin: 0 0 0.15em; }
+.gb-intro-cards p { margin: 0; line-height: 1.3; }
 
 .gb-opening { grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; }
 .gb-opening .gb-teams-grid { grid-template-columns: repeat(auto-fit, minmax(17em, 1fr)); }
@@ -237,6 +239,19 @@ button.gb-vault { cursor: pointer; }
 .gb-net input { flex: none; width: 1.7em; height: 1.7em; }
 .gb-net small { display: block; font-weight: 400; opacity: 0.8; }
 .gb-way .gb-door { color: #7c1431; }
+
+/* ---------- Duels and Solo challenges ---------- */
+.gb-moment.duel { border-color: #5a34ad; border-width: 5px; min-width: 24em; }
+.gb-moment.duel .gb-stakes { margin: 0.35em 0; flex-wrap: wrap; }
+.gb-versus, .gb-versus > span { display: flex; justify-content: center; align-items: center; gap: 0.7em; }
+.gb-versus { margin: 0.5em 0; }
+.gb-versus i { font-weight: 800; font-style: normal; }
+.gb-fighter { display: grid; justify-items: center; min-width: 8em; padding: 0.4em 0.7em; border: 4px solid; border-radius: 0.6em; background: var(--card); }
+.gb-versus > .gb-fighter { display: grid; gap: 0; }
+.gb-fighter .gb-mark { width: 1.8em; height: 1.8em; }
+.gb-fighter.picked { outline: 5px solid var(--ink); background: #ffe600; }
+.gb-stake + .gb-buttons { margin-top: 0.8em; }
+.gb-stake output { min-width: 1.8em; font-size: 1.8em; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }

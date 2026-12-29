@@ -92,7 +92,7 @@ describe('a team turn', () => {
     const path = [from, ...events.flatMap((e) => (e.type === 'step' ? [e.to] : []))];
     expect(path).toHaveLength(roll! + 1);
     path.slice(1).forEach((to, i) => expect(exitsFrom(initialBoard(), path[i])).toContain(to));
-    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START, items: 0, bonus: 0, tripwire: false, detour: null })));
+    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START, items: 0, bonus: 0, tripwire: false, detour: null, drain: null })));
     const landings = events.flatMap((e) => (e.type === 'land' ? [e] : []));
     expect(landings).toMatchObject([{ space: path.at(-1) }]);
     expect(s.teams[team].coins).toBe(15 + landings[0].coins);
@@ -114,10 +114,13 @@ describe('a team turn', () => {
     while (m.publicState().phase !== 'finished') {
       const s = m.publicState();
       if (s.turn) {
-        const mover = active(m);
+        // In a Duel it can be the rival's turn to answer.
+        const mover = s.choice?.playerId ?? active(m);
         const before = m.checkpoint();
         for (const id of others(m, mover)) {
-          expect(m.privateState(id)!.actions).toEqual([]);
+          // A teammate who won an item in a Solo challenge may pass it on.
+          const sends = s.phase !== 'scheduledGame' && m.privateState(id)!.bags.some((b) => b.playerId === id && b.items.some((i) => i.sends !== null));
+          expect(m.privateState(id)!.actions.filter((a) => !(sends && a === 'sendItem'))).toEqual([]);
           expect(m.privateState(id)!.choice).toBeNull();
           const cmd = s.phase === 'choice'
             ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: m.privateState(mover)!.choice!.options[0] }

@@ -1,6 +1,8 @@
 import { ITEM } from '../shared/items';
+import { isEncounterStep } from '../shared/encounters';
 import type { MatchDecision, MatchQuestion, MatchThreat } from '../shared/match';
 import { CASINO, casinoDecision, casinoQuestion, doorFor } from './casino';
+import { encounterDecision, encounterQuestion } from './encounters';
 import { holds, isFull, type Copy } from './foundation/inventory';
 import { available } from './foundation/ledger';
 import { currentMove, otherPawn, type Attack, type Choice, type Offer, type Play } from './play';
@@ -32,7 +34,7 @@ export function decisionOf(play: Play, choice: Choice): MatchDecision {
     case 'item':
       return { kind: choice.kind };
     default:
-      return casinoDecision(play, choice.kind);
+      return isEncounterStep(choice.kind) ? encounterDecision(play, choice.kind) : casinoDecision(play, choice.kind);
   }
 }
 
@@ -70,7 +72,7 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
     case 'defend':
       return { kind: 'defend', threat: threatOf(choice.attack), options: [...defences(play, choice.attack).map((d) => `block/${d.copy.uid}`), 'take'] };
     default:
-      return casinoQuestion(play, choice.kind);
+      return isEncounterStep(choice.kind) ? encounterQuestion(play, choice.kind) : casinoQuestion(play, choice.kind);
   }
 }
 

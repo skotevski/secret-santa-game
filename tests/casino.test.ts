@@ -11,7 +11,7 @@ import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import { drawCreditGame, drawGame, playCredit, playGame, playTicket } from '../src/engine/simulatedCasino';
 import { worthHaving } from '../src/engine/worth';
 import { distancesTo, exitsFrom, kindOf, START, type SpaceId } from '../src/shared/board';
-import { CASINO_GAMES, CASINO_POOL, casinoDoor, CREDIT_RISKS, creditRoom, invitationRate, stakeLadder, stakesFor, type CreditPays } from '../src/shared/casino';
+import { CASINO_GAMES, CASINO_POOL, CASINO_RULES, casinoDoor, CREDIT_RISKS, creditRoom, invitationRate, stakeLadder, stakesFor, type CreditPays } from '../src/shared/casino';
 import { ITEM } from '../src/shared/items';
 import { atShop, ROSTERS, setUp, sides, Table } from './table';
 
@@ -804,8 +804,9 @@ describe('Safety Net', () => {
 
   describe('with one turn left', () => {
     const near = fewestSteps('p28');
-    /** A space this many steps before the casino fork. */
-    const away = (steps: number) => (Object.keys(near) as SpaceId[]).find((s) => near[s] === steps && s !== 'p44')!;
+    const duel = (['p55', 'p69'] as const).map((space) => fewestSteps(space, true));
+    /** A space this many steps before the casino fork, and as far as there is from any Duel, which could matter as well. */
+    const away = (steps: number) => (Object.keys(near) as SpaceId[]).filter((s) => near[s] === steps && s !== 'p44').reduce((best, s) => (Math.min(...duel.map((d) => d[s])) > Math.min(...duel.map((d) => d[best])) ? s : best));
     // Round 19 of 20: each team has one more turn, taken by its other pawn.
     const base = setUp({ at: 'p44', face: 1, star: 't7', turn: 38 });
     const { pawn } = base.pub.turn!;
@@ -1265,19 +1266,29 @@ describe('randomness', () => {
 });
 
 describe('an ordinary match', () => {
-  it('has no debt, credit or tickets before Duels exist, and its casino adds up', () => {
+  it('only ever has debt, credit and tickets from Duels, and its casino adds up', () => {
     const met: Record<string, number> = {};
     for (const [players, trio] of ROSTERS) {
       const seed = players + Number(trio);
       const t = Table.open(players, { trio, rounds: 14, seed });
       const seen = play(t, seed, (x) => {
-        expect(Math.min(...x.play.ledger.cash)).toBeGreaterThanOrEqual(0);
+        expect(Math.min(...x.play.ledger.cash)).toBeGreaterThanOrEqual(CASINO_RULES.debtFloor);
         expect(x.play.prepared).toEqual([]);
         if (x.pub.turn) agrees(x);
       });
       for (const [k, n] of Object.entries(seen)) met[k] = (met[k] ?? 0) + n;
-      expect(paid(t, 'credit', 'ticket', 'duel')).toEqual([]);
       const { entries, cash: wallets } = t.play.ledger;
+      // Whoever drops below zero does so by losing a Duel, or a wager on credit after one.
+      const now = wallets.map(() => 15);
+      for (const e of entries) {
+        if (typeof e.to === 'number') now[e.to] += e.amount;
+        if (typeof e.from !== 'number') continue;
+        const before = now[e.from];
+        now[e.from] -= e.amount;
+        if (now[e.from] < 0) expect([e.reason, before >= 0]).toEqual(e.reason === 'duel' ? ['duel', expect.any(Boolean)] : ['credit', false]);
+      }
+      const tickets = t.play.contests.filter((c) => c.stake?.kind === 'ticket').length;
+      expect(paid(t, 'ticket').length).toBeLessThanOrEqual(tickets);
       const sum = wallets.map((_, team) => 15 + entries.reduce((n, e) => n + (e.to === team ? e.amount : 0) - (e.from === team ? e.amount : 0), 0));
       expect(sum).toEqual(wallets);
     }

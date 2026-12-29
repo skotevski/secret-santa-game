@@ -104,16 +104,23 @@ export function nextMove(opening: Opening, rounds: number, turn: number, fits: (
   }
 }
 
+/** A team's next two roles from here on. During its own turn, the first is the one it is playing. */
+export function rolesOf(opening: Opening, turn: number, team: number): [Role, Role] {
+  const width = opening.order.length;
+  const { round } = moveAt(opening, turn);
+  const ownTurn = (round - 1) * width + opening.order.indexOf(team) + 1;
+  const index = round - 1 + Number(ownTurn < turn);
+  return [role(opening, team, index), role(opening, team, index + 1)];
+}
+
+/** Who plays for a team in a Duel of two against two: whoever moves next for it, then the one after. Only one if it is a solo. */
+export const pairOf = (opening: Opening, turn: number, team: number): number[] => [...new Set(rolesOf(opening, turn, team).map((r) => r.seat))];
+
 /**
  * Who may decide for each of a team's pawns right now (Q250). The next seat to move a pawn manages it, so
  * control passes on as soon as a team's turn is over, even if no moves remain.
  */
 export function pawnControllers(opening: Opening, turn: number, team: number): Record<number, number> {
-  const width = opening.order.length;
-  const { round } = moveAt(opening, turn);
-  const ownTurn = (round - 1) * width + opening.order.indexOf(team) + 1;
-  const index = round - 1 + Number(ownTurn < turn);
-  const first = role(opening, team, index);
-  const second = role(opening, team, index + 1);
+  const [first, second] = rolesOf(opening, turn, team);
   return { [first.pawn]: first.seat, [second.pawn]: second.seat };
 }

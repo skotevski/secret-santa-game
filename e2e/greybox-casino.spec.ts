@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import { ITEM } from '../src/shared/items';
-import { fits, listen, openScenario as open, split, test, type Greybox } from './greybox.helpers';
+import { crash, fits, listen, openScenario as open, split, test, type Greybox } from './greybox.helpers';
 
 /** The casino on real pages, each opened in a prepared test situation. */
 
@@ -13,14 +13,6 @@ async function goIn(game: Greybox): Promise<{ name: string; page: Page }> {
   await expect(page.getByTestId('route-choice')).toBeVisible();
   await (await game.road(page, 'p29')).click();
   return { name, page };
-}
-
-/** Stops the server like a flat battery, starts it again and lets the host carry on. */
-async function crash(game: Greybox): Promise<void> {
-  await game.kill();
-  await game.start();
-  await expect(game.tv.getByTestId('reconnected')).toHaveText('Every phone is connected.', { timeout: 20_000 });
-  await game.tv.getByTestId('resume').click();
 }
 
 test('coins: the smallest bet before going in, three bets, a crash in between, and back to the walk', async ({ game }, info) => {
@@ -151,7 +143,7 @@ test('credit: at once or later, the risk before the game, and a balance below ze
   const name = await game.active();
   const page = game.phone(name);
   await expect(page.getByTestId('credit-choice')).toBeVisible();
-  await expect(tv.getByTestId('tv-casino')).toContainText('The team owes 4 coins');
+  await expect(tv.getByTestId('tv-casino')).toContainText(' owes 4 coins');
   await expect(tv.locator('[data-testid^="coins-"]').filter({ hasText: '−4 coins' }).first()).toBeVisible();
   await tv.screenshot({ path: info.outputPath('tv-credit.png') });
   await page.screenshot({ path: info.outputPath('phone-credit.png'), fullPage: true });

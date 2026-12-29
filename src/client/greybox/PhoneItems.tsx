@@ -26,7 +26,7 @@ interface Props {
 }
 
 /** An item with what it does. Its actions, if any, go beside it. */
-function Item({ id, extra, children, testId }: { id: ItemId; extra?: ReactNode; children?: ReactNode; testId?: string }) {
+export function Item({ id, extra, children, testId }: { id: ItemId; extra?: ReactNode; children?: ReactNode; testId?: string }) {
   const { name, type, text } = ITEMS[id];
   return (
     <li className="gb-item" data-testid={testId ?? `item-${id}`}>
@@ -130,7 +130,7 @@ export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPu
       return (
         <div data-testid="defend-choice">
           <p className="big">
-            {itemName(threat.item)}! {secs !== null && <span className="gb-left">{Math.min(secs, ITEM_RULES.defendMs / 1000)}</span>}
+            {threat.item === 'duel' ? 'Your star is at stake' : itemName(threat.item)}! {secs !== null && <span className="gb-left">{Math.min(secs, ITEM_RULES.defendMs / 1000)}</span>}
           </p>
           <p className="muted">{threatText(s, threat)}</p>
           <div className="gb-buttons">

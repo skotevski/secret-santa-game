@@ -1,6 +1,7 @@
 import { exitsFrom, kindOf, LEVER_NAMES, leverAt, routeName, STAR_SITES, STOPS, START, type SpaceId } from '../shared/board';
 import { teamDef } from '../shared/config';
 import { ITEM, ITEM_RULES, SHOPS, type ShopId } from '../shared/items';
+import { isEncounterStep } from '../shared/encounters';
 import { checkName } from '../shared/lobby';
 import {
   MATCH_RULES,
@@ -19,6 +20,7 @@ import {
 } from '../shared/match';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
+import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
 import { available, closeRound, openLedger, post } from './foundation/ledger';
@@ -49,7 +51,7 @@ import {
   type Play,
   type Todo,
 } from './play';
-import { block, counterfeitCaught, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
+import { block, counterfeitCaught, drainOf, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
 import { decisionOf, offerQuestion, questionOf } from './questions';
 import { applyScenario } from './scenarios';
 import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
@@ -248,6 +250,7 @@ export class MatchEngine {
           bonus: play?.inv.bonus[id] ?? 0,
           tripwire: play?.inv.tripped[id] ?? false,
           detour: play?.inv.detours[id]?.team ?? null,
+          drain: play?.inv.drains[id] ?? null,
         })),
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
@@ -679,6 +682,9 @@ function startIntro(s: MatchState, draw: Draw): void {
     offer: null,
     visit: null,
     visits: 0,
+    encounter: null,
+    contests: [],
+    formats: [],
     prepared: [],
     decisions: 0,
     bagLogs: opening.teams.map(() => []),
@@ -723,8 +729,9 @@ function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   const dice = stream(s.streams, 'dice', 1839632 + (s.seed + 34) * 997);
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
   const capped = inv.tripped[pawn];
-  turn.dice = { face: turn.dice.face ?? (capped ? uniform(movementDraw(s), 1, 3) : face), bonus: turn.dice.bonus + inv.bonus[pawn], capped };
+  turn.dice = { face: turn.dice.face ?? (capped ? uniform(movementDraw(s), 1, 3) : face), bonus: turn.dice.bonus + inv.bonus[pawn], capped, drain: inv.drains[pawn] };
   inv.bonus[pawn] = 0;
+  inv.drains[pawn] = null;
   inv.tripped[pawn] = false;
   turn.seen = turn.events.length;
   showRoll(turn, null);
@@ -746,6 +753,10 @@ function proceed(s: MatchState, play: Play): void {
       const { road } = play.visit;
       if (carryOn(s, play)) return;
       if (road) walk(play, CASINO.to);
+      continue;
+    }
+    if (play.encounter) {
+      if (carryOnEncounter(s, play)) return;
       continue;
     }
     const job = turn.todo.shift();
@@ -795,9 +806,16 @@ function proceed(s: MatchState, play: Play): void {
 
 /** The pawn starts walking. With Reverse Gear it goes back along its own path at once, and only the end counts. */
 function setOff(play: Play): void {
-  const { turn, race } = play;
+  const { turn, race, inv } = play;
   const { pawn } = currentMove(play);
   turn.walking = true;
+  // No item can change the roll any more, so this is what a rival won of it.
+  const steps = drainOf(turn.dice);
+  if (steps) {
+    const to = turn.dice.drain!;
+    inv.bonus[to] += steps;
+    turn.events.push({ type: 'drained', from: pawn, to, steps });
+  }
   if (!turn.reverse) return;
   for (; turn.stepsLeft > 0 && race.trails[pawn].length > 1; turn.stepsLeft--) {
     const shown = stepBack(race, pawn);
@@ -876,7 +894,7 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
     case 'defend':
       return what === 'block' ? block(s, play, choice.attack, Number(first)) : strike(s, play, choice.attack);
     default:
-      return answerAtCasino(s, play, choice.kind, option);
+      return isEncounterStep(choice.kind) ? answerEncounter(s, play, choice.kind, option) : answerAtCasino(s, play, choice.kind, option);
   }
 }
 
@@ -924,7 +942,18 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
     }
     case 'land':
       land(s, play, space);
-      return kindOf(space) === 'item' && offerFree(s, play);
+      switch (kindOf(space)) {
+        case 'item':
+          return offerFree(s, play);
+        case 'duel':
+          startDuel(s, play);
+          return false;
+        case 'solo':
+          startSolo(s, play);
+          return false;
+        default:
+          return false;
+      }
     case 'ticket':
       redeemTicket(s, play, currentMove(play).team, `turn/${play.turn.turnId}`);
       return false;
@@ -1117,9 +1146,14 @@ function mayUse(s: MatchState, play: Play, playerId: PlayerId): boolean {
   return play.choice?.kind === 'walk' && mayAnswer(s, play, playerId);
 }
 
-/** Items can be passed over at any time in the team's turn, except while someone is defending or another team decides. */
-const maySend = (s: MatchState, play: Play) =>
-  s.phase === 'awaitRoll' || s.phase === 'handoff' || (play.choice !== null && play.choice.kind !== 'defend' && (!play.visit || play.visit.team === currentMove(play).team));
+/** Items can be passed over at any time in the team's turn, except while someone is defending or a rival decides in a Duel. */
+function maySend(s: MatchState, play: Play): boolean {
+  if (s.phase === 'awaitRoll' || s.phase === 'handoff') return true;
+  const { choice, ledger } = play;
+  if (!choice || choice.kind === 'defend') return false;
+  // A rival who only picks the road stops nobody from passing items (Q250).
+  return choice.kind === 'route' || ledger.members[currentMove(play).team].includes(choice.seats[0]);
+}
 
 function waitingFor(s: MatchState): PlayerId[] {
   const { play } = s;

@@ -50,7 +50,7 @@ A team below 0 coins and above −10 has **one bet on credit for each time it fa
 - Nothing else happens on that visit: no star invitation and no second bet, even after a win.
 - Income pays the debt. At 0 or more the debt is over, and a new one brings a new bet on credit. Losing more in the same debt doesn't.
 
-Until Duels exist, nothing in an ordinary match can cause debt. Only test scenarios set it up.
+In an ordinary match, only [losing a Duel](../greybox-stage-5b/encounters.md#debt-and-credit) starts a debt. That can happen on a rival's turn. The team then decides about its bet there and then, and has no say in anything else of that turn.
 
 ![A bet on credit](tv-credit.png)
 
@@ -58,17 +58,18 @@ Until Duels exist, nothing in an ordinary match can cause debt. Only test scenar
 
 The South shop sells it for 7, and Item spaces offer it, with the study's stock and rarity.
 
-- **Q377 A:** the player decides with the bet, by ticking **Use a Safety Net if this loses** on their own phone. If the bet loses, the net gives back half, rounded down. If it wins or ties, the net stays in the bag.
+- **Q377 A:** the player decides with the bet, by ticking **Use pawn A’s Safety Net if this loses**, or pawn B’s, on their own phone. If the bet loses, the net gives back half, rounded down. If it wins or ties, the net stays in the bag.
 - **Q376 A:** the coins come back at once and can be bet again in the same visit.
 - One net covers one loss of 2 or more. The box starts empty for every bet. It also works for a bet on credit, but not for stars.
-- It has to be in the bag of the pawn that moves. A teammate has to pass theirs over before the bet, and the phone says so.
+- On the team's own turn, it has to be in the bag of the pawn that moves. A teammate has to pass theirs over before the bet, and the phone says so.
+- **Q380 A:** for a bet on credit on a rival's turn, one from either bag will do.
 - **Nobody else can tell.** The game never stops for a net, so other phones and the TV get exactly the same whether a team holds a Safety Net or, say, a Shield. A net only shows once it pays.
 
 ![Deciding with the bet](phone-net.png)
 
 ![The TV after a refund](tv-refund.png)
 
-**When it is on offer (Q254).** It is left out only when the team can never use it any more:
+**When it is on offer (Q254).** It is left out only when the team can never use it any more. A Duel that could still leave the team in debt [counts too](../greybox-stage-5b/encounters.md#effect-on-what-is-for-sale). Apart from that:
 
 - **On the last walk,** the casino road must still be ahead, with more losses of 2 or more possible than older nets would cover. One coin is enough, since a win can make it 5.
 - **With one more turn,** the pawn that moves then must be able to reach the casino road with that roll. What counts:
@@ -83,7 +84,7 @@ Other items count casino winnings too. An item for a star is still worth having 
 
 ## Free casino tickets
 
-A ticket is a bet of the smallest ordinary stake that the bank pays for. Winning adds the profit, and losing costs nothing. Each ticket has a name and can be played once. Duels will hand them out in Stage 5B. For now only a test scenario does.
+A ticket is a bet of the smallest ordinary stake that the bank pays for. Winning adds the profit, and losing costs nothing. Each ticket has a name and can be played once. A [Duel](../greybox-stage-5b/encounters.md#stakes) can be for one.
 
 **Approved:** a free bet of the smallest stake that counts for no award. **Made up:** it is settled at once at 50/50, like in the study, without drawing a game.
 
@@ -143,12 +144,9 @@ npm run greybox -- --scenario casino --fresh
 
 With fewer teams, only the first rows of each list appear. `casino-credit` needs five teams, such as 10 players, to show all five.
 
-## For Stage 5B
+## What Stage 5B settled
 
-- **Falling into debt.** Call `offerCredit(play, team, seats)` after a Duel is settled. It checks everything else, and it can ask a team that isn't moving.
-- **Tickets.** Call `redeemTicket(s, play, team, id)` with a name for the ticket.
-- **Safety Nets.** The check for the last turns doesn't count credit offered on the spot, because only test scenarios offer it now. Once a Duel can cause debt, it has to.
-- **To confirm then:** who decides on credit after a team Duel, whether a team that isn't moving may use a Safety Net (now it can't, as in the study), and whether tickets should play a real game.
+[Duels](../greybox-stage-5b/encounters.md) now cause debt and hand out tickets. One player per side decides on credit (Q378 A), a team that isn't moving may use a Safety Net from either bag (Q380 A), and tickets still settle at once.
 
 ## Code
 

@@ -1485,9 +1485,19 @@ No prices, stock, chances or limits changed. The [item table](greybox-stage-4/it
 
 - **Q377 A · A Safety Net is decided with the bet.** The player privately ticks it before betting, and it pays only if the bet loses. The review of Stage 5A found that stopping after a loss, which only happened with a net in the team, gave the net away. The stake is known beforehand, so deciding early costs the player nothing. A teammate's net has to be passed over before the bet. Not chosen: B every team stops after every loss, which adds a press to many visits. C the net is always used on the first loss, which takes the choice away. D hide it only when another bet follows, which leaves part of the leak.
 
-**Open.** Nothing. The next question is Q378.
+## Stage 5B · Q378 to Q380
 
-**Placeholders, not decisions.** The Heist defence uses 17.5% and the Star Challenge 50%, as in Round 39, until their contests exist. Safety Net isn't sold before the casino.
+- **Q378 A · One player speaks for each side of a Duel.** For the moving team, that is the player who landed. For the rival, it is whoever takes its next turn in a team Duel, and the person who plays in one against one. The speaker proposes and answers raises, uses the prize and decides on credit after a loss. The partner can talk but not press. A missing speaker is waited for, or covered by a teammate if the host allows it (Q372 B). Not chosen: B either partner answers first, which lets one commit shared coins while the other is talking. C both must agree, which adds waiting and a rule for disagreements.
+- **Q379 A · A Duel for an item takes a random one,** like Bag Snatch. The loser's other items stay secret. It goes into a free slot of the winner's by itself. With full bags, the winner throws an item out for it or leaves it with the loser (Q250). A Shield doesn't stop it. Not chosen: B the winner picks, which shows a rival up to six secret items. C the loser picks, which would nearly always be the weakest.
+- **Q380 A · A team that isn't moving can use a Safety Net from either bag** when it bets on credit after losing a Duel. It is chosen privately with the bet, as in Q377. The moving team keeps its rule: only the moving pawn's bag. The Round 39 study never used a net off turn. Not chosen: B only the next pawn's bag, where a net in the other bag is useless. C not at all.
+
+**Settled as engineering, from approved rules.** Whoever landed picks both the rival and the stake. There is one raise proposal in a Duel, and whoever landed may make it first. Credit is offered on the spot only to a team that has just fallen into debt. The random item is drawn evenly from everything the loser carries, where the study picked a bag first. The [reference](greybox-stage-5b/encounters.md) has the rest.
+
+**After the first review.** Q378 A doesn't reach into bags. When a prize needs room, whoever decides for that bag throws something out or leaves it (Q250). In a trio that can be someone other than the person who played.
+
+**Open.** Nothing. The next question is Q381.
+
+**Placeholders, not decisions.** The Heist defence uses 17.5%, Duels and the Star Challenge 50%, a standard Solo challenge 60% and a hard one 35%, as in Round 39, until their contests exist.
 
 ## Earlier sketches
 

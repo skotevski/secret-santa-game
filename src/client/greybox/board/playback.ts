@@ -137,4 +137,4 @@ export const shownTotals = ({ scene }: Playback, team: number): { coins: number;
 
 /** Items a pawn carries, counting a Payday, Rain Boots or Safety Net until the board has shown it being used. */
 export const shownItems = (s: MatchPublicState, { pending }: Playback, pawn: number): number =>
-  s.teams[pawn >> 1].pawns[pawn & 1].items + (s.turn?.pawn === pawn ? pending.filter((e) => (e.type === 'land' && e.item !== null) || e.type === 'refund').length : 0);
+  s.teams[pawn >> 1].pawns[pawn & 1].items + pending.filter((e) => (e.type === 'refund' ? (e.pawn ?? s.turn!.pawn) : e.type === 'land' && e.item !== null ? s.turn!.pawn : null) === pawn).length;

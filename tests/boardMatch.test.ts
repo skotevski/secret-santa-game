@@ -147,7 +147,7 @@ describe('settling a move', () => {
   });
 
   it('spaces for later stages do nothing yet', () => {
-    for (const space of SPACES.filter((s) => !['blue', 'red', 'item'].includes(kindOf(s)))) {
+    for (const space of SPACES.filter((s) => !['blue', 'red', 'item', 'duel', 'solo'].includes(kindOf(s)))) {
       const t = setUp({ at: into(space), face: 1 });
       t.roll();
       if (t.pub.choice?.kind === 'route') t.answer(space);

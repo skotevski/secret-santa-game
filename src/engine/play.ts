@@ -1,5 +1,6 @@
 import type { LeverId, SpaceId } from '../shared/board';
 import type { CasinoGame } from '../shared/casino';
+import type { Contest, EncounterStep, Side, Stake } from '../shared/encounters';
 import type { ItemId, ShopId } from '../shared/items';
 import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
 import { playbackMs, type TurnEvent } from '../shared/turnEvents';
@@ -32,7 +33,9 @@ export type Pending =
   | { kind: 'item'; items: ItemId[] }
   | { kind: 'defend'; attack: Attack }
   /** At the casino. What it is about is in `Play.visit`. */
-  | { kind: CasinoStep };
+  | { kind: CasinoStep }
+  /** In a Duel or a Solo challenge. What it is about is in `Play.encounter`. */
+  | { kind: EncounterStep };
 
 export type CasinoStep = 'wager' | 'invite' | 'vault' | 'swap' | 'again' | 'credit';
 
@@ -70,6 +73,27 @@ export interface Vaults {
   opened: number | null;
   /** The second wager of the visit, which is the last. */
   extra: boolean;
+}
+
+/**
+ * A Duel or a Solo challenge in progress. It is settled completely before the turn can end. The contest itself is the
+ * last one in `Play.contests`; this holds what is still open about it.
+ */
+export interface Encounter {
+  /** The next thing to decide, or `locked` once nothing about the contest can change any more, and `end` after it. */
+  next: EncounterStep | 'locked' | 'end';
+  /** The rivals to choose from. */
+  rivals: Side[];
+  /** Every rival was too poor to be challenged for coins. */
+  safe: boolean;
+  /** What this Duel can be for. Empty until the rival is settled. */
+  stakes: Stake[];
+  /** The team that may propose a raise. */
+  raiser: number;
+  /** An item that was won and needs room. `uid` and `from` say which copy, unless it is a new one. */
+  item: { id: ItemId; uid: number | null; from: number | null } | null;
+  /** Solo items still to hand over, counting that one. */
+  items: number;
 }
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
@@ -113,14 +137,14 @@ export interface Offer extends Permission {
  */
 export type Todo = 'arrival' | 'land' | 'star' | 'lever' | Consequence;
 
-/** What a Duel will be able to leave behind (Stage 5B): a free casino ticket, or a wager on credit after falling into debt. */
+/** What a test scenario may begin a turn with, as if a Duel had just left it behind: a free casino ticket, or a wager on credit. */
 export type Consequence = 'ticket' | 'credit';
 
 export interface Turn {
   turnId: number;
   before: BoardScene;
   /** The die and what changes it. Items used before the roll are kept here until it. */
-  dice: { face: number | null; bonus: number; capped: boolean };
+  dice: { face: number | null; bonus: number; capped: boolean; drain: number | null };
   roll: number | null;
   stepsLeft: number;
   /** An active item has been used. One is allowed, before or after the roll. */
@@ -181,7 +205,12 @@ export interface Play {
   visit: Visit | null;
   /** Casino visits so far, and credit offered on the spot. */
   visits: number;
-  /** Test scenarios only, until Duels exist: what these turns begin with. Always empty in an ordinary match. */
+  encounter: Encounter | null;
+  /** Every Duel, Star Challenge and Solo challenge so far. All public. */
+  contests: Contest[];
+  /** Formats of the ordinary Duels to come, of the pair that is being used up. True is two against two. */
+  formats: boolean[];
+  /** Test scenarios only: what these turns begin with. Always empty in an ordinary match. */
   prepared: { turn: number; what: Consequence }[];
   /** Decisions and offers made so far. */
   decisions: number;
@@ -234,6 +263,20 @@ export const offerId = ({ offer, turn }: Play) => `${turn.turnId}/transfer/${off
 /** Seat that decides for a pawn's bag right now (Q250). */
 export const controllerOf = (play: Play, pawn: number): number => pawnControllers(play.opening, play.turn.turnId, teamOfPawn(pawn))[pawn];
 
+export const sideOf = (play: Play, team: number, seats: number[]): Side => ({ team, players: seats.map((seat) => play.seats[seat - 1]) });
+
+/** Starts the record of a contest. It never overlaps with another, so until it is over it is the last one. */
+export function openContest(play: Play, start: Pick<Contest, 'type' | 'sides'> & Partial<Contest>): Contest {
+  const { turn, round } = currentMove(play);
+  const contest: Contest = { id: play.contests.length + 1, turn, round, format: 'individual', hard: false, stake: null, raise: null, prize: null, won: null, simulated: true, settled: null, ...start };
+  play.contests.push(contest);
+  return contest;
+}
+export const contestNow = (play: Play): Contest => play.contests.at(-1)!;
+
+/** The seat of the player who speaks for this side of a contest (Q378 A). */
+export const speakerOf = (play: Play, { players }: Side): number => play.seats.indexOf(players[0]) + 1;
+
 export const nameOf = (s: MatchState, id: PlayerId): string => s.players.find((p) => p.id === id)!.name;
 export const seatName = (s: MatchState, seat: number): string => nameOf(s, s.play!.seats[seat - 1]);
 export const teamName = (s: MatchState, team: number): string => s.draw!.names[team];
@@ -264,7 +307,7 @@ export function sceneNow({ race, price, ledger, stars }: Pick<Play, 'race' | 'pr
 export const newTurn = (turnId: number, before: BoardScene): Turn => ({
   turnId,
   before,
-  dice: { face: null, bonus: 0, capped: false },
+  dice: { face: null, bonus: 0, capped: false, drain: null },
   roll: null,
   stepsLeft: 0,
   used: false,

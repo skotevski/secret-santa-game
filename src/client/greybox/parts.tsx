@@ -109,6 +109,7 @@ export const introCards = (s: MatchPublicState) => [
   { title: 'Pick your road', text: 'Roll, then choose which way to go at each fork. Land on blue to gain 3 coins, or on red to lose 3. Orange levers change the roads for everyone.' },
   { title: 'Buy and use items', text: 'Walk past a shop to buy items, or land on an Item space for a free one. Each pawn carries three. Use one each turn, before or after you roll.' },
   { title: 'Dare the casino', text: 'Its road is one step longer, and you have to bet if you take it. You can win big, or lose every coin your team has.' },
+  { title: 'Take on a rival', text: 'Land on a Duel space and you have to challenge a rival team. Land on a Solo space for a challenge of your own.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

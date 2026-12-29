@@ -1,14 +1,16 @@
+import { CONTEST_CHANCE } from '../shared/encounters';
 import { ITEM, type ItemId } from '../shared/items';
 import { stream, type StreamState } from './foundation/streams';
 
 /**
- * TEMPORARY. Makes up the outcome of the two contests that items start, because neither has a game yet. The rules
- * in `powers.ts` only hear who won, so the real contests replace this file and nothing else.
+ * TEMPORARY. Makes up the outcome of every contest, because none of them has a game yet. The rules only hear who won,
+ * so the real contests replace this file and nothing else.
  *
- * These chances come from the Round 39 study and are not rules of the game. The first is the middle of the 15-20%
- * the Heist defence should be aimed at, which nobody has measured. The second treats both sides as equals.
+ * These chances come from the Round 39 study and are not rules of the game. They treat everyone as equally good: no
+ * player, team or stake changes them.
  */
 const ATTACKER_WINS: Record<ItemId, number> = {
+  /** The middle of the 15-20% the Heist defence should be aimed at, which nobody has measured. */
   [ITEM.heist]: 1 - 0.175,
   [ITEM.starChallenge]: 0.5,
 };
@@ -19,3 +21,10 @@ export function simulateContest(item: ItemId, seed: number, streams: StreamState
   // The study asked whether the Heist's defender succeeds, and whether the challenger wins.
   return item === ITEM.heist ? draw >= 1 - ATTACKER_WINS[item] : draw < ATTACKER_WINS[item];
 }
+
+/** Whether the side that landed on the Duel space wins. */
+export const simulateDuel = (seed: number, streams: StreamState): boolean => stream(streams, 'duelContests', seed * 6151 + 443)() < CONTEST_CHANCE.duel / 100;
+
+/** Whether a Solo challenge succeeds. */
+export const simulateSolo = (hard: boolean, seed: number, streams: StreamState): boolean =>
+  stream(streams, 'soloContests', seed * 5281 + 1091)() < (hard ? CONTEST_CHANCE.hardSolo : CONTEST_CHANCE.solo) / 100;

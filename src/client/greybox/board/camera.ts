@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 import { LEVERS, type LeverId, type SpaceId } from '../../../shared/board';
 import { clampCameraRect, FULL_CAMERA, type CameraRect } from '../../../shared/camera';
+import { isEncounterStep } from '../../../shared/encounters';
 import type { MatchDecision } from '../../../shared/match';
 import { EV, type CameraFeedMessage, type PlayerId } from '../../../shared/types';
 import { cameraNear, lerpCamera } from '../../board/cameraMath';
@@ -47,7 +48,7 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     if (choice?.kind === 'route') return routeShot(choice.from, options, quarter);
     if (choice?.kind === 'lever') return leverShot(choice.lever);
     // Something offered on the spot has nothing to do with where the pawn stands.
-    const here = choice && !['walk', 'item', 'defend'].includes(choice.kind) && !(choice.kind === 'credit' && choice.later);
+    const here = choice && !['walk', 'item', 'defend'].includes(choice.kind) && !isEncounterStep(choice.kind) && !(choice.kind === 'credit' && choice.later);
     return here ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
   }
   // Following is movement in itself, so someone who asked for less gets the overview.
@@ -66,6 +67,18 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     case 'stars':
     case 'contest':
     case 'ticket':
+    case 'duel':
+    case 'rival':
+    case 'stake':
+    case 'raise':
+    case 'reply':
+    case 'solo':
+    case 'ready':
+    case 'outcome':
+    case 'left':
+    case 'drain':
+    case 'drained':
+    case 'steps':
       return FULL_CAMERA;
     case 'star':
       // First the sale, then the whole board to show where the star went.

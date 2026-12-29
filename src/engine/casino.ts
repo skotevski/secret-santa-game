@@ -24,7 +24,7 @@ export const CASINO = STOPS.find((stop) => stop.id === 'casino')!;
  * What a star costs without any temporary change, which is what stakes go by. Price Surge doesn't exist yet. When it
  * does, this has to keep returning the price underneath it.
  */
-const ordinaryPrice = (play: Play): number => play.price;
+export const ordinaryPrice = (play: Play): number => play.price;
 
 /** What the casino road would cost this team, or null if it can't go in. */
 export const doorFor = (play: Play, team = currentMove(play).team): CasinoDoor | null => casinoDoor(ordinaryPrice(play), play.ledger.cash[team], play.ledger.creditUsed[team]);
@@ -122,7 +122,7 @@ export function casinoDecision(play: Play, step: CasinoStep): CasinoDecision {
 /** The same for whoever decides, with every answer the match would accept now. */
 export function casinoQuestion(play: Play, step: CasinoStep): MatchQuestion {
   const decision = casinoDecision(play, step);
-  return { ...decision, options: answersFor(decision, netAtHand(play, play.visit!)) };
+  return { ...decision, options: answersFor(decision, netAtHand(play, play.visit!)?.uid ?? null) };
 }
 
 /** `net` is the Safety Net that could cover a bet. Each stake it would help with can then be bet with or without it. */
@@ -235,12 +235,17 @@ export function redeemTicket(s: MatchState, play: Play, team: number, id: string
 // ---------- Safety Net ----------
 
 /**
- * The Safety Net that could cover the next bet, if there is one. It has to be in the bag of the pawn that moves, so a
- * teammate has to pass theirs over before the bet (Q250). A team that decides outside its own turn can't use one.
+ * The Safety Net that could cover the next bet, if there is one, and the pawn that carries it. On the team's own turn
+ * it has to be in the bag of the pawn that moves, so a teammate has to pass theirs over before the bet (Q250). Nothing
+ * can be passed over outside its own turn, so a team that bets on credit then may use one from either bag (Q380 A).
  */
-function netAtHand(play: Play, { team }: Visit): number | null {
-  const { pawn, team: moving } = currentMove(play);
-  return team === moving ? (holds(play.inv, pawn, ITEM.safetyNet)?.uid ?? null) : null;
+function netAtHand(play: Play, { team }: Visit): { pawn: number; uid: number } | null {
+  const { pawn: moving, team: active } = currentMove(play);
+  for (const pawn of team === active ? [moving] : [2 * team, 2 * team + 1]) {
+    const net = holds(play.inv, pawn, ITEM.safetyNet);
+    if (net) return { pawn, uid: net.uid };
+  }
+  return null;
 }
 
 /**
@@ -249,10 +254,11 @@ function netAtHand(play: Play, { team }: Visit): number | null {
  */
 function catchLoss(s: MatchState, play: Play, visit: Visit, lost: number, uid: number): void {
   const { team, number, wagers } = visit;
-  takeOut(play.inv, currentMove(play).pawn, uid);
+  const { pawn } = netAtHand(play, visit)!;
+  takeOut(play.inv, pawn, uid);
   const coins = netReturns(lost);
   post(play.ledger, { id: `refund/${number}/${wagers}`, reason: 'refund', to: team, amount: coins });
-  play.turn.events.push({ type: 'refund', team, coins });
+  play.turn.events.push({ type: 'refund', team, coins, ...(pawn === currentMove(play).pawn ? {} : { pawn }) });
   note(s, `${teamName(s, team)} used ${ITEMS[ITEM.safetyNet].name} and got ${coins} coins back`);
   bagNote(play, team, `Used ${ITEMS[ITEM.safetyNet].name} at the casino`);
 }
