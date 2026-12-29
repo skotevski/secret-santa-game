@@ -1,5 +1,6 @@
 import { gameStream, pick, pickRepresentative, shuffle, type Attendance, type GameSlot } from './foundation/games';
 import type { StreamState } from './foundation/streams';
+import { SKILLS, type Skill } from '../shared/betting';
 
 /**
  * TEMPORARY. Makes up the result of a scheduled game so the match economy can be felt before any minigame
@@ -9,6 +10,10 @@ import type { StreamState } from './foundation/streams';
 export interface SimulatedResult {
   seats: number[];
   winners: number[];
+  /** Everyone who played, by side, and the place of the side that won. */
+  sides: number[][];
+  won: number;
+  skill: Skill;
 }
 
 /** Formats by slot in the all-player pool, as in the studies: 6 team, 6 individual, 4 two-sided, 2 one against the rest. */
@@ -30,5 +35,6 @@ export function simulateGame(
   const format = everyone ? formatOf(slot) : 'individual';
   const cut = format === 'asymmetric' ? 1 : Math.floor(seats.length / 2);
   const sides = format === 'team' ? members : format === 'individual' ? seats.map((s) => [s]) : [mixed.slice(0, cut), mixed.slice(cut)];
-  return { seats, winners: [...pick(sides, () => 1, outcome)] };
+  const winners = pick(sides, () => 1, outcome);
+  return { seats, winners: [...winners], sides: sides.map((side) => [...side]), won: sides.indexOf(winners), skill: (slot + (everyone ? 0 : 3)) % SKILLS.length };
 }

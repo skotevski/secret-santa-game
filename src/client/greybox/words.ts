@@ -1,5 +1,6 @@
 import { KINDS, LEVER_NAMES, routeName, STOP_NAMES } from '../../shared/board';
 import { CASINO_GAMES, type CasinoDoor } from '../../shared/casino';
+import { SKILLS, type Bet, type Outcome } from '../../shared/betting';
 import type { Contest, Side, SoloPrize, Stake } from '../../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ItemType } from '../../shared/items';
 import { pawnLetter, type MatchDecision, type MatchPublicState, type MatchThreat } from '../../shared/match';
@@ -54,6 +55,26 @@ export function prizeText({ kind, amount }: SoloPrize): string {
 }
 /** The side that has won a contest that has been played. */
 export const winnerOf = ({ sides, won }: Contest): Side => (won ? sides[0] : sides[1]);
+
+// ---------- betting ----------
+
+const wins = (players: string[]) => (players.length > 1 ? 'win' : 'wins');
+/** A contest in one line, once it can't change any more. */
+export function contestText(s: MatchPublicState, { type, hard, sides }: Contest): string {
+  if (type === 'solo') return `${sideNames(s, sides[0])}’s ${hard ? 'hard' : 'standard'} Solo challenge`;
+  return `${type === 'duel' ? 'Duel' : 'Star Challenge'}: ${sideNames(s, sides[0])} against ${sideNames(s, sides[1])}`;
+}
+/** Outcome 0 is that whoever started it wins. */
+export function outcomeText(s: MatchPublicState, { sides }: Contest, outcome: Outcome): string {
+  const side = sides[outcome];
+  return side ? `${sideNames(s, side)} ${wins(side.players)}` : `${sideNames(s, sides[0])} loses`;
+}
+export const betText = (s: MatchPublicState, contest: Contest, { amount, outcome }: Pick<Bet, 'amount' | 'outcome'>): string => `${coinsText(amount)} on “${outcomeText(s, contest, outcome)}”`;
+export const rateText = (rate: number): string => `${rate.toFixed(2)}×`;
+/** What was gained or lost, always with its sign. */
+export const gainText = (coins: number): string => (coins < 0 ? signless(coins) : `+${coins}`);
+/** TEMPORARY (Q381 A): the label says that it is made up. */
+export const skillText = ({ skill }: Pick<Contest, 'skill'>): string => (skill === null ? 'No skill yet' : `Skill: ${SKILLS[skill].name} (temporary label)`);
 
 /** Each kind of decision: as a subject, and as what someone is doing. */
 const DECISIONS: Record<MatchDecision['kind'], { the: string; doing: string }> = {
@@ -228,6 +249,14 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
     case 'outcome':
       if (event.contest.type === 'solo') return event.contest.won ? `${who} wins the Solo challenge!` : `${who} loses the Solo challenge`;
       return `${s.teams[winnerOf(event.contest).team].name} wins the Duel!`;
+    case 'bets':
+      return event.bets.length === 1 ? 'Bets are closed. One bet!' : `Bets are closed. ${event.bets.length} bets!`;
+    case 'betsSettled': {
+      const [first, ...others] = event.changes;
+      if (others.length) return 'The bets are paid';
+      const by = s.teams[first.team].name;
+      return first.coins > 0 ? `${by} wins ${coinsText(first.coins)} on bets!` : first.coins < 0 ? `${by} loses ${coinsText(-first.coins)} on bets` : `${by} breaks even on bets`;
+    }
     case 'left':
       return `${s.teams[event.team].name} ${{ swap: 'stays where it is', lever: 'leaves the levers alone' }[event.what as string] ?? 'leaves the item'}`;
     case 'drain':

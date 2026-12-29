@@ -41,6 +41,7 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
     case 'star':
       return event.result === 'bought' ? { ...paid(-event.price), stars: add(scene.stars, team, 1), star: { site: event.site, price: event.nextPrice, next: null } } : scene;
     case 'coins':
+    case 'betsSettled':
       return { ...scene, coins: event.changes.reduce((list, c) => add(list, c.team, c.coins), scene.coins) };
     case 'wager':
     case 'refund':

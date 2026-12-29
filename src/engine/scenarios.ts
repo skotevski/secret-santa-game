@@ -1,4 +1,5 @@
 import { exitsFrom, initialBoard, START, STOPS, type SpaceId } from '../shared/board';
+import { LUCK } from '../shared/betting';
 import { ITEM, type ItemId } from '../shared/items';
 import { CASINO } from './casino';
 import { warp } from './foundation/race';
@@ -277,6 +278,46 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       kit.rig('soloContests', results(win, win, win, win, win));
     },
   },
+  'bet-star': {
+    text: 'Every team has a star, 20 coins and a Star Challenge to use before it rolls. With three teams or more, whoever isn’t in it can bet. The first team wins its challenge, the second loses.',
+    coins: 20,
+    stars: 1,
+    each: (kit, { a }) => {
+      kit.give(a, [ITEM.starChallenge]);
+      kit.rig('itemContests', results(win, lose, win, lose, win));
+    },
+  },
+  'bet-funds': {
+    text: 'As solo, but the second team has 3 coins to bet with, the third has none, and the others have 20. The first team wins and the second loses.',
+    coins: 20,
+    each: (kit, { i, team, a }) => {
+      kit.oneStepFrom('p50', a);
+      if (i === 1) kit.wallet(team, 3);
+      if (i === 2) kit.wallet(team, 0);
+      kit.rig('solo', (next) => [0, 1, 2, 3, 4].every((n) => coinPrize(next[2 * n])));
+      kit.rig('soloContests', results(win, lose, win, lose, win));
+    },
+  },
+  'bet-odds': {
+    text: 'As solo, but with made-up earlier results: the first, third and fifth team have won six games of every skill against the others. The rates move for every skill but Luck, which the very first Solo challenge tests. The first team wins, the second loses.',
+    coins: 20,
+    each: (kit, { i, a }) => {
+      kit.oneStepFrom('p50', a);
+      if (!i) kit.history(6);
+      kit.rig('solo', (next) => [0, 1, 2, 3, 4].every((n) => coinPrize(next[2 * n]) && next[2 * n + 1] < 0.2));
+      kit.rig('soloContests', results(win, lose, win, lose, win));
+    },
+  },
+  'bet-duel': {
+    text: 'As bet-odds, but one step from a Duel space, so it takes three teams or more. The Duels are one against one, then two against two. The second one tests Luck.',
+    coins: 20,
+    each: (kit, { i, a }) => {
+      kit.oneStepFrom('p69', a);
+      if (!i) kit.history(6);
+      kit.rig('duelFormats', ([first]) => first < 0.5);
+      kit.rig('duelContests', results(win, lose, win, lose, win));
+    },
+  },
   'casino-last': {
     text: 'The match has one round. The first team, and every second one, is at the casino fork with a Safety Net. The others pass the South shop, which has one but no longer sells it.',
     coins: 40,
@@ -362,6 +403,17 @@ class Kit {
     for (let value = 0; ; value++) {
       const next = stream({ x: { value, draws: 0 } }, 'x', 0);
       if (fits(Array.from({ length: 25 }, next))) return void (this.streams[name] = { value, draws: 0 });
+    }
+  }
+  /** Earlier round games of one player against one, `games` for each skill, all won by the teams with an even place in the order. */
+  history(games: number): void {
+    const { opening, ledger, seats, results } = this.play;
+    const people = (i: number) => ledger.members[opening.order[i]].map((seat) => seats[seat - 1]);
+    for (let i = 0; i < this.teams; i += 2) {
+      const [winners, losers] = [people(i), people(i + 1 < this.teams ? i + 1 : 1)];
+      winners.forEach((id, n) => {
+        for (let skill = 0; skill < LUCK; skill++) for (let k = 0; k < games; k++) results.push({ round: 0, skill, sides: [[id], [losers[n % losers.length]]], won: 0 });
+      });
     }
   }
   capsule(team: number, place: number): void {

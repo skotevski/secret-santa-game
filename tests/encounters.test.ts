@@ -1160,6 +1160,7 @@ describe('at every decision', () => {
     // A second press of the same button settles nothing twice.
     const command = { commandId: 'once', command: { type: 'answer', choiceId: id, option } };
     expect(t.m.playerCommand(by, command, t.m.clock)).toEqual(ok);
+    t.closeBetting();
     const after = [money(t), t.play.choice, t.play.encounter];
     expect(t.m.playerCommand(by, command, t.m.clock)).toEqual({ ok: true, duplicate: true });
     expect(t.say(by, option)).toMatchObject({ ok: false });

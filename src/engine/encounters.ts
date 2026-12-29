@@ -2,6 +2,7 @@ import { LEVERS, type LeverId } from '../shared/board';
 import { SOLO_RULES, type Contest, type EncounterDecision, type EncounterStep, type Side, type SoloPrize, type Stake, type StakeKind } from '../shared/encounters';
 import { isPowerful, ITEM, ITEM_RULES, ITEMS } from '../shared/items';
 import { pawnLetter, type MatchQuestion } from '../shared/match';
+import { openBetting, settleBets } from './betting';
 import { offerCredit, ordinaryPrice, redeemTicket } from './casino';
 import { coinStake, itemsAtStake, nextFormat, raiseLimit, shortlist, stakeMenu, starsAtStake } from './foundation/duels';
 import { rule } from './foundation/errors';
@@ -10,17 +11,17 @@ import { available, post } from './foundation/ledger';
 import { canPull } from './foundation/race';
 import { nextMove, pairOf, rolesOf } from './foundation/schedule';
 import { stream } from './foundation/streams';
-import { ask, bagNote, contestNow, controllerOf, currentMove, note, openContest, otherPawn, sideOf, speakerOf, teamName, type Encounter, type MatchState, type Play } from './play';
+import { ask, bagNote, beginEncounter as begin, contestNow, controllerOf, currentMove, note, openContest, otherPawn, sideOf, speakerOf, teamName, type MatchState, type Play } from './play';
 import { pull, swap, threaten } from './powers';
-import { simulateDuel, simulateSolo } from './simulatedContests';
+import { simulateContest, simulatedSkill, simulateDuel, simulateSolo } from './simulatedContests';
 import { worthHaving } from './worth';
 
 /**
  * Duels and Solo challenges, from landing on the space until everything they bring is settled. `match.ts` starts one
- * and calls `carryOnEncounter` until it is over.
+ * and calls `carryOnEncounter` until it is over. A Star Challenge comes in from `powers.ts` once it is already `locked`.
  *
- * Everything about a contest is final once it is `locked`. Only then is the outcome drawn, so a later stage can take
- * bets in between. Every draw comes from a sequence of its own and is saved with the answer that led to it.
+ * Everything about a contest is final once it is `locked`. Then spectators may bet (`betting.ts`), and only after that is
+ * the outcome drawn. Every draw comes from a sequence of its own and is saved with the input that led to it.
  */
 
 const draws = (name: string, times: number, plus: number) => (s: MatchState) => stream(s.streams, name, s.seed * times + plus);
@@ -35,9 +36,6 @@ const other = (contest: Contest, team: number): Side => contest.sides.find((x) =
 const sideFor = (contest: Contest, team: number): Side => contest.sides.find((x) => x.team === team)!;
 const show = (play: Play): Contest => structuredClone(contestNow(play));
 const both = (team: number) => [2 * team, 2 * team + 1];
-
-const begin = (play: Play, start: Partial<Encounter>): Encounter =>
-  (play.encounter = { next: 'end', rivals: [], safe: false, stakes: [], raiser: currentMove(play).team, item: null, items: 0, ...start });
 
 // ---------- a Duel ----------
 
@@ -189,6 +187,20 @@ function settleDuel(s: MatchState, play: Play): void {
       redeemTicket(s, play, winner.team, `duel/${contest.id}`);
       contest.settled = 'paid';
   }
+}
+
+/** Plays a Star Challenge. The item was used up before anyone could bet, so there is no way back from here. */
+function settleChallenge(s: MatchState, play: Play): void {
+  const contest = contestNow(play);
+  const [a, b] = contest.sides;
+  const item = ITEM.starChallenge;
+  contest.won = simulateContest(item, s.seed, s.streams);
+  play.turn.events.push({ type: 'contest', item, team: a.team, rival: b.team, won: contest.won, players: contest.sides.flatMap((x) => x.players) });
+  settleBets(s, play);
+  const [winner, loser] = contest.won ? [a, b] : [b, a];
+  note(s, `${teamName(s, winner.team)} won the Star Challenge (simulated)`);
+  play.encounter!.next = 'end';
+  threaten(s, play, { item, by: a.team, team: loser.team, pawn: null, stoppedBy: ITEM.insurance, loss: 'star', coins: 0, lever: null, winner: winner.team });
 }
 
 /** The side that has the prize of a contest that has been played. */
@@ -344,12 +356,21 @@ export function carryOnEncounter(s: MatchState, play: Play): boolean {
     return false;
   }
   if (encounter.next === 'locked') {
-    // Nothing about the contest changes from here on, and nothing has been drawn. Bets will go here (Stage 5C).
-    if (contest.type === 'duel' || contest.hard) play.turn.events.push({ type: 'ready', contest: show(play) });
-    contest.won = contest.type === 'duel' ? simulateDuel(s.seed, s.streams) : simulateSolo(contest.hard, s.seed, s.streams);
-    play.turn.events.push({ type: 'outcome', contest: show(play) });
-    if (contest.type === 'duel') settleDuel(s, play);
-    else settleSolo(s, play);
+    // Nothing about the contest changes from here on, and nothing has been drawn.
+    if (contest.skill === null) {
+      contest.skill = simulatedSkill(contest.type, contest.turn);
+      if (openBetting(s, play)) return true;
+      // While bets are open the screens show who plays and for what. Otherwise they do it here.
+      if (contest.type === 'duel' || contest.hard) play.turn.events.push({ type: 'ready', contest: show(play) });
+    }
+    if (contest.type === 'starChallenge') settleChallenge(s, play);
+    else {
+      contest.won = contest.type === 'duel' ? simulateDuel(s.seed, s.streams) : simulateSolo(contest.hard, s.seed, s.streams);
+      play.turn.events.push({ type: 'outcome', contest: show(play) });
+      settleBets(s, play);
+      if (contest.type === 'duel') settleDuel(s, play);
+      else settleSolo(s, play);
+    }
     // Defending a star is already being asked. Credit comes before the end.
     return play.choice !== null;
   }

@@ -1,3 +1,4 @@
+import type { Bet, Outcome, Quote } from '../shared/betting';
 import type { LeverId, SpaceId } from '../shared/board';
 import type { CasinoGame } from '../shared/casino';
 import type { Contest, EncounterStep, Side, Stake } from '../shared/encounters';
@@ -9,6 +10,7 @@ import { rule } from './foundation/errors';
 import type { Attendance, GameSlot } from './foundation/games';
 import type { Inventory } from './foundation/inventory';
 import type { Ledger } from './foundation/ledger';
+import type { GameResult } from './foundation/odds';
 import type { Race } from './foundation/race';
 import { moveAt, pawnControllers, type Move, type Opening } from './foundation/schedule';
 import type { StreamState } from './foundation/streams';
@@ -76,7 +78,7 @@ export interface Vaults {
 }
 
 /**
- * A Duel or a Solo challenge in progress. It is settled completely before the turn can end. The contest itself is the
+ * A Duel, a Solo challenge or a Star Challenge in progress. It is settled completely before the turn can end. The contest itself is the
  * last one in `Play.contests`; this holds what is still open about it.
  */
 export interface Encounter {
@@ -94,6 +96,24 @@ export interface Encounter {
   item: { id: ItemId; uid: number | null; from: number | null } | null;
   /** Solo items still to hand over, counting that one. */
   items: number;
+}
+
+/**
+ * Bets on the contest in progress. It lasts from when betting opens until they are paid. While it is open the coins are
+ * only reserved, in `Ledger.holds`.
+ */
+export interface Betting {
+  /** Set as betting opens, and never worked out again. */
+  quote: Quote;
+  unit: number;
+  /** What each spectator has chosen so far. Private until betting has closed. */
+  slips: { seat: number; outcome: Outcome; amount: number }[];
+  /** Every bet, once betting has closed. */
+  bets: Bet[] | null;
+  /** Time left while the clock stands still for somebody who plays. `MatchState.endsAt` is null then. */
+  left: number | null;
+  /** The missing players the host said to go on without. Each one is off this list again once they are back. */
+  without: PlayerId[];
 }
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
@@ -208,6 +228,9 @@ export interface Play {
   encounter: Encounter | null;
   /** Every Duel, Star Challenge and Solo challenge so far. All public. */
   contests: Contest[];
+  betting: Betting | null;
+  /** Every round game so far, as everyone saw it end. */
+  results: GameResult[];
   /** Formats of the ordinary Duels to come, of the pair that is being used up. True is two against two. */
   formats: boolean[];
   /** Test scenarios only: what these turns begin with. Always empty in an ordinary match. */
@@ -225,6 +248,9 @@ export interface MatchState {
   /** The test scenario this match was opened with. Null in every ordinary match. */
   scenario: string | null;
   version: number;
+  /** How many of those versions only changed somebody's private bet. The public count leaves them out, so it can't give away that anyone bet. */
+  quiet: number;
+  /** When something last happened that isn't private. A bet leaves it alone, so neither the saves of the clock nor a restart can tell when one was made. */
   now: number;
   phase: MatchPhase;
   hostConnected: boolean;
@@ -268,10 +294,13 @@ export const sideOf = (play: Play, team: number, seats: number[]): Side => ({ te
 /** Starts the record of a contest. It never overlaps with another, so until it is over it is the last one. */
 export function openContest(play: Play, start: Pick<Contest, 'type' | 'sides'> & Partial<Contest>): Contest {
   const { turn, round } = currentMove(play);
-  const contest: Contest = { id: play.contests.length + 1, turn, round, format: 'individual', hard: false, stake: null, raise: null, prize: null, won: null, simulated: true, settled: null, ...start };
+  const contest: Contest = { id: play.contests.length + 1, turn, round, format: 'individual', hard: false, skill: null, stake: null, raise: null, prize: null, won: null, simulated: true, settled: null, ...start };
   play.contests.push(contest);
   return contest;
 }
+/** Starts what is still open about that contest. */
+export const beginEncounter = (play: Play, start: Partial<Encounter>): Encounter =>
+  (play.encounter = { next: 'end', rivals: [], safe: false, stakes: [], raiser: currentMove(play).team, item: null, items: 0, ...start });
 export const contestNow = (play: Play): Contest => play.contests.at(-1)!;
 
 /** The seat of the player who speaks for this side of a contest (Q378 A). */

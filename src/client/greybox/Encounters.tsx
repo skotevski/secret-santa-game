@@ -63,7 +63,7 @@ function Team({ s, side, play: { scene }, picked }: { s: MatchPublicState; side:
   );
 }
 
-function Versus({ s, play, contest: { sides } }: { s: MatchPublicState; play: Playback; contest: Contest }) {
+export function Versus({ s, play, contest: { sides } }: { s: MatchPublicState; play: Playback; contest: Contest }) {
   return (
     <div className="gb-versus" data-testid="versus">
       {sides.map((side, i) => (
@@ -85,7 +85,7 @@ const Rivals = ({ s, play, rivals, picked }: { s: MatchPublicState; play: Playba
 );
 
 /** What a contest is for, in large letters, and what that means. */
-const For = ({ contest: { stake, prize, hard } }: { contest: Contest }) => (
+export const For = ({ contest: { stake, prize, hard } }: { contest: Contest }) => (
   <>
     <p className="gb-stakes" data-testid="playing-for">
       <b>{stake ? stakeText(stake) : prizeText(prize!)}</b>

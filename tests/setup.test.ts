@@ -4,6 +4,7 @@ import { choiceId } from '../src/engine/play';
 import { rollOpening } from '../src/engine/foundation/schedule';
 import { MATCH_RULES, nextDrawTeam, roundsFor, teamSizes, type GreyboxSettings } from '../src/shared/match';
 import { towardsStar } from '../scripts/steer';
+import { closeBetting } from './table';
 
 /** Every approved roster, including both arrangements at seven and nine. */
 const ROSTERS = [
@@ -44,7 +45,10 @@ class Table {
   show(): this {
     const readyAt = this.pub.turn?.readyAt;
     if (readyAt) this.m.tick(readyAt);
-    return this;
+    // Spectators may bet, and never have to. The match goes on by itself.
+    if (this.pub.phase !== 'betting') return this;
+    closeBetting(this.m);
+    return this.show();
   }
   /** A phone acts once the move has been shown. */
   phone(id: string, command: object, commandId = `c${++ids}`) {

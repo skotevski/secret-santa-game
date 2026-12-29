@@ -180,8 +180,8 @@ export class Greybox {
       return null;
     };
     for (;;) {
-      // Six steps, an item and a new star can take longer to show than the usual five seconds.
-      await expect.poll(async () => (await end.isVisible()) || (await roll.isVisible()) || !!(await find()), { timeout: 15_000 }).toBe(true);
+      // Six steps, an item and a new star can take longer to show than the usual five seconds, and bets take ten more.
+      await expect.poll(async () => (await end.isVisible()) || (await roll.isVisible()) || !!(await find()), { timeout: 30_000 }).toBe(true);
       if (await end.isVisible()) {
         await end.click();
         await expect(end).toBeHidden();

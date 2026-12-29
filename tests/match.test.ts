@@ -5,6 +5,7 @@ import { towardsStar } from '../scripts/steer';
 import { exitsFrom, initialBoard, START } from '../src/shared/board';
 import { MATCH_RULES } from '../src/shared/match';
 import { playbackMs } from '../src/shared/turnEvents';
+import { closeBetting } from './table';
 
 let ids = 0;
 afterEach(() => vi.restoreAllMocks());
@@ -48,7 +49,14 @@ const host = (m: MatchEngine, command: object, commandId = `h${++ids}`) => m.hos
 const play = (m: MatchEngine, id: string, command: object, commandId = `c${++ids}`) =>
   m.playerCommand(id, { commandId, command }, m.clock);
 /** Lets the screens finish showing the move so far. */
-const show = (m: MatchEngine) => void (m.publicState().turn?.readyAt && m.tick(m.publicState().turn!.readyAt!));
+const show = (m: MatchEngine): void => {
+  const { readyAt } = m.publicState().turn ?? {};
+  if (readyAt) m.tick(readyAt);
+  // Spectators may bet, and never have to. The match goes on by itself.
+  if (m.publicState().phase !== 'betting') return;
+  closeBetting(m);
+  show(m);
+};
 const active = (m: MatchEngine) => m.publicState().turn!.activePlayerId;
 const wallet = (m: MatchEngine, team: number) => m.publicState().teams[team].coins;
 
@@ -120,7 +128,9 @@ describe('a team turn', () => {
         for (const id of others(m, mover)) {
           // A teammate who won an item in a Solo challenge may pass it on.
           const sends = s.phase !== 'scheduledGame' && m.privateState(id)!.bags.some((b) => b.playerId === id && b.items.some((i) => i.sends !== null));
-          expect(m.privateState(id)!.actions.filter((a) => !(sends && a === 'sendItem'))).toEqual([]);
+          // Anyone on a team that takes no part may bet on a contest.
+          const bets = s.phase === 'betting' && !s.betting!.contest.sides.some((side) => side.team === s.teams.findIndex((x) => x.members.includes(id)));
+          expect(m.privateState(id)!.actions.filter((a) => !(sends && a === 'sendItem') && !(bets && a === 'bet'))).toEqual([]);
           expect(m.privateState(id)!.choice).toBeNull();
           const cmd = s.phase === 'choice'
             ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: m.privateState(mover)!.choice!.options[0] }

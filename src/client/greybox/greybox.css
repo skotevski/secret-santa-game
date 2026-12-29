@@ -70,7 +70,7 @@
 .gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.25fr); }
 .gb-intro > section:first-child { padding: 0.3em; min-height: 0; }
 .gb-intro-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6em; align-content: center; }
-.gb-intro-cards .gb-card { padding: 0.5em 0.8em; }
+.gb-intro-cards .gb-card { padding: 0.4em 0.8em; }
 .gb-intro-cards .gb-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .gb-intro-cards h3 { font-size: 1.2em; margin: 0 0 0.15em; }
 .gb-intro-cards p { margin: 0; line-height: 1.3; }
@@ -252,6 +252,35 @@ button.gb-vault { cursor: pointer; }
 .gb-fighter.picked { outline: 5px solid var(--ink); background: #ffe600; }
 .gb-stake + .gb-buttons { margin-top: 0.8em; }
 .gb-stake output { min-width: 1.8em; font-size: 1.8em; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* ---------- betting ---------- */
+.gb-secs.calm { background: var(--ink); }
+.gb-moment.betting.last { border-color: #b3261e; }
+.gb-betting-on { font-size: 1.25em; font-weight: 800; }
+.gb-small { font-size: 0.8em; }
+.gb-rates { display: flex; justify-content: center; gap: 0.8em; margin: 0.4em 0; }
+.gb-rates > span { flex: 1; padding: 0.3em 0.8em; border: 3px solid var(--ink); border-radius: 0.6em; background: var(--card-2); font-weight: 700; }
+.gb-rates b { display: block; font-size: 1.45em; }
+.gb-bets { list-style: none; margin: 0.4em 0; padding: 0; text-align: left; }
+.gb-bets li { display: flex; align-items: center; gap: 0.6em; padding: 0.15em 0.4em; border-top: 2px solid var(--card-2); }
+.gb-bets li > span { flex: 1; }
+.gb-bets li > b { white-space: nowrap; font-size: 1.15em; }
+.gb-bets .gb-mark { flex: none; width: 1.5em; height: 1.5em; }
+.gb-bets .won > b { color: #14623e; }
+.gb-bets .lost > b { color: #8a1c20; }
+.gb-moment .gb-bets:has(li:nth-child(5)) { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1em; font-size: 0.9em; }
+.gb-phone .gb-bets { padding: 0.3em 0.5em; border: 3px solid var(--ink); border-radius: 0.6em; background: var(--card); color: var(--ink); }
+.gb-phone .gb-bets [data-mine='true'] { font-weight: 800; background: #ffe9a8; }
+[data-testid='bet-controls'] p, [data-testid='bet-info'] p { margin: 0.3em 0; }
+.gb-bet-clock { font-weight: 800; }
+.gb-bet-clock.last { background: #b3261e; color: #fff; border-radius: 0.4em; }
+.gb-accepted { padding: 0.4em 0.6em; border: 3px solid var(--ink); border-radius: 0.6em; background: #d9f2e3; color: var(--ink); font-weight: 800; }
+.gb-bet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7em; margin: 0.5em 0; }
+.gb-bet-grid > div { display: grid; grid-template-rows: 1fr; gap: 0.5em; }
+.gb-bet-grid p { align-self: end; }
+.gb-bet-grid .btn { min-height: 3.2em; padding: 0.3em; font-size: 1.1em; }
+.gb-bet-grid .btn small { display: block; font-weight: 600; }
+.gb-bet-grid .btn.on { background: #1c7a50; color: #fff; opacity: 1; }
 
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }

@@ -9,7 +9,7 @@ import { available, post } from './foundation/ledger';
 import { canPull, farSites, moveStar, pullLever, pushBack, warp } from './foundation/race';
 import { moveAt, nextMove, pairOf, type Move } from './foundation/schedule';
 import { stream } from './foundation/streams';
-import { ask, bagNote, contestNow, controllerOf, currentMove, note, openContest, otherPawn, revealNext, sideOf, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
+import { ask, bagNote, beginEncounter, contestNow, controllerOf, currentMove, note, openContest, otherPawn, revealNext, sideOf, teamName, teamOfPawn, type Attack, type MatchState, type Play, type Turn } from './play';
 import { simulateContest } from './simulatedContests';
 import { rivalsMoveLater } from './worth';
 
@@ -267,12 +267,10 @@ function apply(s: MatchState, play: Play, move: Move, { id }: Copy, aim: Aim): v
       // One against one: whoever used it, and whoever moves next for the rival. It is no ordinary Duel, so it leaves
       // the order of those alone.
       const sides = [sideOf(play, team, [move.seat]), sideOf(play, rival, pairOf(play.opening, turn.turnId, rival).slice(0, 1))];
-      const contest = openContest(play, { type: 'starChallenge', sides, stake: { kind: 'star', amount: 0 } });
-      const won = (contest.won = simulateContest(id, s.seed, s.streams));
-      turn.events.push({ type: 'contest', item: id, team, rival, won, players: sides.flatMap((x) => x.players) });
-      const [winner, loser] = won ? [team, rival] : [rival, team];
-      note(s, `${teamName(s, winner)} won the Star Challenge (simulated)`);
-      return threaten(s, play, { ...personal, team: loser, pawn: null, loss: 'star', stoppedBy: ITEM.insurance, winner });
+      openContest(play, { type: 'starChallenge', sides, stake: { kind: 'star', amount: 0 } });
+      // The item is gone and both sides are set. The others may bet on it before it is played: see `encounters.ts`.
+      beginEncounter(play, { next: 'locked' });
+      return;
     }
     default:
       rule(false, 'invalid_target');

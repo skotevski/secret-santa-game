@@ -97,7 +97,9 @@ async function demo(dataDir: string) {
     await shown();
     const { phase, round, turn, choice } = (await tv.view()).public;
     if (choice?.kind === 'star') break;
-    if (phase === 'scheduledGame') await tv.send({ type: 'finishRound', round });
+    // Nobody has to bet. The match goes on by itself after ten seconds.
+    if (phase === 'betting') await new Promise((resolve) => setTimeout(resolve, 100));
+    else if (phase === 'scheduledGame') await tv.send({ type: 'finishRound', round });
     else {
       const phone = phones.get(turn!.activePlayerId)!;
       const { me } = await phone.view();

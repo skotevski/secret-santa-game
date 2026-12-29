@@ -35,6 +35,12 @@ const GREYBOX_ERRORS: Record<string, string> = {
   player_is_back: 'They just reconnected, so they can do it themselves.',
   no_teammate: 'No teammate is connected to answer.',
   not_your_choice: 'That decision is not yours.',
+  betting_closed: 'Bets are closed. That came too late, so nothing changed.',
+  betting_held: 'Bets are on hold until everyone who plays is back.',
+  not_a_bettor: 'Your team is in this one, so you can’t bet on it.',
+  bet_too_high: 'Your team no longer has that many coins free. Your bet has not changed.',
+  invalid_bet: 'That bet isn’t possible any more. Your bet has not changed.',
+  no_bet: 'You have no bet to take back.',
   still_moving: 'Watch the TV. The move is still being shown.',
   item_waiting: 'An item is waiting for room in a full bag. That comes first.',
   item_window_closed: 'You can use one item each turn, before your pawn walks.',
@@ -109,7 +115,8 @@ export const introCards = (s: MatchPublicState) => [
   { title: 'Pick your road', text: 'Roll, then choose which way to go at each fork. Land on blue to gain 3 coins, or on red to lose 3. Orange levers change the roads for everyone.' },
   { title: 'Buy and use items', text: 'Walk past a shop to buy items, or land on an Item space for a free one. Each pawn carries three. Use one each turn, before or after you roll.' },
   { title: 'Dare the casino', text: 'Its road is one step longer, and you have to bet if you take it. You can win big, or lose every coin your team has.' },
-  { title: 'Take on a rival', text: 'Land on a Duel space and you have to challenge a rival team. Land on a Solo space for a challenge of your own.' },
+  { title: 'Take on a rival', text: 'A Duel space makes you challenge a rival team. A Solo space brings a challenge of your own.' },
+  { title: 'Bet on the others', text: 'Not in a Duel or a challenge? You have ten seconds to bet team coins on who wins, if you like.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

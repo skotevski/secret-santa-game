@@ -74,6 +74,8 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     case 'reply':
     case 'solo':
     case 'ready':
+    case 'bets':
+    case 'betsSettled':
     case 'outcome':
     case 'left':
     case 'drain':

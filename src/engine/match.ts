@@ -19,6 +19,7 @@ import {
   type MatchRecovery,
 } from '../shared/match';
 import type { CommandResult, PlayerId } from '../shared/types';
+import { backInContest, cancelBet, closeBetting, holdClock, missingFromContest, placeBet, playWithout, privateBetting, publicBetting } from './betting';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
 import { RuleError, rule } from './foundation/errors';
@@ -71,6 +72,10 @@ export type MatchInput =
   /** The server restarted: nobody is connected and the match waits for the host. */
   | { kind: 'recovered'; now: number };
 
+/** Changes nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
+const isBet = (input: MatchInput): input is Extract<MatchInput, { kind: 'playerCommand' }> =>
+  input.kind === 'playerCommand' && ['bet', 'cancelBet'].includes(input.command?.type);
+
 type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
 
 /** Older ids can be forgotten: a draw, turn or choice command that old names one that is over, so it is stale. */
@@ -99,6 +104,7 @@ export class MatchEngine {
   onSave: ((input: MatchInput, next: MatchState) => void) | null = null;
   private state: MatchState;
   private now: number;
+  private onlyFor: number | null = null;
 
   constructor({ roomCode, seed, scenario, state }: MatchOptions) {
     this.state = state ?? {
@@ -106,6 +112,7 @@ export class MatchEngine {
       seed,
       scenario: scenario ?? null,
       version: 0,
+      quiet: 0,
       now: 0,
       phase: 'lobby',
       hostConnected: false,
@@ -138,6 +145,14 @@ export class MatchEngine {
     return this.now;
   }
 
+  /**
+   * The team that alone may hear about what was last accepted, or null if everyone may. A bet changes nothing that the
+   * others can see, so telling them would only give away that somebody made one.
+   */
+  get privateTo(): number | null {
+    return this.onlyFor;
+  }
+
   /** A copy of the complete state, for checkpoints and tests. Contains hidden information. */
   checkpoint(): MatchState {
     return structuredClone(this.state);
@@ -147,14 +162,20 @@ export class MatchEngine {
    * A deadline that has passed is settled before anything else, whether or not the timer has looked yet. What a
    * player pressed too late then meets the match as it really is. The timeout is saved as an input of its own, so
    * the timeline may move on even when `input` itself is refused: compare `version` to find out.
+   *
+   * A bet is the exception. It checks the deadlines itself and leaves the timeline and the clock as they are, because
+   * everyone can see those.
    */
   apply(input: MatchInput): CommandResult {
+    const seen = this.now;
     this.now = Math.max(this.now, input.now);
-    if (input.kind !== 'tick' && input.kind !== 'recovered' && timerDue(this.state, this.now)) {
+    if (input.kind !== 'tick' && input.kind !== 'recovered' && !isBet(input) && timerDue(this.state, this.now)) {
       const settled = this.commit({ kind: 'tick', now: this.now });
       if (!settled.ok) return settled;
     }
-    return this.commit(input);
+    const result = this.commit(input);
+    if (isBet(input)) this.now = seen;
+    return result;
   }
 
   private commit(input: MatchInput): CommandResult {
@@ -171,12 +192,15 @@ export class MatchEngine {
     if (result.duplicate) return { ok: true, duplicate: true };
     if (result.unchanged) return { ok: true };
     next.version++;
+    // Otherwise the next save of the clock would come later, and the public version with it.
+    if (isBet(input)) next.now = this.state.now;
     try {
       this.onSave?.({ ...input, now: this.now }, next);
     } catch (err) {
       console.error(`Match input "${input.kind}" could not be saved and was not applied:`, err);
       return { ok: false, error: 'save_failed' };
     }
+    this.onlyFor = isBet(input) ? teamOf(next, input.playerId) : null;
     this.state = next;
     return { ok: true };
   }
@@ -222,11 +246,11 @@ export class MatchEngine {
     const known = orderKnown(s);
     const move = play && currentMove(play);
     const paused = pauseReason(s);
-    const inTurn = ['awaitRoll', 'choice', 'handoff'].includes(s.phase);
+    const inTurn = ['awaitRoll', 'choice', 'betting', 'handoff'].includes(s.phase);
     const sizes = draw?.sizes ?? teamSizes(s.players.length, settings.trio);
     return {
       roomCode: s.roomCode,
-      version: s.version,
+      version: s.version - s.quiet,
       serverNow: this.now,
       phase: s.phase,
       paused: paused !== null,
@@ -299,6 +323,7 @@ export class MatchEngine {
             cover: play.choice.cover,
           }
         : null,
+      betting: play && publicBetting(play),
       shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
       newStock: play && known ? newStock(play) : null,
       scenario: s.scenario,
@@ -320,7 +345,7 @@ export class MatchEngine {
     const player = s.players.find((p) => p.id === playerId);
     if (!player) return null;
     const team = teamOf(s, playerId);
-    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
+    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
     const running = !pauseReason(s);
     if (phase === 'lobby') me.actions = ['rename'];
     if (running && canRenameTeam(s) && team !== null) me.actions.push('renameTeam');
@@ -340,6 +365,7 @@ export class MatchEngine {
       };
       me.bagLog = [...play.bagLogs[team!]];
     }
+    me.bet = privateBetting(play, seat);
     const { offer } = play;
     if (offer) {
       const receiver = play.seats[offer.receiver - 1];
@@ -358,6 +384,7 @@ export class MatchEngine {
     if (phase === 'awaitRoll' && mine) me.actions = ['roll'];
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
     if (me.choice) me.actions = ['answer'];
+    if (me.bet && play.betting!.left === null) me.actions = [...(me.bet.options.length ? ['bet' as const] : []), ...(me.bet.mine ? ['cancelBet' as const] : [])];
     if (offer) {
       if (me.sending) me.actions = me.choice ? ['answer', 'withdraw'] : ['withdraw'];
       return me;
@@ -397,7 +424,9 @@ function reduce(s: MatchState, input: MatchInput): Applied {
         const { offer, choice, seats } = s.play;
         if (offer && seats[offer.receiver - 1] === player.id) lapse(offer);
         if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
+        backInContest(s.play, player.id);
       }
+      holdClock(s);
       return { ok: true };
     }
     case 'recovered':
@@ -405,6 +434,7 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       for (const p of s.players) p.connected = false;
       s.recovered = isActive(s);
       syncPause(s);
+      holdClock(s);
       skipPlayback(s);
       return { ok: true };
     case 'tick':
@@ -521,6 +551,11 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       note(s, `A teammate can answer for ${nameOf(s, playerId)}`);
       return;
     }
+    case 'playWithout': {
+      const missing = playWithout(s, s.play, cmd.bettingId, cmd.playerIds);
+      note(s, `The host goes on without ${missing.map((id) => nameOf(s, id)).join(' and ')}`);
+      return;
+    }
     case 'pause':
       rule(isActive(s), 'wrong_phase');
       rule(!s.pausedByHost && !s.recovered, 'already_paused');
@@ -611,6 +646,12 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       return send(s, play, seat, cmd.from, cmd.uid, cmd.sends);
     case 'withdraw':
       return rule(false, 'stale');
+    case 'bet':
+    case 'cancelBet':
+      if (cmd.type === 'bet') placeBet(s, play, seat, cmd.bettingId, cmd.outcome, cmd.amount);
+      else cancelBet(s, play, seat, cmd.bettingId);
+      s.quiet++;
+      return;
     case 'endTurn':
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
@@ -684,6 +725,8 @@ function startIntro(s: MatchState, draw: Draw): void {
     visits: 0,
     encounter: null,
     contests: [],
+    betting: null,
+    results: [],
     formats: [],
     prepared: [],
     decisions: 0,
@@ -826,9 +869,17 @@ function setOff(play: Play): void {
   turn.todo = ['land', 'star'];
 }
 
-/** Nobody defended in time, so their items are kept and the attack takes effect. Nothing else ever runs out. */
+/**
+ * Nobody defended in time, so their items are kept and the attack takes effect. Or time to bet is over: then everyone
+ * sees the bets, and after that the contest is played. Nothing else ever runs out.
+ */
 function timeUp(s: MatchState, play: Play): void {
-  const { choice, turn } = play;
+  const { choice, turn, betting } = play;
+  if (betting) {
+    turn.seen = turn.events.length;
+    if (!betting.bets && closeBetting(s, play)) return;
+    return proceed(s, play);
+  }
   if (choice?.kind !== 'defend') return;
   play.choice = null;
   turn.seen = turn.events.length;
@@ -843,7 +894,8 @@ function timeUp(s: MatchState, play: Play): void {
 function skipPlayback(s: MatchState): void {
   const turn = s.play?.turn;
   if (!turn || turn.readyAt === null) return;
-  if (s.endsAt !== null) s.endsAt -= turn.readyAt - (s.pausedAt ?? s.now);
+  // Bets that were just revealed stay up for as long as they would have.
+  if (s.endsAt !== null && !s.play!.betting?.bets) s.endsAt -= turn.readyAt - (s.pausedAt ?? s.now);
   turn.readyAt = null;
 }
 
@@ -1039,10 +1091,13 @@ function playScheduledGame(s: MatchState, play: Play): void {
     finale,
     players: names(result.seats),
     winners: names(result.winners),
+    skill: result.skill,
+    sides: result.sides.map(names),
     teams,
     coins,
     simulated: true,
   };
+  play.results.push({ round, skill: result.skill, sides: result.sides.map(names), won: result.won });
   note(s, `Round ${round} game (simulated): ${teams.map((t) => s.draw!.names[t]).join(' and ')} won ${coins} coins`);
   s.phase = 'scheduledGame';
   s.endsAt = s.now + MATCH_RULES.gameResultMs;
@@ -1159,6 +1214,7 @@ function waitingFor(s: MatchState): PlayerId[] {
   const { play } = s;
   if (!play) return [];
   if (s.phase === 'intro') return s.players.filter((p) => !p.ready).map((p) => p.id);
+  if (s.phase === 'betting') return missingFromContest(s);
   if (s.phase === 'opening') return play.seats.filter((_, i) => play.rolled[i] < openingDice(play, i + 1).length);
   const { choice, offer } = play;
   const next = s.phase === 'awaitRoll' ? [play.seats[currentMove(play).seat - 1]] : choice && choice.kind !== 'defend' ? [play.seats[choice.seats[0] - 1]] : [];
@@ -1173,6 +1229,7 @@ function recovery(s: MatchState): MatchRecovery[] {
   const { play, phase } = s;
   if (!play || phase === 'intro') return [];
   const open = openDecision(play);
+  if (phase === 'betting') return waitingFor(s).map((playerId) => ({ playerId, what: 'contest', helpers: [], allowed: false }));
   const what = phase === 'opening' ? 'openingRoll' : play.offer ? 'team' : open ? 'decision' : 'roll';
   return waitingFor(s)
     .filter((id) => !isConnected(s, id))

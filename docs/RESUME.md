@@ -10,4 +10,4 @@ git pull --ff-only origin main
 git switch -c feature/your-change
 ```
 
-Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 4 is merged and still needs the [four-phone test](greybox-guide.md#your-four-phone-test). Stage 5A awaits independent review. Decisions are settled through Q377, so the next new question is Q378. Stage 5B needs approval before it starts.
+Use a descriptive name for each change. Check for uncommitted work before switching branches. Stage 4 is merged and still needs the [four-phone test](greybox-guide.md#your-four-phone-test). Stages 5A and 5B are merged and need theirs too. Stage 5C awaits independent review. Decisions are settled through Q382, so the next new question is Q383. Stage 5D needs approval before it starts.

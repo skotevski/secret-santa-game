@@ -474,14 +474,16 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       expect(sold({}, rich)).toBe(true);
       expect(sold({ bag: policy }, rich)).toBe(false);
       expect(sold({ mate: policy }, rich)).toBe(false);
-      // Three teams, so two attacks.
+      // Three teams, so two attacks. With a bet won on the first rival's turn, the last one could pay for a Heist and still
+      // buy a star to stake in a Duel, which is a third (Stage 5C).
       const three = { players: 6 };
-      expect([{}, { bag: policy }, { mate: policy }, { bag: policy, mate: policy }].map((have) => sold({ ...three, ...have }, rich))).toEqual([true, true, true, false]);
-      // Only one of the two rivals can still attack.
-      for (const i of [0, 1]) {
-        const one: Change = (play, rivals) => (play.ledger.cash[rivals[i]] = 15);
-        expect([{}, { bag: policy }, { mate: policy }].map((have) => sold({ ...three, ...have }, one))).toEqual([true, false, false]);
-      }
+      expect([{}, { bag: policy }, { mate: policy }, { bag: policy, mate: policy }, { bag: [...policy, ...policy], mate: policy }].map((have) => sold({ ...three, ...have }, rich))).toEqual([true, true, true, true, false]);
+      // Only one of the two rivals has any coins. If it moves last it could first win a bet on the other one's Duel, and then
+      // pay for a Heist and buy a star to stake as well (Stage 5C).
+      const one = (i: number): Change => (play, rivals) => rivals.forEach((r, k) => (play.ledger.cash[r] = k === i ? 15 : 0));
+      const have = [{}, { bag: policy }, { mate: policy }, { bag: policy, mate: policy }];
+      expect(have.map((x) => sold({ ...three, ...x }, one(0)))).toEqual([true, false, false, false]);
+      expect(have.map((x) => sold({ ...three, ...x }, one(1)))).toEqual([true, true, true, false]);
       // One rival with two turns left has two attacks.
       const early = { round: 19, turn: 37 };
       expect([{ bag: policy }, { bag: policy, mate: policy }].map((have) => sold({ round: 19, turn: 38, players: 4, ...have }, rich))).toEqual([false, false]);

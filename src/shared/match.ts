@@ -1,3 +1,4 @@
+import type { MatchPrivateBetting, MatchPublicBetting, Outcome, Skill } from './betting';
 import type { BoardState, LeverId, SpaceId } from './board';
 import type { CasinoDoor, CasinoGame } from './casino';
 import type { EncounterDecision } from './encounters';
@@ -11,7 +12,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-14',
+  version: 'greybox-16',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -106,6 +107,8 @@ export type MatchPhase =
   | 'order'
   | 'awaitRoll'
   | 'choice'
+  /** Spectators may bet on a contest that is about to be played, and then see everyone's bets. */
+  | 'betting'
   | 'handoff'
   /** The result of the game that ends a round. */
   | 'scheduledGame'
@@ -217,12 +220,13 @@ export type MatchQuestion = { options: string[] } & (
  * - openingRoll, roll: the host may roll for them (Q367, Q369)
  * - decision: the one in `MatchPublicState.choice`
  * - team: something between teammates. What it is stays on the team's own phones.
+ * - contest: they are about to play one, and time to bet stands still. The host may go on without them (Q330 A).
  *
- * For the last two the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
+ * For a decision, or something in a team, the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
  */
 export interface MatchRecovery {
   playerId: PlayerId;
-  what: 'openingRoll' | 'roll' | 'decision' | 'team';
+  what: 'openingRoll' | 'roll' | 'decision' | 'team' | 'contest';
   /** Teammates who are connected. */
   helpers: PlayerId[];
   allowed: boolean;
@@ -243,6 +247,9 @@ export type MatchPlayerCommand =
   | { type: 'sendItem'; turnId: number; from: number; uid: number; sends: number }
   /** Takes back an item that is waiting for room in a full bag. */
   | { type: 'withdraw'; choiceId: string }
+  /** Places a bet, or replaces the one this player has. If it is refused, the earlier one stands. */
+  | { type: 'bet'; bettingId: string; outcome: Outcome; amount: number }
+  | { type: 'cancelBet'; bettingId: string }
   | { type: 'endTurn'; turnId: number };
 
 export type MatchHostCommand =
@@ -265,6 +272,11 @@ export type MatchHostCommand =
   | { type: 'rollFor'; turnId: number }
   /** Q368, Q371 and Q372: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
+  /**
+   * Q330 A: lets time to bet run on while these players of the contest are disconnected. Anyone else who is missing, or
+   * drops out later, is still waited for. It ends when a player is back.
+   */
+  | { type: 'playWithout'; bettingId: string; playerIds: PlayerId[] }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
@@ -320,6 +332,10 @@ export interface MatchPublicGame {
   finale: boolean;
   players: PlayerId[];
   winners: PlayerId[];
+  /** What it tested. A temporary label until Stage 6 (Q381 A). */
+  skill: Skill;
+  /** Everyone who played, by side. A side on its own is one player. */
+  sides: PlayerId[][];
   /** Teams that were paid, and how much each. A team is paid once however many of its players won. */
   teams: number[];
   coins: number;
@@ -396,6 +412,8 @@ export interface MatchPublicState {
    * is the first of them, and the only one except when a whole team may defend itself.
    */
   choice: (MatchDecision & { playerId: PlayerId; playerIds: PlayerId[]; pawn: number; cover: boolean }) | null;
+  /** Bets on the contest that is about to be played, from when they open until the result. */
+  betting: MatchPublicBetting | null;
   /** What each shop has out. Everyone can look at any time. */
   shops: { shop: ShopId; items: { item: ItemId; left: number | null }[] }[];
   /** The round in which the shelves change next, or null if they won't again. */
@@ -429,6 +447,8 @@ export interface MatchPrivateState {
   usable: { uid: number; targets: string[] }[];
   /** An item this player sent that waits for the other bag's controller. */
   sending: { choiceId: string; item: ItemId; playerId: PlayerId } | null;
+  /** This player's bet, while bets are open and they may make one. */
+  bet: MatchPrivateBetting | null;
   /** What only this team knows. */
   secrets: {
     /** Where the next star will be, from a Star Compass. */

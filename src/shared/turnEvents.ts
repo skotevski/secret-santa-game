@@ -1,3 +1,4 @@
+import type { Bet } from './betting';
 import type { LeverId, SpaceId, SpaceKind } from './board';
 import type { CasinoGame } from './casino';
 import type { Contest, Side, StakeKind } from './encounters';
@@ -87,8 +88,12 @@ export type TurnEvent =
   | { type: 'solo'; contest: Contest; hard: boolean }
   /** Who plays, and for what, is final. Nothing has been drawn yet. */
   | { type: 'ready'; contest: Contest }
+  /** Betting has closed, and this is every bet that was made. Nothing has been drawn yet. */
+  | { type: 'bets'; contest: Contest; bets: Bet[] }
   /** Simulated. */
   | { type: 'outcome'; contest: Contest }
+  /** Those bets are settled. `changes` is what each team gained or lost on all of its bets together. */
+  | { type: 'betsSettled'; contest: Contest; bets: Bet[]; changes: { team: number; coins: number }[] }
   /** The winner left the prize. */
   | { type: 'left'; team: number; what: StakeKind }
   /** Up to three steps of the next roll of pawn `from` will go to pawn `to`. */
@@ -164,6 +169,10 @@ export function eventMs(event: TurnEvent): number {
       return event.how === 'spun' ? 3400 : 2400;
     case 'left':
       return 1400;
+    case 'bets':
+    case 'betsSettled':
+      // Longer when there are more names to read.
+      return 2200 + 300 * event.bets.length;
   }
 }
 
