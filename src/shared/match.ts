@@ -12,7 +12,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-15',
+  version: 'greybox-16',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -272,8 +272,11 @@ export type MatchHostCommand =
   | { type: 'rollFor'; turnId: number }
   /** Q368, Q371 and Q372: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
-  /** Q330 A: lets time to bet run on while somebody who plays is disconnected. For this contest only. */
-  | { type: 'playWithout'; bettingId: string }
+  /**
+   * Q330 A: lets time to bet run on while these players of the contest are disconnected. Anyone else who is missing, or
+   * drops out later, is still waited for. It ends when a player is back.
+   */
+  | { type: 'playWithout'; bettingId: string; playerIds: PlayerId[] }
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }

@@ -128,7 +128,7 @@ About 40 minutes with four phones, and 20 more with two extra players. Start eac
 - [ ] **BB. Moved rates** (`bet-odds`). The first challenge should pay 1.67× and 2.50×. The second, in its standard version, should pay 1.81× and 2.23×, and the TV should say that earlier results moved it. Does anyone wonder why?
 - [ ] **BC. Lose the player** (`solo`). Turn on airplane mode on the phone of the person who plays, while betting is open. The seconds should stop on every screen. Press **Go on without them** on the TV. In the second challenge, turn it off again instead. The time should then go on by itself.
 - [ ] **BD. Lose a spectator** (`solo`, a fresh start). Bet, then turn on airplane mode on that phone. The game shouldn't wait. Come back before the time is up, and the bet should be there.
-- [ ] **BE. Restart** (`solo`, a fresh start). Bet on both phones, then stop the server. Start it again without `--fresh`. After **Continue**, the bets, rates and remaining time should be the same, and each bet should be paid once.
+- [ ] **BE. Restart** (`solo`, a fresh start). Bet on both phones, then stop the server. Start it again without `--fresh`. After **Continue**, the bets and rates should be the same, the remaining time within about a second, and each bet should be paid once.
 - [ ] **BF. Nobody to bet** (`duel`). With two teams, no betting should open and nothing should wait for it.
 - [ ] **BG. Reduced motion.** Compare a phone with reduced motion and one without. Both should open and close betting together.
 
@@ -140,6 +140,7 @@ About 40 minutes with four phones, and 20 more with two extra players. Start eac
 4. Place both windows next to each other. Leave the TV page where it is.
 
 - [ ] **BH. A Duel with a watching team** (`duel`). Only the third team should be able to bet. The partners of the two who play should see the rates without buttons. If the watching team is on the laptop, start again with `--fresh` until it is on phones.
+- [ ] **BM. Lose both players** (`duel`, a fresh start). While betting is open, turn on airplane mode on the phone of one of the two who play. Press **Go on without them**. Then do the same with the other's phone. The seconds should stop again, and the TV should name only the second player.
 - [ ] **BI. Star Challenge** (`bet-star`). Before rolling, use the Star Challenge and pick a rival. The third team should get ten seconds before the result. The item should be gone from the bag, once.
 - [ ] **BJ. No coins** (`bet-funds`). On the first challenge, the third team's phones should say that the team has no coins to bet with.
 - [ ] **BK. Moved Duel rates** (`bet-duel`). The first Duel's rates should differ from 2.00×. The second one tests Luck, so it should pay 2.00× on both sides.

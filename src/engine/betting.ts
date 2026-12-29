@@ -4,7 +4,7 @@ import { ordinaryPrice } from './casino';
 import { rule } from './foundation/errors';
 import { available, held, post, reserve } from './foundation/ledger';
 import { evidenceOf, quoteFor } from './foundation/odds';
-import { contestNow, note, requireShown, showFirst, teamName, type Betting, type MatchState, type Play } from './play';
+import { contestNow, note, showFirst, teamName, type Betting, type MatchState, type Play } from './play';
 
 /**
  * Spectator bets, around the contest in progress (Stage 5C). `encounters.ts` opens betting once nothing about the contest
@@ -34,7 +34,7 @@ export function openBetting(s: MatchState, play: Play): boolean {
     slips: [],
     bets: null,
     left: null,
-    without: false,
+    without: [],
   };
   s.phase = 'betting';
   showFirst(s, play.turn);
@@ -47,12 +47,12 @@ export function openBetting(s: MatchState, play: Play): boolean {
 /** Betting that still takes changes, or null. */
 const openNow = (play: Play | null): Betting | null => (play?.betting && !play.betting.bets ? play.betting : null);
 
-/** The players in the contest who are disconnected, while that still matters. */
+/** The players in the contest who are disconnected, and whom the host hasn't gone on without, while that still matters. */
 export function missingFromContest(s: MatchState): PlayerId[] {
   const betting = openNow(s.play);
-  if (!betting || betting.without) return [];
+  if (!betting) return [];
   const players = contestNow(s.play!).sides.flatMap((x) => x.players);
-  return s.players.filter((p) => !p.connected && players.includes(p.id)).map((p) => p.id);
+  return s.players.filter((p) => !p.connected && players.includes(p.id) && !betting.without.includes(p.id)).map((p) => p.id);
 }
 
 /**
@@ -75,13 +75,24 @@ export function holdClock(s: MatchState): void {
   }
 }
 
-/** The host goes on without whoever is missing. Every bet and the rates stay as they are. */
-export function playWithout(s: MatchState, play: Play | null, id: string): void {
+/**
+ * The host goes on without these missing players, and returns who that is. Somebody the host didn't name, or who drops
+ * out later, is still waited for. Every bet and the rates stay as they are.
+ */
+export function playWithout(s: MatchState, play: Play | null, id: string, playerIds: PlayerId[]): PlayerId[] {
   const betting = openNow(play);
-  rule(play && betting && id === bettingId(play), 'stale');
-  rule(missingFromContest(s).length, 'player_is_back');
-  betting.without = true;
+  rule(play && betting && id === bettingId(play) && Array.isArray(playerIds), 'stale');
+  const names = missingFromContest(s).filter((x) => playerIds.includes(x));
+  rule(names.length, 'player_is_back');
+  betting.without.push(...names);
   holdClock(s);
+  return names;
+}
+
+/** Back in time to play, so dropping out again is a new matter for the host. */
+export function backInContest(play: Play | null, playerId: PlayerId): void {
+  const betting = openNow(play);
+  if (betting) betting.without = betting.without.filter((id) => id !== playerId);
 }
 
 const optionsFor = (play: Play, seat: number): number[] => {
@@ -89,19 +100,22 @@ const optionsFor = (play: Play, seat: number): number[] => {
   return betsFor(play.betting!.unit, available(play.ledger, teamOfSeat(play, seat)) + own);
 };
 
-/** What every change to a bet has to meet, in the order the server hears them. */
-function requireBettor(play: Play, seat: number, id: unknown): Betting {
+/**
+ * What every change to a bet has to meet, in the order the server hears them. The clock may not have looked yet, and a bet
+ * doesn't make it look, so both deadlines are checked here.
+ */
+function requireBettor(s: MatchState, play: Play, seat: number, id: unknown): Betting {
   const betting = openNow(play);
-  rule(betting && id === bettingId(play), 'betting_closed');
+  rule(betting && id === bettingId(play) && s.now < (s.endsAt ?? Infinity), 'betting_closed');
   rule(spectators(play).includes(seat), 'not_a_bettor');
-  requireShown(play);
+  rule(s.now >= (play.turn.readyAt ?? 0), 'still_moving');
   rule(betting.left === null, 'betting_held');
   return betting;
 }
 
 /** Places a bet or replaces the player's own. Everything is checked first, so a refused change leaves the old one as it was. */
-export function placeBet(play: Play, seat: number, id: string, outcome: Outcome, amount: number): void {
-  const betting = requireBettor(play, seat, id);
+export function placeBet(s: MatchState, play: Play, seat: number, id: string, outcome: Outcome, amount: number): void {
+  const betting = requireBettor(s, play, seat, id);
   rule(outcome === 0 || outcome === 1, 'invalid_bet');
   rule(Number.isSafeInteger(amount) && amount > 0, 'invalid_bet');
   const team = teamOfSeat(play, seat);
@@ -113,8 +127,8 @@ export function placeBet(play: Play, seat: number, id: string, outcome: Outcome,
   else betting.slips.push({ seat, outcome, amount });
 }
 
-export function cancelBet(play: Play, seat: number, id: string): void {
-  const betting = requireBettor(play, seat, id);
+export function cancelBet(s: MatchState, play: Play, seat: number, id: string): void {
+  const betting = requireBettor(s, play, seat, id);
   rule(betting.slips.some((x) => x.seat === seat), 'no_bet');
   reserve(play.ledger, slipId(play, seat), teamOfSeat(play, seat), seat, 0);
   betting.slips = betting.slips.filter((x) => x.seat !== seat);

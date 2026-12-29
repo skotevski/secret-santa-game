@@ -84,7 +84,7 @@ export class Table {
   }
   /** Lets the time to bet run out, and the bets be shown, up to the result. */
   closeBetting() {
-    if (this.pub.phase === 'betting' && this.pub.endsAt === null) this.host({ type: 'playWithout', bettingId: this.pub.betting!.id });
+    if (this.pub.phase === 'betting' && this.pub.endsAt === null) this.host({ type: 'playWithout', bettingId: this.pub.betting!.id, playerIds: this.pub.waitingFor });
     closeBetting(this.m);
   }
   /** Bets for this player as their phone would. */

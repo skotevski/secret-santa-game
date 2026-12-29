@@ -802,19 +802,26 @@ function GameResult({ s }: { s: MatchPublicState }) {
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
   if (!s.recovery.length || s.paused) return null;
-  if (s.betting)
+  if (s.betting) {
+    const missing = s.recovery.map((r) => r.playerId);
+    const names = joinNames(missing.map((id) => nameOf(s, id)));
+    // Only covers who is named here, so somebody who drops out just before the press still has to be decided on.
     return (
       <section className="gb-missing" role="alert" data-testid="missing">
         <div>
           <p>
-            <b>{joinNames(s.recovery.map((r) => nameOf(s, r.playerId)))} is disconnected.</b> Time to bet stands still until everyone who plays is back, or you go on without them.
+            <b>
+              {names} {missing.length > 1 ? 'are' : 'is'} disconnected.
+            </b>{' '}
+            Time to bet stands still until {missing.length > 1 ? 'they are' : `${names} is`} back, or you go on without them.
           </p>
-          <button className="btn" disabled={disabled} onClick={() => run({ type: 'playWithout', bettingId: s.betting!.id })} data-testid="play-without">
+          <button className="btn" disabled={disabled} onClick={() => run({ type: 'playWithout', bettingId: s.betting!.id, playerIds: missing })} data-testid="play-without">
             Go on without them
           </button>
         </div>
       </section>
     );
+  }
   return (
     <section className="gb-missing" role="alert" data-testid="missing">
       {s.recovery.map(({ playerId, what, helpers, allowed }) => {

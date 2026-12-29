@@ -19,7 +19,7 @@ Whoever isn't in a Duel, a Solo challenge or a Star Challenge can bet on it for 
 - Rates follow Q366 B: difficulty, moved a little by finished public results. They are fixed when betting opens and match the study's code.
 - Up to 3 units for each person, from the team's shared coins. The server reserves them in the order it hears them.
 - Only the profit is income (Q255, Q365 B).
-- A missing player stops the time (Q330 A). A missing spectator doesn't.
+- A missing player stops the time (Q330 A). The host can go on without the players the TV names, and anyone who drops out later is a new decision. A missing spectator stops nothing.
 
 **Temporary.** Results, skill labels and difficulties are made up until Stage 6. A contest can't be called off yet, so there are no refunds. The study's special 3× bet is left out.
 
@@ -29,14 +29,14 @@ Whoever isn't in a Duel, a Solo challenge or a Star Challenge can bet on it for 
 - **What is for sale** near the end now allows for coins won or lost by betting (Q254).
 - **The TV's introduction** has an eighth card.
 
-**Saves and open pages.** The rules version is now `greybox-15`. Older greybox saves won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+**Saves and open pages.** The rules version is now `greybox-16`. Older greybox saves won't load, including those from the first version of this stage. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
 
 ### Evidence for Stage 5C
 
 | Kind | Result |
 | --- | --- |
-| **Automated** | 1,199 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
-| **Browser** | All 79 tests pass on the final code, run on their own. An earlier full run had 3 failures, explained below. |
+| **Automated** | 1,213 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | After the review fixes, 79 of 80 pass in the full run, on its own. The one that failed has a timing race in the test itself and then passed 12 of 12 repeats. Both this and the 3 failures of the first full run are explained below. |
 | **Screens** | Checked in Chromium only. [Screenshots](greybox-stage-5c/betting.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
@@ -53,7 +53,17 @@ What the new tests compare with something independent:
 - **A Solo test** didn't expect the time to stop for a missing player. It now presses **Go on without them**.
 - **Tap Frenzy** gave Blue 0 coins for second place instead of 4. It is the known intermittent failure in the original game. An untouched copy of `main` failed the same way in 2 of 6 repeats. This stage changes none of that game's code or its test, and it passed in the final run.
 
+**The failure in the full run after the review.** The motion sync test (TV and phones with reduced motion) waits for a headline on the TV and then reads its own log, which is only written once per frame. If it reads before the next frame, the headline isn't in the log yet. The test is the same as on `main` and has nothing to do with betting, so it was left as it is.
+
+**After Astra's review of `20facb2`.** Each fix has tests that failed before it.
+
+- **Going on without a player** covered everyone who dropped out later in the same window. Now it covers only the players the TV named when the host pressed, and it ends when they are back. The TV and phones name only who is still waited for.
+- **The version number** gave away that somebody had bet, because a bet put off the next save of the clock. A bet no longer touches the saved clock.
+- **Two smaller leaks of the same kind** turned up while checking. The server time in a fresh view jumped to the moment of a bet. A bet in the last tenth of a second before the server's clock looked made it look early, and everyone got a message. Both are closed.
+
 **Older tests that changed.** Test drivers and browser tests that play through a contest now wait for the ten seconds, because the rules do. One expectation changed for a new reason: near the end, a rival can win a bet first and then afford a Heist and a star to stake. So one more Insurance Policy can be useful, and the test says when. Nothing else was relaxed.
+
+The review changed three expectations in this stage's own tests. A player who comes back and drops out again is waited for again. A bet that comes too late is refused without closing betting itself, which the clock does within a tenth of a second. A restart can give back up to a second right after a bet, as it could at any other time.
 
 **Risks to watch**
 

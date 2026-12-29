@@ -673,7 +673,8 @@ describe('betting, over the network', () => {
     expect(await phones.get(a)!.send(bet(t, 1, 6))).toEqual({ ok: false, error: 'paused' });
     const left = host.pub.endsAt! - host.pub.pausedAt!;
     expect(left).toBeGreaterThan(1500);
-    expect(left).toBeLessThan(3000);
+    // A bet doesn't save the clock, which would tell when it was made. So up to a second is given back, as ever.
+    expect(left).toBeLessThanOrEqual(3000);
     expect(await host.send({ type: 'resume' })).toEqual({ ok: true });
     await host.sync();
     expect(Math.abs(host.pub.endsAt! - host.pub.serverNow - left)).toBeLessThan(500);
@@ -703,9 +704,67 @@ describe('betting, over the network', () => {
     t.phones.get(player)!.socket.close();
     await vi.waitFor(async () => expect((await t.host.sync()).pub.betting!.left).not.toBeNull());
     expect(t.host.pub).toMatchObject({ endsAt: null, recovery: [{ playerId: player, what: 'contest' }] });
-    expect(await back.send({ type: 'playWithout', bettingId: t.host.pub.betting!.id })).toEqual({ ok: false, error: 'unknown_command' });
-    expect(await t.host.send({ type: 'playWithout', bettingId: t.host.pub.betting!.id })).toEqual({ ok: true });
+    const goOn = { type: 'playWithout', bettingId: t.host.pub.betting!.id, playerIds: [player] };
+    expect(await back.send(goOn)).toEqual({ ok: false, error: 'unknown_command' });
+    expect(await t.host.send(goOn)).toEqual({ ok: true });
     expect((await t.host.sync()).pub).toMatchObject({ endsAt: expect.any(Number), recovery: [], betting: { left: null } });
+  }, 20_000);
+
+  it('a second player who drops is waited for too, whatever the host decided about the first', async () => {
+    const t = await opened(tmp(), 'duel', 6);
+    await untilBets(t);
+    const [a, b] = t.host.pub.betting!.contest.sides.flatMap((x) => x.players);
+    const recovery = async () => (await t.host.sync()).pub.recovery.map((r) => r.playerId);
+    const goOn = (id: string) => t.host.send({ type: 'playWithout', bettingId: t.host.pub.betting!.id, playerIds: [id] });
+    t.phones.get(a)!.socket.close();
+    await vi.waitFor(async () => expect(await recovery()).toEqual([a]));
+    expect(await goOn(a)).toEqual({ ok: true });
+    expect(await recovery()).toEqual([]);
+    t.phones.get(b)!.socket.close();
+    await vi.waitFor(async () => expect(await recovery()).toEqual([b]));
+    expect(t.host.pub).toMatchObject({ endsAt: null, waitingFor: [b], betting: { left: expect.any(Number) } });
+    await Client.open(t.srv, seat(t.tokens.get(b)));
+    expect(await recovery()).toEqual([]);
+    expect(t.host.pub).toMatchObject({ endsAt: expect.any(Number), betting: { left: null } });
+  }, 20_000);
+
+  it('fresh views on the TV, a guest and a rival move on the same way while somebody bets', async () => {
+    const t = await opened(tmp(), 'solo');
+    await untilBets(t);
+    const { team, others } = groups(t);
+    const a = t.phones.get(team[0])!;
+    const watchers = [...others, await Client.open(t.srv, seat())];
+    const versions = async () => (await Promise.all(watchers.map((c) => c.sync()))).map((c) => c.pub.version);
+    const before = await versions();
+    // Somebody presses all the time, more often than the clock is saved.
+    const until = Date.now() + 3300;
+    for (let i = 0; Date.now() < until; i++) {
+      expect(await a.send(i % 3 === 2 ? { type: 'cancelBet', bettingId: t.host.pub.betting!.id } : bet(t, i % 2, 2 + 2 * (i % 3)))).toEqual({ ok: true });
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const after = await versions();
+    expect(new Set(before).size).toBe(1);
+    expect(new Set(after).size).toBe(1);
+    // As in a window without bets, where the clock is saved once a second.
+    expect(after[0] - before[0]).toBeGreaterThanOrEqual(2);
+    expect(after[0] - before[0]).toBeLessThanOrEqual(3);
+  }, 20_000);
+
+  it('a fresh view between two beats of the clock is the same, whether or not somebody just pressed', async () => {
+    const t = await opened(tmp(), 'solo');
+    await untilBets(t);
+    const { team, others } = groups(t);
+    const a = t.phones.get(team[0])!;
+    const watchers = [...others, await Client.open(t.srv, seat())];
+    // Nothing but the presses could move the clock now.
+    vi.spyOn(MatchEngine.prototype, 'tick').mockReturnValue(false);
+    const views = async () => (await Promise.all(watchers.map((c) => c.sync()))).map((c) => JSON.stringify(c.snap));
+    const before = await views();
+    for (const command of [bet(t, 0, 2), bet(t, 1, 6), bet(t, 1, 5), { type: 'cancelBet', bettingId: t.host.pub.betting!.id }]) {
+      await new Promise((r) => setTimeout(r, 30));
+      await a.send(command);
+      expect(await views()).toEqual(before);
+    }
   }, 20_000);
 });
 

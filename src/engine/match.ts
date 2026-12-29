@@ -19,7 +19,7 @@ import {
   type MatchRecovery,
 } from '../shared/match';
 import type { CommandResult, PlayerId } from '../shared/types';
-import { cancelBet, closeBetting, holdClock, missingFromContest, placeBet, playWithout, privateBetting, publicBetting } from './betting';
+import { backInContest, cancelBet, closeBetting, holdClock, missingFromContest, placeBet, playWithout, privateBetting, publicBetting } from './betting';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
 import { RuleError, rule } from './foundation/errors';
@@ -71,6 +71,10 @@ export type MatchInput =
   | { kind: 'tick'; now: number }
   /** The server restarted: nobody is connected and the match waits for the host. */
   | { kind: 'recovered'; now: number };
+
+/** Changes nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
+const isBet = (input: MatchInput): input is Extract<MatchInput, { kind: 'playerCommand' }> =>
+  input.kind === 'playerCommand' && ['bet', 'cancelBet'].includes(input.command?.type);
 
 type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
 
@@ -158,14 +162,20 @@ export class MatchEngine {
    * A deadline that has passed is settled before anything else, whether or not the timer has looked yet. What a
    * player pressed too late then meets the match as it really is. The timeout is saved as an input of its own, so
    * the timeline may move on even when `input` itself is refused: compare `version` to find out.
+   *
+   * A bet is the exception. It checks the deadlines itself and leaves the timeline and the clock as they are, because
+   * everyone can see those.
    */
   apply(input: MatchInput): CommandResult {
+    const seen = this.now;
     this.now = Math.max(this.now, input.now);
-    if (input.kind !== 'tick' && input.kind !== 'recovered' && timerDue(this.state, this.now)) {
+    if (input.kind !== 'tick' && input.kind !== 'recovered' && !isBet(input) && timerDue(this.state, this.now)) {
       const settled = this.commit({ kind: 'tick', now: this.now });
       if (!settled.ok) return settled;
     }
-    return this.commit(input);
+    const result = this.commit(input);
+    if (isBet(input)) this.now = seen;
+    return result;
   }
 
   private commit(input: MatchInput): CommandResult {
@@ -182,13 +192,15 @@ export class MatchEngine {
     if (result.duplicate) return { ok: true, duplicate: true };
     if (result.unchanged) return { ok: true };
     next.version++;
+    // Otherwise the next save of the clock would come later, and the public version with it.
+    if (isBet(input)) next.now = this.state.now;
     try {
       this.onSave?.({ ...input, now: this.now }, next);
     } catch (err) {
       console.error(`Match input "${input.kind}" could not be saved and was not applied:`, err);
       return { ok: false, error: 'save_failed' };
     }
-    this.onlyFor = next.quiet > this.state.quiet && input.kind === 'playerCommand' ? teamOf(next, input.playerId) : null;
+    this.onlyFor = isBet(input) ? teamOf(next, input.playerId) : null;
     this.state = next;
     return { ok: true };
   }
@@ -412,6 +424,7 @@ function reduce(s: MatchState, input: MatchInput): Applied {
         const { offer, choice, seats } = s.play;
         if (offer && seats[offer.receiver - 1] === player.id) lapse(offer);
         if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
+        backInContest(s.play, player.id);
       }
       holdClock(s);
       return { ok: true };
@@ -539,9 +552,8 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       return;
     }
     case 'playWithout': {
-      const names = missingFromContest(s).map((id) => nameOf(s, id));
-      playWithout(s, s.play, cmd.bettingId);
-      note(s, `The host goes on without ${names.join(' and ')}`);
+      const missing = playWithout(s, s.play, cmd.bettingId, cmd.playerIds);
+      note(s, `The host goes on without ${missing.map((id) => nameOf(s, id)).join(' and ')}`);
       return;
     }
     case 'pause':
@@ -636,8 +648,8 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       return rule(false, 'stale');
     case 'bet':
     case 'cancelBet':
-      if (cmd.type === 'bet') placeBet(play, seat, cmd.bettingId, cmd.outcome, cmd.amount);
-      else cancelBet(play, seat, cmd.bettingId);
+      if (cmd.type === 'bet') placeBet(s, play, seat, cmd.bettingId, cmd.outcome, cmd.amount);
+      else cancelBet(s, play, seat, cmd.bettingId);
       s.quiet++;
       return;
     case 'endTurn':

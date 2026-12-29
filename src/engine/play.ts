@@ -112,8 +112,8 @@ export interface Betting {
   bets: Bet[] | null;
   /** Time left while the clock stands still for somebody who plays. `MatchState.endsAt` is null then. */
   left: number | null;
-  /** The host said to go on without them. */
-  without: boolean;
+  /** The missing players the host said to go on without. Each one is off this list again once they are back. */
+  without: PlayerId[];
 }
 
 /** A decision the match is waiting for, with everything needed to settle it after a restart. */
@@ -250,6 +250,7 @@ export interface MatchState {
   version: number;
   /** How many of those versions only changed somebody's private bet. The public count leaves them out, so it can't give away that anyone bet. */
   quiet: number;
+  /** When something last happened that isn't private. A bet leaves it alone, so neither the saves of the clock nor a restart can tell when one was made. */
   now: number;
   phase: MatchPhase;
   hostConnected: boolean;

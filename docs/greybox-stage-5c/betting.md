@@ -111,6 +111,7 @@ Bets are settled before the contest pays, so no coins are still reserved when a 
 
 - **Q382 A · Only the coins left.** A team of two can still work out from the reserved coins that its partner has bet, and how much.
 - **Not even a message.** Placing, changing or cancelling a bet sends something to that team's phones only. The TV and the other teams receive nothing, and the version number they see doesn't move.
+- **Nor the clock.** A bet doesn't touch anything that a fresh view shows: not the server time in it, not when the clock is next saved (which moves the version number once a second), and not the time that is left after a crash. A bet that arrives just before the server's own clock looks doesn't open or close betting for the others either.
 - **A refused press** is answered only to its sender.
 - **The result can't leak.** It hasn't been drawn while betting is open or while the bets are being shown.
 
@@ -118,17 +119,18 @@ Bets are settled before the contest pays, so no coins are still reserved when a 
 
 | Who | What happens |
 | --- | --- |
-| **Someone who plays** | Time stands still, and bets can't be changed. It goes on when they are back, or when the host presses **Go on without them** (Q330 A). |
+| **Someone who plays** | Time stands still, and bets can't be changed. It goes on when they are back, or when the host presses **Go on without them** (Q330 A). That covers only the players the TV named. |
+| **Another player drops out later** | Time stands still again until they are back too, or the host decides about them as well. The same goes for a player who came back and drops out again. |
 | **A spectator** | Nothing waits. Their bet stays, and is there when they return. |
 | **The host pauses** | The remaining time is kept, and bets can't be changed. |
-| **The server restarts** | The match waits for the host. Rates, bets, remaining time and permissions are the same. |
+| **The server restarts** | The match waits for the host. Rates, bets and permissions are the same. Up to a second of the time can come back. |
 
 ![Waiting for a player](tv-held.png)
 
 - **Saved before shown.** A failed save changes nothing, and the press can be repeated.
 - **Late, repeated or outdated presses** do nothing. Each window has its own name, and a press for another one is refused. What reaches the server before the deadline counts.
 - **No random numbers.** Betting draws none. The same match has the same dice, results and prizes whoever bets. A test compares whole matches.
-- **Saves.** The rules version is now `greybox-15`. Older greybox saves won't load. Their files are kept, and a new room opens.
+- **Saves.** The rules version is now `greybox-16`. Older greybox saves won't load, including those from the first version of this stage. Their files are kept, and a new room opens.
 
 ## Effect on what is for sale
 

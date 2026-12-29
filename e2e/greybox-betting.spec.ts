@@ -201,6 +201,38 @@ test('a player in the contest drops out: time stands still until the host goes o
   await expect(a.getByTestId('bet-result')).toHaveText('You won 3 coins!');
 });
 
+test('both players of a Duel drop out, one after the other: the host decides about each', async ({ game }, info) => {
+  test.setTimeout(120_000);
+  const tv = await open(game, 'duel', SIX);
+  await toBets(game);
+  const watching = await bettors(game);
+  const plays: string[] = [];
+  for (const { name, page } of game.phones) if (!watching.includes(name) && (await page.getByText('You’re in this one!').isVisible())) plays.push(name);
+  expect(plays).toHaveLength(2);
+  const [first, second] = plays;
+  const spectator = game.phone(watching[0]);
+  const missing = tv.getByTestId('missing');
+
+  await game.phone(first).close();
+  await expect(missing).toContainText(`${first} is disconnected. Time to bet stands still until ${first} is back`);
+  await tv.getByTestId('play-without').click();
+  await expect(missing).toBeHidden();
+  await expect(tv.getByTestId('tv-betting')).toHaveAttribute('data-held', 'false');
+
+  // Only the one who is new, although both are away.
+  await game.phone(second).close();
+  await expect(missing).toContainText(`${second} is disconnected. Time to bet stands still until ${second} is back`);
+  await expect(tv.getByTestId('bettors')).toHaveText(`Time stands still until ${second} is back.`);
+  await expect(spectator.getByTestId('bet-held')).toContainText(`Waiting for ${second}. `);
+  await tv.screenshot({ path: info.outputPath('tv-held-second.png') });
+  const left = await tv.getByTestId('bet-secs').innerText();
+  await tv.waitForTimeout(2500);
+  expect(await tv.getByTestId('bet-secs').innerText()).toBe(left);
+  await tv.getByTestId('play-without').click();
+  await expect(spectator.getByTestId('bet-clock')).toBeVisible();
+  await moment(tv, 'outcome');
+});
+
 test('few coins shared by two, and no coins at all', async ({ game }, info) => {
   test.setTimeout(120_000);
   const tv = await open(game, 'bet-funds', SIX);

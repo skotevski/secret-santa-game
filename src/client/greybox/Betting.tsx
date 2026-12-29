@@ -6,7 +6,7 @@ import type { TurnEvent } from '../../shared/turnEvents';
 import { sfx } from '../audio';
 import { For, Versus } from './Encounters';
 import type { Playback } from './board/playback';
-import { isOnline, joinNames, nameOf, TeamMark } from './parts';
+import { joinNames, nameOf, TeamMark } from './parts';
 import { betText, coinsText, contestText, eventText, gainText, outcomeText, prizeText, rateText, signless, skillText, stakeText } from './words';
 
 /** Betting on contests between other teams: what the room follows on the TV, and what a spectator does on the phone. */
@@ -16,8 +16,8 @@ export const isBetEvent = (event: TurnEvent): event is Reveal => event.type === 
 
 const OUTCOMES: Outcome[] = [0, 1];
 
-/** The players in the contest whose phones are away. Time to bet waits for them, unless the host goes on. */
-const away = (s: MatchPublicState, { contest }: MatchPublicBetting) => contest.sides.flatMap((x) => x.players).filter((id) => !isOnline(s, id));
+/** Whom time to bet is waiting for. The server says who, because the host may already go on without somebody else who is away. */
+const awaited = (s: MatchPublicState) => joinNames(s.waitingFor.map((id) => nameOf(s, id)));
 
 /** Where the rates come from, in one line. */
 const rateSource = ({ quote, contest }: MatchPublicBetting) =>
@@ -60,7 +60,7 @@ export function TvBetting({ s, play, secs }: { s: MatchPublicState; play: Playba
       <For contest={contest} />
       <Rates s={s} betting={betting} />
       <p data-testid="bettors">
-        {left !== null ? `Time stands still until ${joinNames(away(s, betting).map((id) => nameOf(s, id)))} is back.` : <>{joinNames(bettors.map((id) => nameOf(s, id)))} can bet, and don’t have to.</>}
+        {left !== null ? `Time stands still until ${awaited(s)} ${s.waitingFor.length > 1 ? 'are' : 'is'} back.` : <>{joinNames(bettors.map((id) => nameOf(s, id)))} can bet, and don’t have to.</>}
       </p>
       <p className="gb-small">{rateSource(betting)}</p>
     </section>
@@ -125,7 +125,7 @@ function Clock({ s, betting, secs }: { s: MatchPublicState; betting: MatchPublic
   if (betting.left !== null)
     return (
       <p className="gb-bet-clock" data-testid="bet-held">
-        Waiting for {joinNames(away(s, betting).map((id) => nameOf(s, id)))}. {Math.ceil(betting.left / 1000)} seconds stay.
+        Waiting for {awaited(s)}. {Math.ceil(betting.left / 1000)} seconds stay.
       </p>
     );
   if (secs === null) return null;

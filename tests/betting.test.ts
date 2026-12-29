@@ -248,8 +248,10 @@ describe('closing', () => {
     expect(t.m.tick(endsAt! - 1)).toBe(false);
     expect(t.bet(a, 0, 2)).toEqual(ok);
     const at = (now: number, by: string) => t.m.playerCommand(by, { commandId: `late${now}${by}`, command: { type: 'bet', bettingId: id, outcome: 0, amount: 4 } }, now);
-    // Heard at the very moment it closes: too late, even if nothing had closed it yet.
+    // Heard at the very moment it closes: too late, even though nothing has closed it yet. The press doesn't do that either.
     expect(at(endsAt!, b)).toEqual(no('betting_closed'));
+    expect(t.pub.betting!.bets).toBeNull();
+    expect(t.m.tick(endsAt!)).toBe(true);
     expect(t.pub.betting!.bets).toEqual([{ playerId: a, team: t.me(a).team, outcome: 0, amount: 2, gross: 3 }]);
     expect(at(endsAt! + 5, a)).toEqual(no('betting_closed'));
     expect(t.cancel(a)).toEqual(no('betting_closed'));
@@ -486,16 +488,156 @@ describe('people who come and go (Q330 A)', () => {
     const { id } = back.pub.betting!;
     const now = back.m.clock;
     const host = (command: object) => back.m.hostCommand({ commandId: `${back.m.version}`, command }, back.m.clock);
-    expect(host({ type: 'playWithout', bettingId: 'x' })).toEqual(no('stale'));
-    expect(host({ type: 'playWithout', bettingId: id })).toEqual(ok);
+    expect(host({ type: 'playWithout', bettingId: 'x', playerIds: [player] })).toEqual(no('stale'));
+    expect(host({ type: 'playWithout', bettingId: id, playerIds: [player] })).toEqual(ok);
     expect(back.pub).toMatchObject({ endsAt: now + left, waitingFor: [], recovery: [], betting: { left: null } });
-    expect(host({ type: 'playWithout', bettingId: id })).toEqual(no('player_is_back'));
-    back.m.setPlayerConnected(player, true, now + 10);
-    back.m.setPlayerConnected(player, false, now + 20);
-    expect(back.pub.endsAt).toBe(now + left);
+    expect(host({ type: 'playWithout', bettingId: id, playerIds: [player] })).toEqual(no('player_is_back'));
     lock(back);
     lock(back);
     expect(coins(back, a)).toBe(23);
+  });
+
+  describe('going on without someone covers only who the host was shown', () => {
+    /** A Duel between two pairs, so that two people play, with a bet by somebody who doesn't. */
+    const duel = () => {
+      const t = betting('duel', 6);
+      const [a, b] = t.pub.betting!.contest.sides.flatMap((x) => x.players);
+      const [bettor] = watching(t).flat();
+      expect(t.bet(bettor, 0, 4)).toEqual(ok);
+      const set = (id: string, connected: boolean, at = t.m.clock) => t.m.setPlayerConnected(id, connected, at);
+      return { t, a, b, bettor, set };
+    };
+    let n = 0;
+    const goOn = (t: Table, ...playerIds: string[]) => t.m.hostCommand({ commandId: `without${++n}`, command: { type: 'playWithout', bettingId: t.pub.betting!.id, playerIds } }, t.m.clock);
+    const held = (t: Table, ...ids: string[]) => {
+      expect(t.pub).toMatchObject({ endsAt: null, waitingFor: ids, betting: { left: expect.any(Number) } });
+      expect(t.pub.recovery).toEqual(ids.map((playerId) => ({ playerId, what: 'contest', helpers: [], allowed: false })));
+      const { left } = t.pub.betting!;
+      expect(t.m.tick(t.m.clock + 60_000)).toBe(false);
+      expect(t.pub.betting!.left).toBe(left);
+    };
+    const running = (t: Table) => expect(t.pub).toMatchObject({ endsAt: expect.any(Number), waitingFor: [], recovery: [], betting: { left: null } });
+
+    it('someone else who drops later stops the time again', () => {
+      const { t, a, b, bettor, set } = duel();
+      t.m.tick(t.m.clock + 2000);
+      set(a, false);
+      const { left } = t.pub.betting!;
+      held(t, a);
+      expect(goOn(t, a)).toEqual(ok);
+      running(t);
+      expect(t.pub.endsAt! - t.m.clock).toBe(left);
+      set(b, false, t.m.clock + 1000);
+      expect(t.pub.betting!.left).toBe(left! - 1000);
+      held(t, b);
+      expect(t.bet(bettor, 1, 2)).toEqual(no('betting_held'));
+      // The one who came back doesn't change what the other is waited for.
+      set(a, true);
+      held(t, b);
+      expect(goOn(t, a)).toEqual(no('player_is_back'));
+      expect(goOn(t, b)).toEqual(ok);
+      running(t);
+      expect(t.pub.log.filter((x) => x.startsWith('The host goes on without'))).toEqual([`The host goes on without ${t.pub.players.find((p) => p.id === a)!.name}`, `The host goes on without ${t.pub.players.find((p) => p.id === b)!.name}`]);
+      lock(t);
+      lock(t);
+      expect(t.pub.betting).toBeNull();
+    });
+
+    it('two at once can go together, or one by one', () => {
+      const { t, a, b, set } = duel();
+      set(a, false);
+      set(b, false, t.m.clock + 500);
+      held(t, ...t.pub.players.map((p) => p.id).filter((id) => id === a || id === b));
+      const one = t.with(() => {});
+      expect(goOn(t, a, b)).toEqual(ok);
+      running(t);
+      expect(goOn(one, a)).toEqual(ok);
+      held(one, b);
+      expect(goOn(one, a)).toEqual(no('player_is_back'));
+      expect(goOn(one, b)).toEqual(ok);
+      running(one);
+      expect(one.pub.endsAt! - one.m.clock).toBe(t.pub.endsAt! - t.m.clock);
+    });
+
+    it('a press doesn’t cover somebody who dropped while it was on its way', () => {
+      const { t, a, b, set } = duel();
+      set(a, false);
+      set(b, false);
+      // The screen only named the first.
+      expect(goOn(t, a)).toEqual(ok);
+      held(t, b);
+      // It may also be that the one it named is back.
+      set(a, true);
+      expect(goOn(t, a)).toEqual(no('player_is_back'));
+      held(t, b);
+    });
+
+    it('it ends when that player is back, so dropping again stops the time again', () => {
+      const { t, a, set } = duel();
+      set(a, false);
+      expect(goOn(t, a)).toEqual(ok);
+      set(a, true, t.m.clock + 100);
+      running(t);
+      set(a, false, t.m.clock + 100);
+      held(t, a);
+    });
+
+    it('never covers a spectator, or anyone who is here', () => {
+      const { t, a, b, bettor, set } = duel();
+      const { endsAt } = t.pub;
+      set(bettor, false);
+      expect(t.pub).toMatchObject({ endsAt, waitingFor: [], recovery: [] });
+      set(a, false);
+      const before = t.m.checkpoint();
+      for (const list of [[], [b], [bettor], ['x'], undefined, 'p1', null, 5, [null]])
+        expect(t.m.hostCommand({ commandId: `odd${++n}`, command: { type: 'playWithout', bettingId: t.pub.betting!.id, playerIds: list } }, t.m.clock)).toMatchObject({ ok: false });
+      expect(t.m.checkpoint()).toEqual(before);
+      expect(goOn(t, a, b, bettor)).toEqual(ok);
+      running(t);
+      set(b, false);
+      held(t, b);
+    });
+
+    it('lasts through a pause, and somebody who drops in the pause is waited for after it', () => {
+      const { t, a, b, set } = duel();
+      set(a, false);
+      expect(goOn(t, a)).toEqual(ok);
+      const left = t.pub.endsAt! - t.m.clock;
+      t.host({ type: 'pause' });
+      t.m.tick(t.m.clock + 30_000);
+      expect(goOn(t, a)).toEqual(no('paused'));
+      set(b, false);
+      expect(t.pub.recovery.map((r) => r.playerId)).toEqual([b]);
+      expect(t.pub.betting!.left).toBe(left);
+      t.m.tick(t.m.clock + 30_000);
+      t.host({ type: 'resume' });
+      held(t, b);
+      expect(goOn(t, b)).toEqual(ok);
+      expect(t.pub.endsAt! - t.m.clock).toBe(left);
+    });
+
+    it('a restart keeps who is covered while they are still away, and nobody else', () => {
+      const { t, a, b, set } = duel();
+      set(a, false);
+      expect(goOn(t, a)).toEqual(ok);
+      const left = t.pub.endsAt! - t.m.clock;
+      const back = t.with(() => {});
+      back.m.apply({ kind: 'recovered', now: back.m.clock });
+      back.m.setHostConnected(true, back.m.clock);
+      // Nobody is back yet. The one who was here before the restart is waited for.
+      back.host({ type: 'resume' });
+      held(back, b);
+      expect(back.pub.betting!.left).toBe(left);
+      back.m.setPlayerConnected(b, true, back.m.clock);
+      running(back);
+      expect(back.pub.endsAt! - back.m.clock).toBe(left);
+      back.m.setPlayerConnected(b, false, back.m.clock);
+      held(back, b);
+      // The journal says the same.
+      const again = t.with(() => {});
+      for (const { input } of back.saved) expect(again.m.apply(input)).toEqual(ok);
+      expect(again.m.checkpoint()).toEqual(back.m.checkpoint());
+    });
   });
 
   it('nobody who is missing when bets open gets less time for it', () => {
@@ -649,6 +791,129 @@ describe('what each device is sent', () => {
     expect(t.cancel(a)).toEqual(ok);
     expect(JSON.stringify(t.pub)).toBe(pub);
     expect(views()).toEqual(before);
+  });
+
+  describe('the clock gives nothing away either', () => {
+    /** Everything another device could see. */
+    const seen = (t: Table, team: string[]) => JSON.stringify([t.pub, ...t.pub.players.filter((p) => !team.includes(p.id)).map((p) => t.me(p.id))]);
+
+    it('the same window looks the same at every moment, with and without private activity', () => {
+      for (const [scenario, players] of [['solo', 4], ['duel', 6], ['bet-star', 6]] as const) {
+        // How far apart the presses are, and how far off the server's own beat.
+        for (const [every, off] of [[600, 50], [300, 1], [900, 99], [1000, 0], [2600, 37]]) {
+          const quiet = betting(scenario, players);
+          const busy = quiet.with(() => {});
+          const [team] = watching(busy);
+          const [a] = team;
+          const start = quiet.m.clock;
+          const saves = quiet.saved.length;
+          const versions = new Set<number>();
+          let presses = 0;
+          for (let at = 100; at < 9900; at += 100) {
+            for (const t of [quiet, busy]) t.m.tick(start + at);
+            if (at % every === 0) {
+              // Placing, changing, one that is refused, taking back, and one that had nothing to take back.
+              const command = [{ type: 'bet', outcome: 0, amount: 2 }, { type: 'bet', outcome: 1, amount: 4 }, { type: 'bet', outcome: 1, amount: 5 }, { type: 'cancelBet' }, { type: 'cancelBet' }][presses++ % 5];
+              const result = busy.m.playerCommand(a, { commandId: `b${at}`, command: { bettingId: busy.pub.betting!.id, ...command } }, start + at + off);
+              expect(result.ok).toBe([true, true, false, true, false][(presses - 1) % 5]);
+            }
+            expect(seen(busy, team), `${scenario}, a press every ${every} ms, ${at} ms in`).toBe(seen(quiet, team));
+            versions.add(quiet.pub.version);
+          }
+          expect(presses).toBeGreaterThan(2);
+          // The clock is still saved every second, so several saves went by.
+          expect(versions.size).toBeGreaterThanOrEqual(9);
+          expect(quiet.saved.length - saves).toBeGreaterThanOrEqual(9);
+          expect(busy.saved.filter((x) => x.input.kind === 'tick')).toHaveLength(quiet.saved.length - saves);
+          // And betting closes at the same moment.
+          for (const t of [quiet, busy]) t.m.tick(start + 10_000);
+          expect(busy.pub.version).toBe(quiet.pub.version);
+        }
+      }
+    });
+
+    it('a bet between two saves of the clock doesn’t put off the next one', () => {
+      const quiet = betting('solo');
+      const busy = quiet.with(() => {});
+      const { version } = quiet.pub;
+      const start = quiet.m.clock;
+      busy.m.tick(start + 650);
+      expect(busy.bet(watching(busy)[0][0], 0, 2)).toEqual(ok);
+      for (const t of [quiet, busy]) {
+        t.m.tick(start + 1300);
+        expect(t.pub.version).toBe(version + 1);
+      }
+    });
+
+    it('the time that is left after a crash doesn’t tell when somebody last bet', () => {
+      const after = (press: boolean) => {
+        const t = betting('solo');
+        const from = t.m.checkpoint();
+        const saved = t.saved.length;
+        const start = t.m.clock;
+        for (let at = 100; at <= 2700; at += 100) {
+          t.m.tick(start + at);
+          if (press && at === 2600) expect(t.m.playerCommand(watching(t)[0][0], { commandId: 'b', command: { type: 'bet', bettingId: t.pub.betting!.id, outcome: 0, amount: 2 } }, start + at + 50)).toEqual(ok);
+        }
+        // From the last checkpoint, and from an older one with the inputs after it.
+        const now = t.with(() => {});
+        const replayed = t.with((_, s) => void Object.assign(s, from));
+        for (const { input } of t.saved.slice(saved)) expect(replayed.m.apply(input)).toEqual(ok);
+        expect(replayed.m.checkpoint()).toEqual(t.m.checkpoint());
+        return [now, replayed].map((x) => {
+          expect(x.play.betting!.slips).toHaveLength(press ? 1 : 0);
+          x.m.apply({ kind: 'recovered', now: x.m.clock });
+          // At most one clock save is given back.
+          expect(x.pub.endsAt! - x.pub.pausedAt!).toBeLessThanOrEqual(10_000 - 2700 + 1000);
+          return JSON.stringify(x.pub);
+        });
+      };
+      const [quiet, busy] = [after(false), after(true)];
+      expect(quiet[1]).toBe(quiet[0]);
+      expect(busy).toEqual(quiet);
+    });
+
+    it('a press just before the clock looks doesn’t open or close betting for everyone', () => {
+      for (const scenario of ['solo', 'duel']) {
+        // The screens still have a second and a half to go.
+        const quiet = betting(scenario, 6).with((play, s) => {
+          play.turn.readyAt = s.now + 1500;
+          s.endsAt = s.now + 11_500;
+        });
+        const busy = quiet.with(() => {});
+        const [team] = watching(busy);
+        const { endsAt } = quiet.pub;
+        const opens = endsAt! - 10_000;
+        let n = 0;
+        const press = (now: number, command: object) => busy.m.playerCommand(team[0], { commandId: `p${++n}`, command: { bettingId: busy.pub.betting?.id ?? 'x', ...command } }, now);
+        const same = () => {
+          expect(seen(busy, team)).toBe(seen(quiet, team));
+          expect(busy.m.checkpoint().now).toBe(quiet.m.checkpoint().now);
+        };
+        const tick = (now: number) => {
+          for (const t of [quiet, busy]) t.m.tick(now);
+          same();
+        };
+        const bet = { type: 'bet', outcome: 0, amount: 2 };
+        tick(opens - 40);
+        expect(press(opens - 1, bet)).toMatchObject({ ok: false });
+        same();
+        // The screens are ready and the server's clock is about to notice.
+        expect(press(opens, bet)).toEqual(ok);
+        same();
+        tick(opens + 60);
+        for (let at = 160; at < 9900; at += 100) tick(opens + at);
+        expect(press(endsAt! - 1, { type: 'cancelBet' })).toEqual(ok);
+        same();
+        // Time is up, whether or not the clock has looked.
+        expect(press(endsAt!, bet)).toEqual(no('betting_closed'));
+        expect(press(endsAt! + 30, { type: 'cancelBet' })).toEqual(no('betting_closed'));
+        same();
+        expect(busy.pub.phase).toBe('betting');
+        tick(endsAt! + 60);
+        expect(busy.pub.betting).toBeNull();
+      }
+    });
   });
 
   it('the history says nothing about bets before the result', () => {

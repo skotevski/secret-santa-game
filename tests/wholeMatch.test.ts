@@ -83,7 +83,7 @@ describe('whole matches', () => {
       if (stuck?.what === 'contest') {
         // Both sides of a Duel can be away. Time to bet waits until the host goes on.
         expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
-        expect(host({ type: 'playWithout', bettingId: t.pub.betting!.id })).toEqual(ok);
+        expect(host({ type: 'playWithout', bettingId: t.pub.betting!.id, playerIds: t.pub.waitingFor })).toEqual(ok);
         expect(t.pub.recovery).toEqual([]);
         helped.contest = (helped.contest ?? 0) + 1;
         continue;
