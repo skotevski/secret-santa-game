@@ -34,7 +34,7 @@ import { sceneOf, shownItems, shownTotals, type Playback } from './board/playbac
 import { casinoHeadline } from './Casino';
 import { encounterHeadline } from './Encounters';
 import { TvMoments } from './TvMoments';
-import { decisionWords, eventText, itemName, pawnEffects, pawnName, signless } from './words';
+import { contestText, decisionWords, eventText, itemName, pawnEffects, pawnName, signless, skillText } from './words';
 
 /** Resolves to whether the server accepted it. */
 type Run = (command: MatchHostCommand | { type: 'newRoom' }) => Promise<boolean>;
@@ -753,6 +753,7 @@ function headline(s: MatchPublicState, { event }: Playback): string {
   if (event) return eventText(s, event);
   if (s.phase === 'awaitRoll') return `${who} to roll`;
   if (s.phase === 'handoff') return `${who} is done`;
+  if (s.betting) return contestText(s, s.betting.contest);
   const { choice } = s;
   switch (choice?.kind) {
     case 'star':
@@ -780,7 +781,9 @@ function GameResult({ s }: { s: MatchPublicState }) {
     <section className="gb-card gb-game" data-testid="game-result">
       <p className="gb-simulated">Simulated result. No minigame was played.</p>
       <h2>{game.finale ? 'Final game' : `Round ${game.round} game`}</h2>
-      <p>{game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`}</p>
+      <p>
+        {game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`} {skillText(game)}.
+      </p>
       <ul>
         {game.teams.map((t) => (
           <li key={t}>
@@ -799,6 +802,19 @@ function GameResult({ s }: { s: MatchPublicState }) {
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
   if (!s.recovery.length || s.paused) return null;
+  if (s.betting)
+    return (
+      <section className="gb-missing" role="alert" data-testid="missing">
+        <div>
+          <p>
+            <b>{joinNames(s.recovery.map((r) => nameOf(s, r.playerId)))} is disconnected.</b> Time to bet stands still until everyone who plays is back, or you go on without them.
+          </p>
+          <button className="btn" disabled={disabled} onClick={() => run({ type: 'playWithout', bettingId: s.betting!.id })} data-testid="play-without">
+            Go on without them
+          </button>
+        </div>
+      </section>
+    );
   return (
     <section className="gb-missing" role="alert" data-testid="missing">
       {s.recovery.map(({ playerId, what, helpers, allowed }) => {
@@ -837,7 +853,7 @@ function PausedCard({ s, run, disabled }: View) {
   const recovered = s.pauseReason === 'recovered';
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
-    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : ''}`
+    ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : s.betting ? (s.betting.bets ? ', bets are closed' : ', bets are open') : ''}`
     : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">

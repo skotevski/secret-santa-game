@@ -12,6 +12,7 @@ import { ordinal, safeGet, safeSet, tokenKey } from '../PhoneApp';
 import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { Decision, PhoneBoard } from './board/PhoneBoard';
+import { isBetEvent, PhoneBetEvent, PhoneBetting } from './Betting';
 import { shownItems, shownTotals, usePlayback, type Playback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
@@ -185,14 +186,14 @@ function Player({
   const play = usePlayback(s, { frames: false });
   const { busy: moving, done } = play;
   const totals = team && shownTotals(play, me.team!);
-  const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'handoff';
+  const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'betting' || s.phase === 'handoff';
 
   // The item this player is looking at before using it. It closes by itself once it can't be used.
   const [using, setUsing] = useState<number | null>(null);
   const open = me.usable.some((u) => u.uid === using) ? using : null;
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : null;
+  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -233,6 +234,7 @@ function Player({
       const who = mine ? 'You' : nameOf(s, turn!.activePlayerId);
       const roll = lastRoll(done);
       const { event } = play;
+      if (event && isBetEvent(event)) return <PhoneBetEvent s={s} me={me} event={event} />;
       const quiet = !event || ['roll', 'step', 'back', 'land', 'route', 'preview'].includes(event.type);
       return <Waiting s={s} me={me} text={!quiet ? `${eventText(s, event)}.`.replace('!.', '!') : roll ? `${who} rolled ${rollText(roll)}.` : mine ? 'Rolling…' : `${who} is playing.`} />;
     }
@@ -332,6 +334,9 @@ function Player({
           );
         return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
       }
+      case 'betting':
+        if (s.betting!.bets) return <PhoneBetEvent s={s} me={me} event={{ type: 'bets', contest: s.betting!.contest, bets: s.betting!.bets }} />;
+        return <PhoneBetting s={s} me={me} secs={s.paused ? null : secs} disabled={disabled} act={act} />;
       case 'handoff':
         if (can('endTurn'))
           return (

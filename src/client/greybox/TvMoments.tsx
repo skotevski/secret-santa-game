@@ -4,6 +4,7 @@ import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/
 import type { MatchPublicState } from '../../shared/match';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { Playback } from './board/playback';
+import { BetEvent, isBetEvent, TvBetting } from './Betting';
 import { CasinoChoice, CasinoEvent, isCasinoEvent } from './Casino';
 import { EncounterChoice, EncounterEvent, isEncounterEvent } from './Encounters';
 import { joinNames, nameOf } from './parts';
@@ -15,6 +16,7 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
   if (busy && event) {
     if (event.type === 'shop' && event.open) return <ShopPanel s={s} shop={event.shop} />;
     if (isCasinoEvent(event)) return <CasinoEvent s={s} play={play} event={event} />;
+    if (isBetEvent(event)) return <BetEvent s={s} event={event} />;
     if (isEncounterEvent(event)) return <EncounterEvent s={s} play={play} event={event} />;
     const item = shownItem(event);
     if (item === undefined) return null;
@@ -26,6 +28,9 @@ export function TvMoments({ s, play, secs }: { s: MatchPublicState; play: Playba
       </section>
     );
   }
+  // After a restart nothing is played back, but the bets still stay up until the result.
+  if (s.betting?.bets) return <BetEvent s={s} event={{ type: 'bets', contest: s.betting.contest, bets: s.betting.bets }} />;
+  if (s.betting) return <TvBetting s={s} play={play} secs={secs} />;
   if (s.choice?.kind === 'shop') return <ShopPanel s={s} shop={s.choice.shop} />;
   if (s.choice?.kind === 'defend') {
     const { threat, playerIds } = s.choice;

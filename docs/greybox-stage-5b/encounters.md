@@ -156,18 +156,13 @@ In all of them, round 1 only rolls 1s, which is exactly enough to land. For the 
 
 ## Limits
 
-- No contest can be played yet, and nobody can bet on one.
+- No contest can be played yet. Betting came with [Stage 5C](../greybox-stage-5c/betting.md).
 - The pace is untested. A Duel for coins can take four decisions on two phones.
 - Nothing has been tried on real phones or a TV.
 
-## For Stage 5C
+## What Stage 5C added
 
-- **Where bets go in a Duel or Solo challenge.** In [`carryOnEncounter`](../../src/engine/encounters.ts), the step `locked` is reached once the players, difficulty and stake are final. Nothing has been drawn at that point. A betting window can wait there.
-- **A Star Challenge has no such point yet.** Spectators may bet on those too, but `apply` in [`powers.ts`](../../src/engine/powers.ts) draws the result as soon as the item is used. Stage 5C has to stop between the two: record the players and the star at stake, take bets, and only then draw. The match has to be able to wait and restart there, with the item already used.
-- **What a bet can refer to.** Every contest has a number that never changes, with its type, difficulty, teams, players, final stake, result and how it was settled. All of it is public.
-- **History for odds (Q366 B).** `play.contests` keeps them all in order. One against one and Solo results belong to one person. Two against two results are shared. Prizes that are pure luck, such as tickets, aren't contests and don't appear.
-- **The result** is sent to every screen as soon as it is drawn, and the TV shows it a few seconds later, as at the casino. It never goes out before the contest is locked.
-- **Two teams** leave nobody to bet on a Duel.
+[Spectators can bet](../greybox-stage-5c/betting.md) on all three kinds of contest. A contest that someone can bet on now waits ten seconds between being final and being drawn. That includes a Star Challenge, whose item is used up first. Every contest also carries a temporary skill label (Q381 A).
 
 ## Code
 

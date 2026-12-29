@@ -215,7 +215,16 @@ A reactive item that gives back half of one casino coin loss, rounded down. The 
 A Duel prize. The bank pays a bet of the smallest ordinary stake for the **team**, which keeps any profit and can't lose.
 
 **Spectator bet**
-An individual wager on a Duel or Solo challenge by someone from an uninvolved **team**. Teammates may bet independently from the same coin balance. Under Q366 B, rates are fixed when betting opens using contest difficulty and a small adjustment for public results earlier in the match.
+An individual wager on a Duel, a Star Challenge or a Solo challenge by someone from an uninvolved **team**. Teammates may bet independently from the same coin balance. Under Q366 B, rates are fixed when betting opens using contest difficulty and a small adjustment for public results earlier in the match.
+
+**Rate**
+What one coin on an outcome returns if it wins, stake included. A rate of 2.00× doubles the stake. It never exceeds 3×.
+
+**Reserved coins**
+Coins in a **team**'s open **spectator bets**. They are still in its wallet but can't be bet again. Teammates see how many there are, not on what (Q382 A).
+
+**Skill label**
+What a contest or round game mainly tests: Reflex, Memory, Observation, Communication or Luck. Temporary until the real games exist (Q381 A). Results only move the **rates** of contests with the same label, and Luck never does.
 
 **Bet lock**
 The end of the spectator countdown, when edits and cancellations close and wagers are revealed together. The opening rates still apply.

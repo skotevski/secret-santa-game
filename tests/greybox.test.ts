@@ -9,6 +9,7 @@ import { HealthMonitor, summarise } from '../src/server/health';
 import { GREYBOX_EV, type HealthReport, type MatchSnapshot } from '../src/shared/match';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
 import { MatchEngine } from '../src/engine/match';
+import { BET_RULES } from '../src/shared/betting';
 import { ITEM } from '../src/shared/items';
 import { setUpMatch } from '../scripts/setup-match';
 import { towardsStar } from '../scripts/steer';
@@ -483,24 +484,25 @@ it('names the pending decision to the host only', async () => {
   expect(await host.send({ type: 'letTeammateAnswer', decisionId })).toEqual({ ok: true });
 });
 
+/** Round 1 of a prepared test situation, with the TV and every phone. */
+const opened = async (dataDir: string, scenario: string, players = 4): Promise<Table> => {
+  const srv = await serve(dataDir, true, scenario);
+  const host = await Client.open(srv, hostAuth);
+  const phones = new Map<string, Client>();
+  const tokens = new Map<string, string>();
+  for (let i = 1; i <= players; i++) {
+    const c = await Client.open(srv, seat());
+    const r: JoinResult = await c.socket.timeout(2000).emitWithAck(EV.join, { name: `P${i}` });
+    if (!r.ok) throw new Error(r.error);
+    phones.set(r.playerId, c);
+    tokens.set(r.playerId, r.token);
+  }
+  await setUpMatch(host, phones, { length: 'test' });
+  await host.sync();
+  return { srv, host, phones, tokens };
+};
+
 describe('Stage 4 review, over the network', () => {
-  /** Round 1 of a prepared test situation, with the TV and four phones. */
-  const opened = async (dataDir: string, scenario: string): Promise<Table> => {
-    const srv = await serve(dataDir, true, scenario);
-    const host = await Client.open(srv, hostAuth);
-    const phones = new Map<string, Client>();
-    const tokens = new Map<string, string>();
-    for (let i = 1; i <= 4; i++) {
-      const c = await Client.open(srv, seat());
-      const r: JoinResult = await c.socket.timeout(2000).emitWithAck(EV.join, { name: `P${i}` });
-      if (!r.ok) throw new Error(r.error);
-      phones.set(r.playerId, c);
-      tokens.set(r.playerId, r.token);
-    }
-    await setUpMatch(host, phones, { length: 'test' });
-    await host.sync();
-    return { srv, host, phones, tokens };
-  };
   const decision = (host: Client) => (host.snap as Extract<MatchSnapshot, { kind: 'host' }>).host.decisionId;
 
   it('a missing player with a full bag: help works, and neither the TV nor a rival hears what it is about', async () => {
@@ -571,6 +573,140 @@ describe('Stage 4 review, over the network', () => {
     await vi.waitFor(() => others.forEach((c) => expect(c.snap?.public.choice).toBeNull()));
     expect(JSON.stringify((await defender.view()).me.bags)).toBe(bag);
   }, 15_000);
+});
+
+describe('betting, over the network', () => {
+  /** Plays to the first contest that somebody can bet on. */
+  const untilBets = async (t: Table): Promise<void> => {
+    for (let i = 0; i < 60 && (await t.host.sync()).pub.phase !== 'betting'; i++) expect(await step(t)).toEqual({ ok: true });
+    expect(t.host.pub.phase).toBe('betting');
+  };
+  const bet = (t: Table, outcome: number, amount: number) => ({ type: 'bet', bettingId: t.host.pub.betting!.id, outcome, amount });
+  /** Who may bet, and everyone else who listens. */
+  const groups = (t: Table) => {
+    const { bettors } = t.host.pub.betting!;
+    const team = t.host.pub.teams.find((x) => x.members.includes(bettors[0]))!.members;
+    return { team, others: [t.host, ...[...t.phones].filter(([id]) => !team.includes(id)).map(([, c]) => c)] };
+  };
+  // Sockets go by the same clock, so time can't be moved ahead for one of these. A shorter window will do.
+  const { windowMs } = BET_RULES;
+  afterEach(() => void (BET_RULES.windowMs = windowMs));
+
+  it('no message tells anybody else that a bet was placed, changed or taken back', async () => {
+    const t = await opened(tmp(), 'duel', 8);
+    await untilBets(t);
+    const { team, others } = groups(t);
+    const [a, b] = team.map((id) => t.phones.get(id)!);
+    const guest = await Client.open(t.srv, seat());
+    const quiet = [...others, guest];
+    await Promise.all([...quiet, a, b].map((c) => c.sync()));
+    const before = quiet.map((c) => JSON.stringify({ ...c.pub, serverNow: 0 }));
+    for (const c of [...quiet, b]) c.heard = [];
+    expect(await a.send(bet(t, 0, 2))).toEqual({ ok: true });
+    expect(await a.send(bet(t, 1, 6))).toEqual({ ok: true });
+    expect(await a.send({ type: 'cancelBet', bettingId: t.host.pub.betting!.id })).toEqual({ ok: true });
+    expect(await a.send(bet(t, 1, 4))).toEqual({ ok: true });
+    // Refused ones aren't heard either.
+    expect(await a.send(bet(t, 1, 5))).toEqual({ ok: false, error: 'invalid_bet' });
+    expect(await others[1].send(bet(t, 1, 2))).toMatchObject({ ok: expect.any(Boolean) });
+    await vi.waitFor(() => expect(b.heard).toHaveLength(4));
+    // Only the coins that are left, and never whose bet it is or on what (Q382 A).
+    expect(b.heard.map((x) => (JSON.parse(x) as PlayerView).me.bet).map((x) => [x!.free, x!.reserved, x!.mine])).toEqual([[18, 2, null], [14, 6, null], [20, 0, null], [16, 4, null]]);
+    for (const c of quiet) if (c !== others[1]) expect(c.heard).toEqual([]);
+    // Nor does asking for a fresh view, or coming back.
+    await Promise.all(quiet.map((c) => c.sync()));
+    expect(quiet.map((c) => JSON.stringify({ ...c.pub, serverNow: 0 }))).toEqual(before);
+    for (const c of [...quiet, b]) for (const text of c.heard) expect(text).not.toMatch(/"outcome":|"slips"|"holds"|"seat"|"quiet"/);
+  }, 20_000);
+
+  it('everyone hears the bets together, then the result, and coins only move with that', async () => {
+    const t = await opened(tmp(), 'solo');
+    BET_RULES.windowMs = 1200;
+    await untilBets(t);
+    pace.real = true;
+    const { team, others } = groups(t);
+    const [a, b] = team.map((id) => t.phones.get(id)!);
+    expect(await a.send(bet(t, 0, 6))).toEqual({ ok: true });
+    expect(await b.send(bet(t, 1, 2))).toEqual({ ok: true });
+    for (const c of [...others, a, b]) c.heard = [];
+    await vi.waitFor(() => [...others, a, b].forEach((c) => expect(c.snap?.public.betting?.bets).toHaveLength(2)), { timeout: 3000 });
+    const first = others.map((c) => JSON.parse(c.heard.find((x) => x.includes('"outcome":'))!) as MatchSnapshot);
+    for (const { public: s } of first) {
+      expect(s.betting!.contest.won).toBeNull();
+      expect(s.teams.map((x) => x.coins)).toEqual([20, 20]);
+      expect(s.turn!.events.at(-1)).toMatchObject({ type: 'bets' });
+    }
+    // Too late now, for a new bet and for the old one.
+    expect(await a.send(bet(t, 0, 2))).toEqual({ ok: false, error: 'betting_closed' });
+    expect(await b.send({ type: 'cancelBet', bettingId: t.host.pub.betting!.id })).toEqual({ ok: false, error: 'betting_closed' });
+    await vi.waitFor(() => expect(others[0].snap?.public.betting).toBeNull(), { timeout: 5000 });
+    const { pub } = await t.host.sync();
+    const index = pub.teams.findIndex((x) => x.members.includes(team[0]));
+    // Six came back as ten, and two are gone.
+    expect(pub.teams[index].coins).toBe(22);
+    expect(pub.turn!.events.find((e) => e.type === 'betsSettled')).toMatchObject({ changes: [{ team: index, coins: 2 }] });
+  }, 20_000);
+
+  it('a crash while bets are open keeps bets, rates and time, and nothing is paid twice', async () => {
+    BET_RULES.windowMs = 3000;
+    const dataDir = tmp();
+    const t = await opened(dataDir, 'solo');
+    await untilBets(t);
+    const { team } = groups(t);
+    const [a, b] = team;
+    const press = bet(t, 0, 4);
+    expect(await t.phones.get(a)!.send(press, 'press')).toEqual({ ok: true });
+    await t.phones.get(b)!.sync();
+    const open = crashCopy(dataDir);
+
+    const srv = await serve(open, true, 'solo');
+    const host = await Client.open(srv, hostAuth);
+    const phones = new Map<string, Client>();
+    for (const [id, token] of t.tokens) phones.set(id, await Client.open(srv, seat(token)));
+    await host.sync();
+    expect(host.pub).toMatchObject({ paused: true, pauseReason: 'recovered', phase: 'betting' });
+    expect(host.pub.betting).toEqual(t.host.pub.betting);
+    const mine = (await phones.get(a)!.view()).me.bet;
+    expect(mine).toEqual((await t.phones.get(a)!.view()).me.bet);
+    expect(mine).toMatchObject({ free: 16, reserved: 4, mine: { outcome: 0, amount: 4, gross: 7 } });
+    expect((await phones.get(b)!.view()).me.bet).toMatchObject({ free: 16, reserved: 4, mine: null });
+    expect(await phones.get(a)!.send(bet(t, 1, 6))).toEqual({ ok: false, error: 'paused' });
+    const left = host.pub.endsAt! - host.pub.pausedAt!;
+    expect(left).toBeGreaterThan(1500);
+    expect(left).toBeLessThan(3000);
+    expect(await host.send({ type: 'resume' })).toEqual({ ok: true });
+    await host.sync();
+    expect(Math.abs(host.pub.endsAt! - host.pub.serverNow - left)).toBeLessThan(500);
+    // The press is known, so a phone that sends it again changes nothing.
+    expect(await phones.get(a)!.send(press, 'press')).toEqual({ ok: true, duplicate: true });
+
+    await vi.waitFor(async () => expect((await host.sync()).pub.betting).toBeNull(), { timeout: 5000 });
+    const paid = host.pub.teams.map((x) => x.coins);
+    expect(paid[(await phones.get(a)!.view()).me.team!]).toBe(23);
+    // And once more, now that they have been paid.
+    const last = await serve(crashCopy(open), true, 'solo');
+    expect((await Client.open(last, hostAuth)).pub.teams.map((x) => x.coins)).toEqual(paid);
+  }, 30_000);
+
+  it('a phone that drops finds its bet again, and only a player in the contest holds things up', async () => {
+    const t = await opened(tmp(), 'solo');
+    await untilBets(t);
+    const { team } = groups(t);
+    const [player] = t.host.pub.betting!.contest.sides[0].players;
+    expect(await t.phones.get(team[0])!.send(bet(t, 1, 6))).toEqual({ ok: true });
+    t.phones.get(team[0])!.socket.close();
+    await vi.waitFor(async () => expect((await t.host.sync()).pub.players.filter((p) => !p.connected)).toHaveLength(1));
+    expect(t.host.pub).toMatchObject({ recovery: [], betting: { left: null } });
+    const back = await Client.open(t.srv, seat(t.tokens.get(team[0])));
+    expect(back.me).toMatchObject({ actions: ['bet', 'cancelBet'], bet: { mine: { outcome: 1, amount: 6 } } });
+
+    t.phones.get(player)!.socket.close();
+    await vi.waitFor(async () => expect((await t.host.sync()).pub.betting!.left).not.toBeNull());
+    expect(t.host.pub).toMatchObject({ endsAt: null, recovery: [{ playerId: player, what: 'contest' }] });
+    expect(await back.send({ type: 'playWithout', bettingId: t.host.pub.betting!.id })).toEqual({ ok: false, error: 'unknown_command' });
+    expect(await t.host.send({ type: 'playWithout', bettingId: t.host.pub.betting!.id })).toEqual({ ok: true });
+    expect((await t.host.sync()).pub).toMatchObject({ endsAt: expect.any(Number), recovery: [], betting: { left: null } });
+  }, 20_000);
 });
 
 describe('joining and connection health', () => {

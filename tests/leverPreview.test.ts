@@ -5,6 +5,7 @@ import { Decision } from '../src/client/greybox/board/PhoneBoard';
 import { MatchEngine } from '../src/engine/match';
 import { afterPull, exitsFrom, LEVERS, leverPreview, onPlatform, PLATFORM, SPACES, STAR_SITES, type BoardState, type LeverId, type SpaceId } from '../src/shared/board';
 import { towardsStar } from '../scripts/steer';
+import { closeBetting } from './table';
 
 const LEVER_IDS = Object.keys(LEVERS) as LeverId[];
 const BOARDS: BoardState[] = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed) => ({ quarter, bridgeReversed, locked: [] })));
@@ -89,6 +90,7 @@ describe('the comparison on the deciding phone', () => {
         const s = m.publicState();
         const { choice, turn, phase } = s;
         if (turn?.readyAt) m.tick(turn.readyAt);
+        else if (phase === 'betting') closeBetting(m);
         else if (phase === 'opening') phone(s.waitingFor[0], { type: 'openingRoll', die: m.privateState(s.waitingFor[0])!.openingDie });
         else if (phase === 'order') host({ type: 'startRounds' });
         else if (phase === 'scheduledGame') host({ type: 'finishRound', round: s.round });

@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, and face Duels and Solo challenges.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, face Duels and Solo challenges, and bet on everyone else's.
 
 ## Start it
 
@@ -41,6 +41,7 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Casino.** Its road is one step longer, and taking it means betting at least once. Both screens show the smallest bet first. You can make up to three bets. Now and then you may bet a star instead. A team without coins walks past. [All the rules](greybox-stage-5a/casino.md).
 - **Duels.** Landing on a crossed-swords space starts one. Pick a rival or spin for one, then see what it is for. For coins, either side can propose one raise. One player speaks for each side. Losing can put a team in debt, which brings one bet on credit. [All the rules](greybox-stage-5b/encounters.md).
 - **Solo challenges.** The player who landed plays alone for coins, an item or extra steps. Now and then there is a hard version: twice the prize, but losing costs 5 coins.
+- **Betting on the others.** When you aren't in a Duel, a Solo challenge or a Star Challenge, you have ten seconds to bet on who wins. Press a stake to bet, press another one to change it, or take it back. Your team shares its coins, but each of you picks alone. Rivals learn nothing until betting closes. [All the rules and rates](greybox-stage-5c/betting.md).
 - **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
 - **Passing items.** On your team's turn, you can pass items between your two pawns. If the other bag is full, the teammate who looks after it throws something out or says no.
@@ -53,7 +54,8 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 | --- | --- |
 | Blue, Red, Item, Duel and Solo spaces | Every other symbol. Landing there does nothing. |
 | Stars, levers, forks and overpasses | Who wins a Duel or a Solo challenge. The TV says it was simulated. |
-| Duel stakes, raises, debt and free tickets | Betting on other teams' contests |
+| Duel stakes, raises, debt and free tickets | Which skill a contest or round game tests. Both screens call it temporary. |
+| Betting on other teams' contests | How likely each side is to win, before any results count |
 | Casino bets, star vaults, credit and Safety Net | Who wins a bet. The TV says it was simulated. |
 | Three shops and all 30 items | Who wins a Star Challenge or a Heist for a star. The TV says it was simulated. |
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
@@ -98,6 +100,10 @@ npm run greybox -- --scenario shops --fresh
 | `duel-specials` | Everyone owes 10. With four players, the Duels are for a lever and then a swap. |
 | `solo` | Every team is one step from a Solo challenge that also has a hard version: for coins, then for items with full bags. |
 | `solo-last` | A match of one round with 4 coins each. Prizes nobody could use are paid in coins. |
+| `bet-funds` | As `solo` for coins. The second team has 3 coins to bet with. With five players or more, the third has none. |
+| `bet-odds` | As `solo` for coins, with made-up earlier results, so the rates of the second challenge move. |
+| `bet-duel` | The same for Duels. Needs three teams, so five players or more. |
+| `bet-star` | Every team has a star and a Star Challenge. Needs three teams for bets. |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
 
@@ -107,7 +113,43 @@ Automated browsers have covered these steps, but nobody has confirmed them on re
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
 
+### Stage 5C checks
+
+About 40 minutes with four phones, and 20 more with two extra players. Start each scenario with the command above and choose **10 rounds**. The die always shows 1 in round 1. If a road is asked in a Solo scenario, take the one past the Solo space. A star costs 15, so bets are 2, 4 or 6 coins.
+
+**With four phones**
+
+- [ ] **AV. First bets** (`solo`). The first team chooses **Standard**. Only the other two phones should get buttons. One bets 6 on a win, the other 2 on a loss. The TV shouldn't change when they do. Was ten seconds enough to understand it and choose?
+- [ ] **AW. What the partner sees** (`solo`). In the same bet, the second phone should show fewer free coins and more reserved, but not who bet or on what.
+- [ ] **AX. The reveal.** After ten seconds, the TV should show both bets, then the result, then the payout. The first team wins, so 6 should return 10 and the 2 should be lost. The betting team goes from 20 to 22 coins. Could everyone follow it from the couch?
+- [ ] **AY. Change and cancel** (`solo`, second challenge). Bet, change the side, change the stake, then press **Take my bet back**. Then let the time run out. Nothing should be paid, and the result should follow at once.
+- [ ] **AZ. Last second** (`solo`, a fresh start). Try to change a bet just as time runs out. The phone should either show the new bet or say that bets are closed. What the TV then shows has to match the phone.
+- [ ] **BA. Three coins for two** (`bet-funds`). Both phones of the second team press 2 at the same moment. Only one bet should be accepted. The other phone should say why, and still offer 1 coin.
+- [ ] **BB. Moved rates** (`bet-odds`). The first challenge should pay 1.67× and 2.50×. The second, in its standard version, should pay 1.81× and 2.23×, and the TV should say that earlier results moved it. Does anyone wonder why?
+- [ ] **BC. Lose the player** (`solo`). Turn on airplane mode on the phone of the person who plays, while betting is open. The seconds should stop on every screen. Press **Go on without them** on the TV. In the second challenge, turn it off again instead. The time should then go on by itself.
+- [ ] **BD. Lose a spectator** (`solo`, a fresh start). Bet, then turn on airplane mode on that phone. The game shouldn't wait. Come back before the time is up, and the bet should be there.
+- [ ] **BE. Restart** (`solo`, a fresh start). Bet on both phones, then stop the server. Start it again without `--fresh`. After **Continue**, the bets, rates and remaining time should be the same, and each bet should be paid once.
+- [ ] **BF. Nobody to bet** (`duel`). With two teams, no betting should open and nothing should wait for it.
+- [ ] **BG. Reduced motion.** Compare a phone with reduced motion and one without. Both should open and close betting together.
+
+**With two extra players on the laptop.** Three teams need at least five people. Four phones and two browser windows make six:
+
+1. Start the scenario and join with the four phones first.
+2. On the laptop, open the join address from under the QR code in a private window, and join as a fifth player.
+3. Open it in a different browser, such as Safari next to Chrome, and join as a sixth. Two private windows of the same browser would share one seat.
+4. Place both windows next to each other. Leave the TV page where it is.
+
+- [ ] **BH. A Duel with a watching team** (`duel`). Only the third team should be able to bet. The partners of the two who play should see the rates without buttons. If the watching team is on the laptop, start again with `--fresh` until it is on phones.
+- [ ] **BI. Star Challenge** (`bet-star`). Before rolling, use the Star Challenge and pick a rival. The third team should get ten seconds before the result. The item should be gone from the bag, once.
+- [ ] **BJ. No coins** (`bet-funds`). On the first challenge, the third team's phones should say that the team has no coins to bet with.
+- [ ] **BK. Moved Duel rates** (`bet-duel`). The first Duel's rates should differ from 2.00×. The second one tests Luck, so it should pay 2.00× on both sides.
+- [ ] **BL. Time it.** Time a Duel with bets from landing to the end of the turn. Do the people who only watch now have more fun, or does it just take longer?
+
+These windows check the rules, not how a phone feels. Note which results came from real phones.
+
 ### Stage 5B checks
+
+Since Stage 5C, `solo` and any Duel with a third team wait ten seconds for bets before the result. Nobody has to bet.
 
 About 50 minutes. Start each scenario with the command above, join on four phones and choose **10 rounds**. `duel-items`, `duel-stars` and `solo-last` set their own length. The die always shows 1 in round 1. If a road is asked in a Solo scenario, take the one past the Solo space. Who wins is fixed, so watch the coins and the screens.
 

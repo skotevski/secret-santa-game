@@ -1,10 +1,70 @@
-# Party board handoff · Q1–380
+# Party board handoff · Q1–382
 
-**Milestone 2 Stages 1 to 5A are merged. Stage 5B, Duels and Solo challenges, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks) and [Stage 5B](greybox-guide.md#stage-5b-checks) is still outstanding. Stage 5C, spectator betting, needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5B are merged. Stage 5C, spectator betting, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks) and [Stage 5C](greybox-guide.md#stage-5c-checks) is still outstanding. Steve handles it separately. Stage 5D needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 5B · Duels and Solo challenges · Built, awaiting review
+## Stage 5C · Spectator betting · Built, awaiting review
+
+Whoever isn't in a Duel, a Solo challenge or a Star Challenge can bet on it for ten seconds, in private. Then the TV shows all the bets, the result is drawn, and the bets are paid. Who wins is still made up. The [reference](greybox-stage-5c/betting.md) has the rules, the formula with worked examples, and every safeguard.
+
+![Betting on a Duel](greybox-stage-5c/tv-open.png)
+
+**Q381 A · Temporary skills.** The odds need to know what a contest tests. Until Stage 6, each one gets one of the study's five labels, and the screens say it is temporary.
+
+**Q382 A · Teammates see only the coins that are left,** never what the other bet on. No product question is open. The next one is Q383.
+
+**Taken from what was already approved**
+
+- Rates follow Q366 B: difficulty, moved a little by finished public results. They are fixed when betting opens and match the study's code.
+- Up to 3 units for each person, from the team's shared coins. The server reserves them in the order it hears them.
+- Only the profit is income (Q255, Q365 B).
+- A missing player stops the time (Q330 A). A missing spectator doesn't.
+
+**Temporary.** Results, skill labels and difficulties are made up until Stage 6. A contest can't be called off yet, so there are no refunds. The study's special 3× bet is left out.
+
+**Also changed**
+
+- **Star Challenge.** Its result was drawn as soon as the item was used. It now waits for bets first, with the item already gone, and survives a restart there.
+- **What is for sale** near the end now allows for coins won or lost by betting (Q254).
+- **The TV's introduction** has an eighth card.
+
+**Saves and open pages.** The rules version is now `greybox-15`. Older greybox saves won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### Evidence for Stage 5C
+
+| Kind | Result |
+| --- | --- |
+| **Automated** | 1,199 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | All 79 tests pass on the final code, run on their own. An earlier full run had 3 failures, explained below. |
+| **Screens** | Checked in Chromium only. [Screenshots](greybox-stage-5c/betting.md) |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+What the new tests compare with something independent:
+
+- **The study.** Rates match its own code in 3,000 made-up histories.
+- **The messages.** Network tests read everything each device receives. A bet sends nothing to the TV, rivals or guests, and only coin totals to the teammate.
+- **The same match without bets.** Dice, results and prizes are identical.
+- **Recovery.** Restarts before the lock, after it and after payment give the same match, and pay once.
+
+**The three failures in the first full run**
+
+- **The introduction** didn't fit on a 720p TV with the eighth card. Its texts and padding are shorter now.
+- **A Solo test** didn't expect the time to stop for a missing player. It now presses **Go on without them**.
+- **Tap Frenzy** gave Blue 0 coins for second place instead of 4. It is the known intermittent failure in the original game. An untouched copy of `main` failed the same way in 2 of 6 repeats. This stage changes none of that game's code or its test, and it passed in the final run.
+
+**Older tests that changed.** Test drivers and browser tests that play through a contest now wait for the ten seconds, because the rules do. One expectation changed for a new reason: near the end, a rival can win a bet first and then afford a Heist and a star to stake. So one more Insurance Policy can be useful, and the test says when. Nothing else was relaxed.
+
+**Risks to watch**
+
+- **Pace.** Every contest that somebody can bet on takes at least ten seconds longer, with up to two more TV cards.
+- **Ten seconds** may be short for reading rates the first time.
+- **Working out a partner's bet.** In a team of two, the reserved coins tell you how much the other one bet. That follows from Q382 A.
+- **A missing player** holds everyone up until the host presses **Go on without them**.
+
+**For Stage 5D and 6.** Nothing here prepares Boss, auction, Trickster or Chance. The [reference](greybox-stage-5c/betting.md#temporary-and-left-for-later) says where a real game plugs in and which rule Stage 6 still needs.
+
+## Stage 5B · Duels and Solo challenges · Merged, physical test outstanding
 
 Ending a walk on a Duel or Solo space now starts a real one, with a rival, a stake, a raise, debt and prizes. The rules are the approved ones, and only who wins is made up. The [reference](greybox-stage-5b/encounters.md) has every rule, scenario and safeguard.
 
@@ -14,7 +74,7 @@ Ending a walk on a Duel or Solo space now starts a real one, with a rival, a sta
 
 **Q379 A · An item at stake is a random one** from the loser's bags.
 
-**Q380 A · A team that isn't moving can use a Safety Net from either bag** when it bets on credit after losing a Duel. No product question is open. The next one is Q381.
+**Q380 A · A team that isn't moving can use a Safety Net from either bag** when it bets on credit after losing a Duel.
 
 **Taken from what was already approved**
 
@@ -59,8 +119,6 @@ What the new tests compare with something independent:
 - **Partners without a button.** In two against two, one player on each side only talks. See whether that feels fair.
 - **Debt on someone else's turn.** The team that is moving waits while its rival decides about a bet.
 - **Small phones.** The credit choice needs a scroll on a 320 × 568 phone.
-
-**For Stage 5C.** The [reference](greybox-stage-5b/encounters.md#for-stage-5c) names the point where bets go, and what is saved about every contest. A Star Challenge has no such point yet: its result is drawn as soon as the item is used. Stage 5C has to add a betting window before that.
 
 ## Stage 5A · Casino, credit and Safety Net · Merged, physical test outstanding
 

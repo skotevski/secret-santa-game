@@ -3,6 +3,7 @@ import { towardsStar } from '../scripts/steer';
 import { stream } from '../src/engine/foundation/streams';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { choiceId as idOf, sceneNow } from '../src/engine/play';
+import type { Outcome } from '../src/shared/betting';
 import { exitsFrom, SPACES, START, STOPS, type SpaceId } from '../src/shared/board';
 import type { ShopId } from '../src/shared/items';
 import type { TurnEvent } from '../src/shared/turnEvents';
@@ -11,9 +12,19 @@ import type { TurnEvent } from '../src/shared/turnEvents';
 
 export const ROSTERS: [number, boolean][] = [[3, false], [4, false], [5, false], [6, false], [7, false], [7, true], [8, false], [9, false], [9, true], [10, false]];
 
+/** Lets the time to bet run out, and the bets be shown, up to the result. Does nothing while no bets are open. */
+export function closeBetting(m: MatchEngine) {
+  while (m.publicState().phase === 'betting') m.tick(m.publicState().endsAt!);
+}
+
 /** One match in memory, with every accepted input kept as a journal would. */
 export class Table {
   private ids = 0;
+  /**
+   * Most tests are about what comes before or after betting, so it closes at once with whatever has been bet. Tests about
+   * betting itself set this, and then it stays open until they say so.
+   */
+  keepBetting = false;
   saved: { input: MatchInput; after: MatchState }[] = [];
   constructor(readonly m: MatchEngine) {
     m.onSave = (input, after) => void this.saved.push(structuredClone({ input, after }));
@@ -39,11 +50,11 @@ export class Table {
   with(change: (play: NonNullable<MatchState['play']>, s: MatchState) => void): Table {
     const state = this.m.checkpoint();
     change(state.play!, state);
-    return new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state }));
+    return Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state })), { keepBetting: this.keepBetting });
   }
   /** As after a crash: reloaded from text, everyone back, and the host has confirmed. */
   restarted(): Table {
-    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) }));
+    const t = Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) })), { keepBetting: this.keepBetting });
     t.m.apply({ kind: 'recovered', now: t.m.clock });
     t.m.setHostConnected(true, t.m.clock);
     for (const p of t.pub.players) t.m.setPlayerConnected(p.id, true, t.m.clock);
@@ -67,7 +78,21 @@ export class Table {
     expect(this.m.hostCommand({ commandId: `h${++this.ids}/${this.m.version}`, command }, this.m.clock)).toEqual({ ok: true });
   }
   try(id: string, command: object) {
-    return this.m.playerCommand(id, { commandId: `c${++this.ids}/${this.m.version}`, command }, this.m.clock);
+    const result = this.m.playerCommand(id, { commandId: `c${++this.ids}/${this.m.version}`, command }, this.m.clock);
+    if (!this.keepBetting) this.closeBetting();
+    return result;
+  }
+  /** Lets the time to bet run out, and the bets be shown, up to the result. */
+  closeBetting() {
+    if (this.pub.phase === 'betting' && this.pub.endsAt === null) this.host({ type: 'playWithout', bettingId: this.pub.betting!.id });
+    closeBetting(this.m);
+  }
+  /** Bets for this player as their phone would. */
+  bet(id: string, outcome: Outcome, amount: number) {
+    return this.try(id, { type: 'bet', bettingId: this.pub.betting?.id, outcome, amount });
+  }
+  cancel(id: string) {
+    return this.try(id, { type: 'cancelBet', bettingId: this.pub.betting?.id });
   }
   phone(id: string, command: object) {
     expect(this.try(id, command)).toEqual({ ok: true });
@@ -106,8 +131,12 @@ export class Table {
   }
   /** Lets the screens finish showing the move so far. */
   show() {
-    const readyAt = this.pub.turn?.readyAt;
-    if (readyAt) this.m.tick(readyAt);
+    // Once the bets have been shown, the result comes by itself and has to be shown too.
+    for (let readyAt; (readyAt = this.pub.turn?.readyAt); ) {
+      this.m.tick(readyAt);
+      if (!this.keepBetting) this.closeBetting();
+    }
+    if (!this.keepBetting) this.closeBetting();
   }
   roll() {
     this.show();
@@ -123,6 +152,7 @@ export class Table {
     if (phase === 'scheduledGame') this.host({ type: 'finishRound', round });
     else if (phase === 'choice') this.answer(option);
     else if (phase === 'awaitRoll') this.roll();
+    else if (phase === 'betting') this.closeBetting();
     else {
       this.show();
       this.phone(this.mover, { type: 'endTurn', turnId: turn!.turnId });
@@ -236,7 +266,21 @@ export function anything(t: Table, seed: number, check: (t: Table) => void = () 
       expect(t.say(id, option)).toEqual({ ok: true });
       count(kind);
       if (t.events.some((e, i) => e.type === 'refund' && i >= s.turn!.events.length)) count('refund');
-    } else t.step();
+    } else if (s.phase === 'betting' && !s.betting!.bets) {
+      // A few presses by anyone who may, and then time runs out.
+      for (let n = active ? pick([0, 1, 2, 4, 6]) : 0; n > 0; n--) {
+        const bettors = t.pub.players.filter((p) => t.me(p.id).actions.some((a) => a === 'bet' || a === 'cancelBet'));
+        if (!bettors.length) break;
+        const { id } = pick(bettors);
+        const { options, mine } = t.me(id).bet!;
+        const back = mine && (!options.length || pick([0, 1, 2]) === 0);
+        expect(back ? t.cancel(id) : t.bet(id, pick([0, 1] as const), pick(options).amount)).toEqual({ ok: true });
+        count(back ? 'cancelBet' : 'bet');
+        check(t);
+      }
+      t.m.tick(t.pub.endsAt!);
+    } else if (s.phase === 'betting') t.m.tick(s.endsAt!);
+    else t.step();
   }
   return met;
 }

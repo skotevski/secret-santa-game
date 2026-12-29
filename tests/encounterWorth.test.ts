@@ -152,7 +152,7 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
   const near: SpaceId[] = ['f', 'p53', 'p54', 'p53', 'p54', 'p68', 'p67', 'p66', 'p67', 'p68', 'p28', 'p29', 'p43', 'B', 'E', 'p62', 'p34', START];
   const teams = Math.ceil(players / 2);
   const bases = [18, 19, 20].flatMap((round) => Array.from({ length: teams }, (_, i) => setUp({ at: 'p43', face: 1, star: 't7', round, players, turn: (round - 1) * teams + 1 + i })));
-  const tested = { heldBack: 0, debt: 0, starDuels: 0 };
+  const tested = { heldBack: 0, debt: 0, starDuels: 0, bets: 0 };
   for (let i = 0; i < 700; i++) {
     const base = bases[int(bases.length)];
     const t = base.with((play, s) => {
@@ -183,9 +183,12 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
       if (t.play.inv.bags[pawn].length === 3 || worthHaving(t.play, id)) continue;
       tested.heldBack++;
       const given = t.with(({ inv }) => void inv.bags[pawn].push({ uid, id, since: 1 }));
+      // Bets can bring coins to pay with, and lose the ones a Duel would have needed.
+      given.keepBetting = true;
       for (let k = 0; k < 3; k++) {
         const run = given.with((_, s) => void (s.streams = { dice: { value: int(1e6), draws: 0 }, duelStakes: { value: int(1e6), draws: 0 }, duelContests: { value: int(1e6), draws: 0 } }));
         anything(run, int(1e6), (now) => {
+          if (Object.keys(now.play.ledger.holds).length) tested.bets++;
           if (now.pub.choice?.kind === 'credit') tested.debt++;
           if (now.pub.choice?.kind === 'defend' && now.play.contests.at(-1)?.stake?.kind === 'star') tested.starDuels++;
           if (!now.pub.choice || !now.play.inv.bags.some((bag, p) => p >> 1 === team && bag.some((c) => c.uid === uid))) return;
@@ -200,6 +203,7 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
 
   // It only means something if there was enough to find.
   expect(tested.heldBack).toBeGreaterThan(60);
+  expect(tested.bets).toBeGreaterThan(20);
   expect(tested.debt).toBeGreaterThan(5);
   expect(tested.starDuels).toBeGreaterThan(3);
 }, 90_000);

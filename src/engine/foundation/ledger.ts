@@ -59,7 +59,8 @@ export function openLedger(members: number[][], start: number): Ledger {
   };
 }
 
-function held(ledger: Ledger, team: number): number {
+/** Coins a team has reserved. Only its own players may know. */
+export function held(ledger: Ledger, team: number): number {
   return Object.values(ledger.holds).reduce((sum, h) => sum + (h.team === team ? h.amount : 0), 0);
 }
 

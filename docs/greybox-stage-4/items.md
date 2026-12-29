@@ -9,6 +9,7 @@ Names, prices, shelves and stock come from the approved trial catalogue and have
 | **Temporary result** | Heist Contract (its star theft) and Star Challenge. Everything around the contest is real: who can be targeted, what it costs, how to defend and what changes hands. Only who wins is made up. The TV says "Simulated result. No game was played." |
 | **Added in Stage 5A** | Safety Net works for casino bets, including a bet on credit after a [Duel](../greybox-stage-5b/encounters.md#debt-and-credit). The [casino reference](../greybox-stage-5a/casino.md#safety-net) covers it. |
 | **Changed in Stage 5B** | An Insurance Policy also keeps a star staked in an ordinary Duel. A Shield doesn't stop a Duel. A Star Challenge counts as a Duel won. |
+| **Changed in Stage 5C** | A Star Challenge waits ten seconds for [bets](../greybox-stage-5c/betting.md) before its result, if a third team can bet. |
 
 ## Where and when
 

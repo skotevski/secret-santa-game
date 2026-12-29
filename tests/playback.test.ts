@@ -7,8 +7,10 @@ import { playbackAt, sceneOf, shownTotals, type Scene } from '../src/client/grey
 import { MatchEngine } from '../src/engine/match';
 import { choiceId } from '../src/engine/play';
 import type { MatchState } from '../src/engine/match';
+import { BET_RULES } from '../src/shared/betting';
 import { MATCH_RULES, type MatchPublicState } from '../src/shared/match';
 import { eventMs, playbackMs, SETTLE_MS } from '../src/shared/turnEvents';
+import { closeBetting } from './table';
 
 let ids = 0;
 const host = (m: MatchEngine, command: object) => m.hostCommand({ commandId: `h${++ids}`, command }, m.clock);
@@ -94,6 +96,12 @@ describe('nothing can be done until the move has been shown', () => {
         let stops = 0;
         while (m.publicState().phase !== 'handoff') {
           show(m);
+          if (m.publicState().phase === 'betting') {
+            // Time to bet starts once everything has been shown, and nobody has to do anything.
+            expect(m.publicState().endsAt).toBe(m.clock + BET_RULES.windowMs);
+            closeBetting(m);
+            continue;
+          }
           const at = m.clock;
           expect(move(m)).toEqual({ ok: true });
           const { turn } = m.publicState();
@@ -206,7 +214,8 @@ describe('what the screens show', () => {
           }
         }
         show(m);
-        move(m);
+        if (m.publicState().phase === 'betting') closeBetting(m);
+        else move(m);
       }
     }
     expect(Math.min(...Object.values(met))).toBeGreaterThan(20);

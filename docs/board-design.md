@@ -1495,8 +1495,6 @@ No prices, stock, chances or limits changed. The [item table](greybox-stage-4/it
 
 **After the first review.** Q378 A doesn't reach into bags. When a prize needs room, whoever decides for that bag throws something out or leaves it (Q250). In a trio that can be someone other than the person who played.
 
-**Open.** Nothing. The next question is Q381.
-
 **Placeholders, not decisions.** The Heist defence uses 17.5%, Duels and the Star Challenge 50%, a standard Solo challenge 60% and a hard one 35%, as in Round 39, until their contests exist.
 
 ## Earlier sketches
@@ -1504,3 +1502,14 @@ No prices, stock, chances or limits changed. The [item table](greybox-stage-4/it
 ![Three directional layouts](board-layouts.png)
 
 The first discussion favoured the cut-throughs in C combined with the optional detours in A.
+
+## Stage 5C · Q381 and Q382
+
+- **Q381 A · Temporary skills.** The odds of Q366 B need to know which skill a contest tests, and no real game exists yet. Until Stage 6, every contest and round game gets one of the Round 39 study's five labels: Reflex, Memory, Observation, Communication or Luck. Both screens call them temporary. Round games count as earlier results too. Real labels replace them in Stage 6. Not chosen: B group results by kind of contest, such as Duel or Solo. That needs no labels, but it is a different model from the one that was studied.
+- **Q382 A · A teammate sees only the coins that are left** while betting is open: free and reserved, never the other's pick. That explains why a stake is no longer on offer. Not chosen: B show everything live, which invites one player to steer the other. C show nothing, which leaves a refused bet unexplained.
+
+**Settled as engineering, from approved rules.** One to three units for each person, limited by what the wallet has free. The cap applies before rounding. A missing player stops the time until they return or the host goes on (Q330 A), and a missing spectator stops nothing. No betting opens if no watching team has a coin. The ten seconds don't end early. Bets are paid before the contest is. The [reference](greybox-stage-5c/betting.md) has the rest.
+
+**Left out.** The study's occasional special bet that pays 3×. Refunds for a contest that is called off, because none can be yet (Q336 D, Stage 6).
+
+**Open.** Nothing. The next question is Q383.

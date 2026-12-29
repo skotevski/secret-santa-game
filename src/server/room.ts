@@ -540,7 +540,10 @@ export class RoomManager {
       }
       reply(result);
       // A press that came too late can still have brought a timeout with it, which everyone has to hear about.
-      if ((result.ok && !result.duplicate) || (engine instanceof MatchEngine && engine.version !== before)) this.broadcast();
+      const { privateTo = null } = engine instanceof MatchEngine ? engine : {};
+      // One step on, and only a team may know: even an unchanged message would tell the others that someone just bet.
+      if (result.ok && !result.duplicate && privateTo !== null && engine instanceof MatchEngine && before !== false && engine.version === before + 1) this.sendToTeam(engine, privateTo);
+      else if ((result.ok && !result.duplicate) || (engine instanceof MatchEngine && engine.version !== before)) this.broadcast();
       // Rejected commands still get a fresh snapshot so the client can re-sync its view.
       else this.sendSnapshot(socket);
     });
@@ -671,6 +674,14 @@ export class RoomManager {
     const session = this.sessions.get(socket.id);
     const snap = session && this.snapshotFor(session);
     if (snap) socket.emit(EV.snapshot, snap);
+  }
+
+  private sendToTeam(engine: MatchEngine, team: number): void {
+    const members = engine.publicState().teams[team].members;
+    for (const [socketId, session] of this.sessions) {
+      const sock = this.io.sockets.sockets.get(socketId);
+      if (sock && session.role === 'player' && members.includes(session.playerId)) this.sendSnapshot(sock);
+    }
   }
 
   /** Stops the clock; the server calls this when shutting down. */

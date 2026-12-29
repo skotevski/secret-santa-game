@@ -11,8 +11,9 @@ const uids = (t: Table) => t.play.inv.bags.flat().map((c) => c.uid);
 
 describe('whole matches', () => {
   const seen: Record<string, number> = {};
-  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
+  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo'], [6, false, 'bet-star'], [7, true, 'bet-funds'], [8, false, 'bet-odds'], [9, false, 'bet-duel']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
     const t = Table.open(players, { trio, scenario, rounds: scenario ? 6 : 12, seed: players + Number(trio) });
+    t.keepBetting = true;
     let n = 0;
     const met = anything(t, 7 * players, (now) => {
       const { play, pub } = now;
@@ -29,7 +30,7 @@ describe('whole matches', () => {
       // Nothing private in what everyone gets, or on anyone else's phone.
       const keys = new Set<string>();
       JSON.stringify(pub, (k, v) => (keys.add(k), v));
-      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'sends', 'lapses', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv', 'visit', 'draws', 'prepared', 'streams', 'lost', 'back', 'encounter', 'raiser', 'safe', 'formats', 'drains']) expect(keys).not.toContain(secret);
+      for (const secret of ['uid', 'bags', 'traps', 'capsules', 'compass', 'secrets', 'offers', 'coupon', 'sends', 'lapses', 'usable', 'sending', 'bagLog', 'seats', 'passed', 'offer', 'inv', 'visit', 'draws', 'prepared', 'streams', 'lost', 'back', 'encounter', 'raiser', 'safe', 'formats', 'drains', 'slips', 'holds', 'free', 'reserved', 'mine', 'quiet', 'without', 'results', 'unit']) expect(keys).not.toContain(secret);
       for (const p of pub.players) {
         const me = now.me(p.id);
         const own = play.inv.bags.filter((_, pawn) => pawn >> 1 === p.team).flat().map((c) => c.uid);
@@ -49,7 +50,7 @@ describe('whole matches', () => {
   it('met every kind of moment often enough to mean something', () => {
     for (const kind of ['star', 'lever', 'route', 'walk', 'shop', 'item', 'defend', 'transfer', 'use', 'send', 'offer', 'wager']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
     // Rarer, and tried one by one in casino.test.ts and encounters.test.ts.
-    for (const kind of ['rival', 'stake', 'raise', 'reply', 'solo']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
+    for (const kind of ['rival', 'stake', 'raise', 'reply', 'solo', 'bet', 'cancelBet']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(5);
     for (const kind of ['invite', 'vault', 'swap', 'again', 'refund', 'credit', 'places', 'remote', 'room']) expect(seen[kind] ?? 0, kind).toBeGreaterThanOrEqual(1);
   });
 
@@ -66,6 +67,7 @@ describe('whole matches', () => {
   const helped: Record<string, number> = {};
   it.each(ROSTERS)('can always be brought to its end by the host and whoever is left, using only what the TV offers: %i players (trio: %s)', (players, trio) => {
     const t = Table.open(players, { trio, rounds: 30, seed: 3 * players + Number(trio), scenario: 'bags' });
+    t.keepBetting = true;
     let x = players;
     const pick = <T,>(list: readonly T[]): T => list[(x = (x * 1103515245 + 12345) & 0x7fffffff) % 9973 % list.length];
     const host = (command: object) => t.m.hostCommand({ commandId: `${t.m.version}/${x}`, command }, t.m.clock);
@@ -78,6 +80,14 @@ describe('whole matches', () => {
       const someone = pick(s.players).id;
       if (pick([0, 1, 2]) === 0) set(someone, !here(someone));
       const [stuck, more] = t.pub.recovery;
+      if (stuck?.what === 'contest') {
+        // Both sides of a Duel can be away. Time to bet waits until the host goes on.
+        expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
+        expect(host({ type: 'playWithout', bettingId: t.pub.betting!.id })).toEqual(ok);
+        expect(t.pub.recovery).toEqual([]);
+        helped.contest = (helped.contest ?? 0) + 1;
+        continue;
+      }
       expect(more).toBeUndefined();
       const { turnId } = s.turn ?? {};
       if (!stuck) {
@@ -133,12 +143,14 @@ describe('whole matches', () => {
   }, 60_000);
 
   it('had help with every kind of decision along the way', () => {
-    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer', 'wager']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
+    for (const kind of ['roll', 'waited', 'star', 'lever', 'route', 'walk', 'shop', 'item', 'transfer', 'wager', 'contest']) expect(helped[kind] ?? 0, `${kind} in ${JSON.stringify(helped)}`).toBeGreaterThanOrEqual(3);
   });
 
   it('money adds up and nothing is settled twice', () => {
+    let bets = 0;
     for (const [players, trio] of ROSTERS) {
-      const t = Table.open(players, { trio, rounds: 10, seed: players, scenario: players % 2 ? 'attacks' : 'shops' });
+      const t = Table.open(players, { trio, rounds: 10, seed: players, scenario: players % 2 ? 'attacks' : 'solo' });
+      t.keepBetting = true;
       const start = t.play.ledger.cash.slice();
       const from = t.play.ledger.entries.length;
       anything(t, players, () => {});
@@ -150,6 +162,9 @@ describe('whole matches', () => {
       }
       expect(cash).toEqual(moved);
       expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
+      expect(t.play.ledger.holds).toEqual({});
+      bets += entries.filter((e) => e.reason === 'bet').length;
     }
+    expect(bets).toBeGreaterThan(20);
   }, 60_000);
 });

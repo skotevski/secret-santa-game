@@ -1,4 +1,5 @@
-import { CONTEST_CHANCE } from '../shared/encounters';
+import { SKILLS, type Skill } from '../shared/betting';
+import { CONTEST_CHANCE, type Contest } from '../shared/encounters';
 import { ITEM, type ItemId } from '../shared/items';
 import { stream, type StreamState } from './foundation/streams';
 
@@ -14,6 +15,10 @@ const ATTACKER_WINS: Record<ItemId, number> = {
   [ITEM.heist]: 1 - 0.175,
   [ITEM.starChallenge]: 0.5,
 };
+
+/** The study gave each kind of contest a place of its own in the row of skills, which moves on every turn (Q381 A). */
+const FIRST_SKILL: Record<Contest['type'], number> = { starChallenge: 1, duel: 2, solo: 3 };
+export const simulatedSkill = (type: Contest['type'], turn: number): Skill => (turn + FIRST_SKILL[type]) % SKILLS.length;
 
 /** Whether the team that used the item wins. */
 export function simulateContest(item: ItemId, seed: number, streams: StreamState): boolean {

@@ -1,3 +1,4 @@
+import type { Skill } from './betting';
 import type { PlayerId } from './types';
 
 /** Duels and Solo challenges: what they are worth, and what everyone may know about one. */
@@ -59,6 +60,8 @@ export interface Contest {
   sides: Side[];
   /** The hard version of a Solo challenge. */
   hard: boolean;
+  /** What it tests, once nothing else about it can change. Temporary labels until Stage 6 (Q381 A). */
+  skill: Skill | null;
   /** What a Duel is for, once that is chosen. After a raise, the raised amount. */
   stake: Stake | null;
   /** The one proposal to raise. `accepted` is null until the other side has answered. */

@@ -1,5 +1,6 @@
 import { kindOf, LEVERS, SPACES, STAR_SITES, STOPS, type BoardState, type SpaceId } from '../shared/board';
 import { CASINO_RULES, creditRoom, netReturns, stakesFor } from '../shared/casino';
+import { BET_RULES, unitFor } from '../shared/betting';
 import { DUEL_RULES, SOLO_RULES } from '../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ShopId } from '../shared/items';
 import { MATCH_RULES } from '../shared/match';
@@ -183,6 +184,32 @@ function lookFurther(play: Play, brings: Brings): Ahead {
   return { moves, duels, duelNow: onDuel, mayReach };
 }
 
+/** Whether this walk could still end on a Solo space, whatever is pulled on the way. */
+const soloNow = (play: Play): boolean => {
+  const { race, turn } = play;
+  return turn.stepsLeft > 0 && endsOf(race.board, race.pawns[currentMove(play).pawn], turn.stepsLeft).some((space) => kindOf(space) === 'solo');
+};
+
+/**
+ * The most that a team could stake on contests of others before this turn, one entry for each turn that could bring one.
+ * A Solo challenge leaves every other team out. A Duel or a Star Challenge takes a third team. The walk that is under way
+ * counts too, for everybody but the team that moves. What rivals hold stays unknown, so any item could be a Star Challenge.
+ * `onIt` adds one more on that turn itself.
+ */
+function betsBefore(play: Play, { moves, duels, duelNow: onDuel, mayReach }: Pick<Ahead, 'moves' | 'duels' | 'duelNow' | 'mayReach'>, team: number, turnId: number, onIt = false): number[] {
+  const { opening, ledger, price } = play;
+  const third = opening.order.length > 2;
+  const now = currentMove(play).team;
+  const most = (sales: number) => BET_RULES.units * unitFor(price + MATCH_RULES.starPriceRise * sales) * ledger.members[team].length;
+  const before = moves.filter((m) => m.turn < turnId);
+  const list = now !== team && (soloNow(play) || (third && onDuel)) ? [most(1)] : [];
+  before.forEach((m, i) => {
+    if (m.team !== team && ((third && (duels.includes(m) || mayBeArmed(play, moves, m))) || mayReach(m, toSolo))) list.push(most(i + 2));
+  });
+  if (onIt) list.push(most(before.length + 2));
+  return list;
+}
+
 /**
  * Whether a Duel could still leave the team in debt, with a wager on credit that a Safety Net would help with. That
  * takes a wallet of 0 to 4 coins as the Duel begins. `cost` is what the net would take out of it first.
@@ -206,7 +233,9 @@ function debtAhead(play: Play, cost: number, shop: ShopId | null): boolean {
   // A team that already owes something has to get out of it first.
   if (coins < 0) return turn.stepsLeft > 0 || last.round > round || duels.length > 1;
   const thefts = ahead.filter((m) => m.turn <= last.turn && mayBeArmed(play, ahead, m)).length;
-  return mayBePoor(play, cost, shop, false, ITEM_RULES.heistCoins * thefts + play.price * (duels.length - 1));
+  // On the turn of that Duel itself, only a Star Challenge between others can come first.
+  const bets = betsBefore(play, further, team, last.turn, play.opening.order.length > 2 && mayBeArmed(play, ahead, last)).reduce((a, b) => a + b, 0);
+  return mayBePoor(play, cost, shop, false, ITEM_RULES.heistCoins * thefts + play.price * (duels.length - 1) + bets);
 }
 
 /** Every space that this walk could still step on. */
@@ -228,7 +257,8 @@ function mayChallenge(play: Play): boolean {
  * team is left alone as long as anybody is ahead of it, by stars and then by coins. It says no only if somebody
  * surely is: nothing before that Duel can change the stars, and nobody level on stars can lose their coins.
  */
-function mayBeChallenged(play: Play, { moves, duels, duelNow: soon, mayReach }: Ahead, at: Move, cost: number): boolean {
+function mayBeChallenged(play: Play, further: Ahead, at: Move, cost: number): boolean {
+  const { moves, duels, duelNow: soon, mayReach } = further;
   const { opening, turn, ledger, stars, price } = play;
   const { team, pawn } = currentMove(play);
   const before = moves.filter((m) => m.turn < at.turn);
@@ -248,7 +278,8 @@ function mayBeChallenged(play: Play, { moves, duels, duelNow: soon, mayReach }: 
     // Whoever lands there could still bet a star on the way.
     if (rival === at.team && stars[rival] > 0 && mayReach(at, viaCasino)) return false;
     if (stars[rival] !== stars[team]) return stars[rival] > stars[team];
-    const spends = before.some((m) => m.team === rival) || (rival === at.team && mayReach(at, viaCosts));
+    // Its own turn can spend coins, and so can a bet on somebody else's contest.
+    const spends = before.some((m) => m.team === rival) || betsBefore(play, further, rival, at.turn).length > 0 || (rival === at.team && mayReach(at, viaCosts));
     return !spends && ledger.cash[rival] >= DUEL_RULES.safeCoins;
   });
 }
@@ -412,13 +443,15 @@ function starAttacks(play: Play, walk: OnThisWalk, brings: Brings): Move[] {
   const { opening, totalRounds, race, inv, ledger, stars, price } = play;
   const now = currentMove(play);
   const { site, next, revealed, waiting } = race.star;
-  const { moves: ahead, duels, mayReach } = lookFurther(play, brings);
+  const further = lookFurther(play, brings);
+  const { moves: ahead, duels, mayReach } = further;
   const before = (at: Move, team: number) => ahead.filter((m) => m.turn < at.turn && m.team === team);
 
   /** The most coins a team could have as this turn begins. The casino has no useful limit, for a team that can reach it. */
   const coinsBy = (at: Move, team: number): number => {
     const walks = before(at, team);
-    const plain = coinsWithout(at, team, walks);
+    // Winning bets on the contests of others can multiply what there is.
+    const plain = betsBefore(play, further, team, at.turn).reduce((coins, stake) => coins + Math.max(0, Math.min(coins, stake)) * (BET_RULES.mostTimes - 1), coinsWithout(at, team, walks));
     if (!(plain > 0 || (creditRoom(ledger.cash[team]) && !ledger.creditUsed[team]))) return plain;
     const reach = (m: Move) => nearCasino(race.pawns[m.pawn]) || ahead.some((t) => t.turn <= m.turn && carried(play, t.team) > 0);
     return walks.length > 1 || walks.some(reach) ? Infinity : plain;

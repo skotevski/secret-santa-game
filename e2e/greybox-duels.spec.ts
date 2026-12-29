@@ -86,7 +86,9 @@ test('a Duel for coins: rivals, a raise that is agreed, a crash in between, and 
   await expect(reply.page.getByTestId('reply-choice')).toBeVisible(LONG);
   expect(await reply.page.getByTestId('reply-choice').innerText()).toBe(question);
   await reply.page.getByTestId('accept-raise').click();
-  await moment(tv, 'ready');
+  // The third team can bet now, so the panel for that says who plays and for what (Stage 5C).
+  await expect(tv.getByTestId('tv-betting')).toBeVisible(LONG);
+  await expect(tv.getByTestId('versus')).toContainText(name);
   await expect(tv.getByTestId('playing-for')).toHaveText('14 coins');
   await tv.screenshot({ path: info.outputPath('tv-ready.png') });
   await moment(tv, 'outcome');
@@ -227,5 +229,7 @@ test('Solo challenges: the hard version for coins, then two items with full bags
   await tv.getByTestId('let-teammate').click(LONG);
   await expect(game.phone(rivals[0]).getByTestId('solo-choice')).toHaveCount(0);
   await game.phone(mate).getByTestId('solo-hard').click(LONG);
+  // The teammate answered, but whoever landed is the one who plays. Time to bet stands still for them (Q330 A, Stage 5C).
+  await tv.getByTestId('play-without').click(LONG);
   await expect(tv.getByTestId('tv-encounter')).toHaveAttribute('data-kind', 'room', LONG);
 });
