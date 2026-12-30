@@ -324,6 +324,8 @@ Today [`playScheduledGame`](../../src/engine/match.ts#L1216) picks players, make
 
 **No winner:** the TV says "No winner. Nobody got a parcel in the right place." and shows the answer. Phones say "No winner this round. No coins." Then the match goes on as usual, with no replay.
 
+**Void** is different from no winner. It only exists after two game failures (Q403). The round's record says `void` and is saved once, so a crash or reconnect can't undo or repeat it. No coins, no attendance, and nothing for the odds. The TV says "This game broke, so the round doesn't count."
+
 ### What the match refuses
 
 Every message says which attempt and which **stretch** it belongs to, plus its own number: round 4, attempt 1, stretch 2, message 57. A stretch ends at each pause, and numbers start again at 1.
@@ -344,12 +346,17 @@ Every message says which attempt and which **stretch** it belongs to, plus its o
 
 **The order is always the same:**
 
-1. Messages in the order received. If two have the same moment: by player id, then by number.
-2. Before each message, everything that was due **before** it arrived, such as a gate closing.
-3. At exactly the same moment, the message goes first.
-4. At the end of a batch, everything due up to the batch's own time.
-5. A pause, "go on without" or restart comes last, in the same saved line.
-6. When the game is finished, or 1 s after its time is up, the outcome locks. Anything later in the order is refused as `locked`.
+1. Messages in the order received. If two have the same millisecond: by player id, then by number.
+2. Before each message, everything that was due in an **earlier** millisecond, such as a gate closing.
+3. In the same millisecond: messages first, then what is due, then a pause, "go on without" or restart.
+4. When the game is finished, or 1 s after its time is up, the outcome locks. Anything later in the order is refused as `locked`.
+
+**A batch only covers milliseconds that are completely over.** A batch closed at 9.000 s covers everything up to 8.999. What arrives at 9.000 waits for the next batch, together with the gate that closes at 9.000. So it never matters whether the batch or the message came first within that millisecond.
+
+- **Received times never go backwards,** and nothing is stamped into a millisecond that a batch has covered.
+- **A pause** at 9.000 stops the clock at 9.000. Its batch closes as soon as that millisecond is over. Messages from 9.000 still count, later ones are `stale`. After the pause, the clock goes on at 9.001.
+- **A failed save** covers nothing. The next batch starts from the same place, with the same received times.
+- **Saving fails for 1 s:** the round clock stops at exactly that moment, even if it takes minutes to fix. No gate closes meanwhile. The first save that works ends there and pauses the game.
 
 **This needs one exception in today's code.** [`apply`](../../src/engine/match.ts#L177) settles a passed deadline *before* the command that follows it. In a live game, only batches may move the clock, or the case below would go wrong.
 
@@ -363,9 +370,10 @@ Every message says which attempt and which **stretch** it belongs to, plus its o
 | **The confirmation gets lost,** and the phone sends it again at 9.10 | Confirmed again. Still four gates settled, not five. |
 | **Paused at 9.20,** and a message from before arrives | `stale`. Messages received before the pause are already in its line. |
 | **Saving fails at 8.99 and 9.09, and works at 9.19** | Nothing changes in between, and the gate stays open. Then the message received at 8.98 still goes before the gate at 9.0. Cy passes, once. |
+| **A position of 8.000 is received at 9.000,** and a batch closes in that same millisecond | It counts, whichever came first. The gate closes right after it. |
 | **Received at 9.01** | The gate has closed, and the message is over 1 s old: `too_late` |
 
-I ran these five on paper. I also cut the same 316 messages into batches at random, 500 times, with repeats and failed saves. All 500 ended with the same gates, scores and finish time, and replaying the saved lines gave the same game. PR 2A and PR 4 should each include this as a test.
+I ran these six on paper. I also made 40 streams of messages, with 596 messages arriving in the very millisecond a gate closes. Each was cut into batches in 50 random ways, also between two messages of the same millisecond, with failed saves. Thirty of the streams had a pause. **All 2,000 runs gave the same gates and finish time as one single batch,** and replaying the saved lines gave the same game. The first version of this rule failed the same test: 164 of 400 runs differed. A five-minute save outage ended exactly like a pause at its cutoff. PR 2A and PR 4 should each include these as tests.
 
 **What counts as safe**
 
@@ -392,7 +400,7 @@ A single answer closes a batch by itself, at once. PR 4 adds fast input: **colle
 
 | What | What happens |
 | --- | --- |
-| **A save fails** | Nothing changes and nothing is confirmed. The messages wait with their times. After one second, the server takes no new messages and the TV tells the host. The first save that works ends at that moment, and pauses the game there. |
+| **A save fails** | Nothing changes and nothing is confirmed. The messages wait with their times. After one second, the round clock stops there, the server takes no new messages and the TV tells the host. The first save that works, even minutes later, pauses the game at that moment. |
 | **A player drops out** | Everything stops (Q330 A). The host waits, restarts, or goes on without them ([Q401](#questions-for-steve)). |
 | **A phone goes silent** | The server only notices a lost connection after up to [10 s](../../src/server/app.ts#L49), which would cost several gates. So phones send a small sign of life four times a second during live play. After 1 s of silence, the player counts as missing. |
 | **A player returns after the host went on** | They can play again from that moment. Nothing is filled in for the time away. An answer they had sent still counts. |
@@ -401,8 +409,10 @@ A single answer closes a batch by itself, at once. PR 4 adds fast input: **colle
 | **Crash just before paying** | The locked result is saved. The match returns paused. After **Continue**, the show ends and the prize is paid once. |
 | **Crash just after paying** | The match returns to the result, with the coins already there. A second attempt is refused as `already_settled`. |
 | **The host restarts the game** (Q336 D) | Only before the result is locked. Attempt 1 is void and keeps no scores. Attempt 2 has the same game, players and prize. Parcel Recall gets a new order, Ribbon Run the same gates. |
-| **The game itself has a bug** | The match stays as last saved, and the round stops. The host can restart it. What if it fails again? That is [Q403](#questions-for-steve). |
+| **The game itself has a bug** | The match stays as last saved, records a **game failure** for this attempt, and pauses. The host can restart it. After a second failure, the host can also end the round without a result ([Q403](#questions-for-steve)). |
 | **The server restarts** | Never a new draw, and never a restart by itself |
+
+**What counts as a game failure:** only an error in the game's own rules, or an outcome that breaks the contract. A refused message, a lost connection, silence, a failed save or a bad score never counts.
 
 **A host can't swap a game for a simulated result.** Otherwise a bad score could be replaced after seeing it.
 
@@ -508,67 +518,114 @@ If you need something the kit doesn't have, stop and write down what and why.
 
 *For later, as PR 7. Not run, and it needs your approval.* Two fresh agents build two **new** games, not the examples. Run everything from the project folder. `game-a` and `game-b` stand for the real ids.
 
-**1. Build, at the same time**
+**1. Build, at the same time.** Save this as `start.sh` outside the project, put in the two ids, and run it with `bash start.sh`. It freezes the kit at the current `main`.
 
 ```sh
-export REPO="$(git rev-parse --show-toplevel)" KIT=<full commit id> A=game-a B=game-b
-export WORK="$(mktemp -d)"
-git worktree add "$WORK/$A" -b "game/$A" "$KIT"
-git worktree add "$WORK/$B" -b "game/$B" "$KIT"
+set -euo pipefail
+A=game-a B=game-b
+REPO=$(git rev-parse --show-toplevel)
+KIT=$(git rev-parse --verify 'origin/main^{commit}')
+WORK=$(mktemp -d)
+for G in "$A" "$B"; do git worktree add "$WORK/$G" -b "game/$G" "$KIT"; done
+printf '%s=%q\n' A "$A" B "$B" REPO "$REPO" KIT "$KIT" WORK "$WORK" > "$WORK/vars"
+echo "$WORK/vars"
 ```
 
-Each agent runs the commands from its assignment in its own folder, with ports 4101 and 4102. Both servers stay up together, and each QR code opens its own game. Test results go to `test-results/<id>-<port>/`.
+Each agent runs the commands from its assignment in its own folder, with ports 4101 and 4102. Both servers stay up together, and each QR code opens its own game. Test results go to `test-results/<id>-<port>/`. At the end, both agents commit their work.
 
-**2. Check each alone**
+**2. Check, merge both ways, remove one, copy one.** Save this as `check.sh` and run it with `bash check.sh <the vars file that start.sh printed>`. It stops at the first surprise. Only `PASSED` counts.
 
 ```sh
-for G in "$A" "$B"; do (
+set -euo pipefail
+. "$1"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# Each game alone
+for G in "$A" "$B"; do
   cd "$WORK/$G"
-  git diff --name-only "$KIT"...HEAD | grep -v "^src/minigames/$G/" && echo "FAIL: $G changed a shared file"
+  [ "$(git branch --show-current)" = "game/$G" ] || fail "$G is on another branch"
+  [ -z "$(git status --porcelain)" ] || fail "$G has uncommitted files"
+  git merge-base --is-ancestor "$KIT" HEAD || fail "$G didn't start from the kit commit"
+  [ -f "src/minigames/$G/game.ts" ] || fail "$G has no game"
+  OUTSIDE=$(git diff --name-only "$KIT" HEAD -- . ":(exclude)src/minigames/$G/")
+  [ -z "$OUTSIDE" ] || fail "$G changed shared files: $OUTSIDE"
   npm run game:check -- "$G"
-); done
-```
+done
 
-Then break one of the game's own tests on purpose, in a copy. `game:check` must fail and name it.
-
-**3. Merge both ways, in throwaway copies.** The brackets keep each command in its own folder, so the second copy comes from the project and not from the first copy.
-
-```sh
-merge() (
-  set -e
-  git clone -q "$REPO" "$WORK/$1" && cd "$WORK/$1" && git switch -qc "$1" "$KIT"
-  git merge -q --no-edit "origin/game/$2" && git merge -q --no-edit "origin/game/$3"
+# Both orders
+merge() {
+  git clone -q "$REPO" "$WORK/$1"
+  cd "$WORK/$1"
+  git switch -qc "$1" "$KIT"
+  git merge -q --no-edit "origin/game/$2"
+  git merge -q --no-edit "origin/game/$3"
+  for G in "$A" "$B"; do
+    git merge-base --is-ancestor "$(git -C "$WORK/$G" rev-parse HEAD)" HEAD || fail "$1 is missing $G"
+  done
   git rev-parse 'HEAD^{tree}' > "$WORK/$1.tree"
-  npm ci && npm run game:check
-  npm run --silent game:list -- --seed 4242 --players 4 --rounds 10 > "$WORK/$1.list"
-)
+  npm ci
+  npm run game:check
+  for N in 1 2; do npm run --silent game:list -- --seed 4242 --players 4 --rounds 10 > "$WORK/$1.list$N"; done
+  for G in "$A" "$B"; do grep -qF "$G" "$WORK/$1.list1" || fail "$1 doesn't list $G"; done
+  cmp "$WORK/$1.list1" "$WORK/$1.list2" || fail "the same seed chose differently"
+}
 merge both-ab "$A" "$B"
 merge both-ba "$B" "$A"
-cmp "$WORK/both-ab.tree" "$WORK/both-ba.tree" && cmp "$WORK/both-ab.list" "$WORK/both-ba.list"
+cmp "$WORK/both-ab.tree" "$WORK/both-ba.tree" || fail "the order changed the files"
+cmp "$WORK/both-ab.list1" "$WORK/both-ba.list1" || fail "the order changed the games"
+
+# Without one game
+git clone -q "$WORK/both-ab" "$WORK/one"
+cd "$WORK/one"
+git rm -rq "src/minigames/$A"
+npm ci
+npm run game:check -- "$B"
+npm run build
+npm run --silent game:list > "$WORK/one.list"
+grep -qF "$B" "$WORK/one.list" || fail "$B is gone too"
+if grep -qF "$A" "$WORK/one.list"; then fail "$A is still listed"; fi
+
+# The same game twice
+git clone -q "$WORK/both-ba" "$WORK/twice"
+cd "$WORK/twice"
+npm ci
+npm run game:check
+cp -R "src/minigames/$A" "src/minigames/$A-copy"
+[ -f "src/minigames/$A-copy/game.ts" ] || fail "the copy didn't work"
+if npm run game:check > "$WORK/twice.log" 2>&1; then fail "the same game twice was accepted"; fi
+grep -qF "src/minigames/$A-copy: uses the same id as src/minigames/$A" "$WORK/twice.log" || fail "it stopped for another reason"
+
+echo "PASSED"
 ```
 
-`game:list --seed` prints ids, formats, fingerprints and the game chosen for each round. Both `cmp` must print nothing. The same seed twice in one copy must also match.
+`game:list --seed` (proposed) prints ids, formats, fingerprints and the game chosen for each round.
 
-**4. Play each game inside a match**, in both copies
+**The script has to fail when it should.** I ran it with two tiny games and a stand-in for `npm`:
+
+| Situation | Result |
+| --- | --- |
+| Everything fine | `PASSED` |
+| A game also changed `package.json` | Stops, and names the file |
+| Uncommitted file, or no game committed | Stops |
+| Branch deleted, or missing when merging | Stops |
+| `game:check` fails for any reason | Stops |
+| The copied game is accepted | Stops |
+| The copied game is refused, but for another reason | Stops |
+| The same seed chooses differently | Stops |
+
+**3. Break a test on purpose.** In a copy, break one of each game's own tests. `game:check` must fail and name it.
+
+**4. Play each game inside a match.** In `both-ab` and in `both-ba`, once for each game:
 
 ```sh
-for C in both-ab both-ba; do for G in "$A" "$B"; do
-  (cd "$WORK/$C" && npm run game:play -- "$G" --in-match --players 4 --bots 3 --port 4103)
-done; done
+npm run game:play -- <id> --in-match --players 4 --bots 3 --port 4103
 ```
 
-`--in-match` (proposed) forces that game at the end of a round, then returns to the board. Each time: reconnect a phone, stop and start the server, and check for one payment. Then run the full [checks](../../AGENTS.md#verify-and-hand-off) in each copy, browser tests alone.
-
-**5. Remove one, then copy one**
-
-```sh
-(cd "$WORK/both-ab" && git rm -rq "src/minigames/$A" && npm run game:check -- "$B" && npm run build && npm run game:list)
-(cd "$WORK/both-ba" && cp -R "src/minigames/$A" "src/minigames/$A-copy" && npm run game:check; test $? -ne 0 && echo "stopped, as it should")
-```
+`--in-match` (proposed) forces that game at the end of a round, then returns to the board. Each time: reconnect a phone, stop and start the server, and check for one payment. In `one`, play the game that is left. Then run the full [checks](../../AGENTS.md#verify-and-hand-off) in both copies, browser tests alone.
 
 | Must be true | Fails if |
 | --- | --- |
-| Both copies have the same files, list, choices and number of tests | Anything differs |
+| Both copies have the same files, list and choices | Anything differs |
 | Each game plays a round in the match, with TV and phone screens | A blank or broken screen |
 | Privacy, reconnect, crash and restart pass for both | One leak, or one lost or doubled prize |
 | Without one game, the other still builds and plays | Any leftover |
@@ -576,7 +633,7 @@ done; done
 | 3 to 10 players, both layouts at 7 and 9. 11 stays in simulation. | A group that can't play |
 | **Nobody edited a shared file, repaired a merge or coached an agent** | **Any of these. Then the test has failed, however well the games work.** |
 
-**Before inviting parallel work:** steps 1 to 5 pass. **Kept separate:** your own test with real phones, and the Q357 D test with an independent developer after several games exist.
+**Before inviting parallel work:** steps 1 to 4 pass. **Kept separate:** your own test with real phones, and the Q357 D test with an independent developer after several games exist.
 
 ## The pull requests
 
@@ -588,7 +645,7 @@ done; done
 | **2A · Round engine** | The `contest` phase, order of messages, saving, recovery, restart, settling once, automatic pick. Single answers only. | `game:list --seed` | Everything, as no game is ready | All cases under [Two clocks and one order](#two-clocks-and-one-order), [Settling a round once](#settling-a-round-once) and [When something goes wrong](#when-something-goes-wrong) pass without any screen, for everyone and for one per team |
 | **2B · Screens** | Messages, phone and TV, reconnect, signs of life, on the same engine | `game:play`, `--in-match` | Everything | A test-only game with one answer runs in browsers, with privacy, reconnect and a server restart |
 | **3 · Parcel Recall** | One folder | | Rounds with one player per team | Four real phones, one full round |
-| **4 · Fast input** | Batches of a tenth of a second, a small live view | Moving controls | As before | The 500 random cuts, and a load test with scripted players |
+| **4 · Fast input** | Batches of a tenth of a second, a small live view | Moving controls | As before | The random cuts, and a load test with scripted players |
 | **5 · Ribbon Run** | One folder | | Encounters and casino | Four real phones, and Q362 C as described below |
 | **6 · Choose and practise** | A team names its player for half of these rounds, and practice rounds | Practice content | As before | Anyone in the team can name. A missing teammate, and a repeated or late name, are tested. Practice pays and records nothing. |
 | **7 · Rehearsal** | Two new games by two agents | | As before | The table above |
@@ -617,29 +674,32 @@ done; done
 
 None of these blocks PR 1. Q400, Q401 and Q403 are needed for PR 2A, and Q402 before the first real game.
 
-**For Q400 and Q401,** both agents recommend A, and [Astra asked](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214003432) for the design to use it. The design does. You haven't confirmed either yet, and can still change them.
+| Question | Status |
+| --- | --- |
+| **Q400, Q401, Q403** | **Decided by Astra for this design: A.** Astra did so under your delegation of ordinary product questions, [here](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214003432) and [here](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214333800). You haven't confirmed them yourself, and you can overrule each one. |
+| **Q402** | **Open, for you.** It would change the approved odds rule. |
 
 **Q400 · What if nobody scores?** Example: all four get every parcel wrong.
 
-- **A · Nobody wins (recommended).** No coins, "No winner" on the TV, and the match goes on. Each game says itself when this applies. The original game pays nothing if nobody taps, but if everyone takes part and scores zero, all share first place. *Objection:* a round without a prize can feel flat.
+- **A · Nobody wins (chosen).** No coins, "No winner" on the TV, and the match goes on. Each game says itself when this applies. The original game pays nothing if nobody taps, but if everyone takes part and scores zero, all share first place. *Objection:* a round without a prize can feel flat.
 - **B · Everyone ties and wins.** Every team gets 4 coins. *Objection:* pays for nothing, and makes stars a little easier to afford.
 - **C · Play it again.** *Objection:* can take forever, and nobody enjoyed it the first time.
 
 **Q401 · What if you go on without a missing player?** Example: Cy has passed 5 gates, the phone dies, and you press "Go on without Cy". Only for round games.
 
-- **A · Cy keeps the 5 gates (recommended).** Cy misses the rest, but still beats Ben's 4. A sent answer also counts. *Objection:* someone well ahead could leave on purpose.
+- **A · Cy keeps the 5 gates (chosen).** Cy misses the rest, but still beats Ben's 4. A sent answer also counts. *Objection:* someone well ahead could leave on purpose.
 - **B · Cy's result is void.** Red can't win this round. *Objection:* hard on Red for a flat battery.
 - **C · You can only wait or restart.** *Objection:* a phone that never returns holds up everyone.
 
-**Q402 · How does a tie count in the spectator odds?** This adds to Q366 B. It never changes the prizes. Today, with four players, a win counts +0.75 and a loss −0.25.
+**Q402 · How does a tie count in the spectator odds?** This adds to Q366 B. It never changes the prizes. Example with four people, each playing for themselves. Today a win counts +0.75 there and a loss −0.25.
 
 - **A · Tied winners share one win (recommended).** Ana and Ben each get half: +0.25. Cy and Dot: −0.25. Rounds without a winner don't count at all. *Objection:* a tied win looks weaker than it felt.
 - **B · Leave tied rounds out.** *Objection:* games with many ties would teach the odds nothing.
 - **C · Every tied winner counts as a full win.** *Objection:* games with many ties would make everyone look good.
 
-**Q403 · What if a game breaks, and breaks again after a restart?** Example: a bug stops Parcel Recall twice at the same point.
+**Q403 · What if a game breaks, and breaks again after a restart?** Example: a bug in the scoring stops Parcel Recall twice.
 
-- **A · End the round without a winner (recommended).** The button appears only after the match itself has recorded an error, so it can't be used to escape a bad score. No coins, and nobody counts as having played. *Objection:* someone who was ahead gets nothing.
+- **A · The host can end the round without a result (chosen).** The button appears only after two recorded game failures in the same round, with a restart in between. No coins, no attendance and nothing for the odds. So a broken game can't end the evening, and nobody can use this to escape a bad score. *Objection:* someone who was ahead gets nothing.
 - **B · Play another game for the same prize.** *Objection:* changes the game after people have seen it, which the restart rule (Q336 D) doesn't allow today.
 - **C · Only restarting is possible.** *Objection:* one bug can end the whole match.
 
@@ -661,12 +721,12 @@ Nothing here needs a new package, service or network change.
 | --- | --- |
 | **Read** | The files linked here, at `6a2baa5` |
 | **Tried in a throwaway copy** | Finding games in every tool, both merge orders, removal, clashes, imports, planted secrets, styles, tests, and the conflict with today's list. Vite 8.3.1, esbuild 0.28.2, Vitest 5.0.2, Node 26.10. |
-| **Run on paper** | Both examples against the contract, the twin test with its control, and prizes and picks through today's code. The five timing traces, going on without a player, and 500 random cuts of the same messages with 7,944 failed saves. The random cuts had no pauses. These were small scripts, not a server. |
-| **Tried after the first review** | The fingerprint. The Git commands of the rehearsal, with only the ids filled in, for two tiny games: both copies had the same files. Its `npm` commands were only stand-ins, as they don't exist yet. |
+| **Run on paper** | Both examples against the contract, the twin test with its control, and prizes and picks through today's code. The six timing traces, going on without a player, 2,000 random cuts and a long save outage. These were small scripts, not a server. |
+| **Tried after the first review** | The fingerprint. Both rehearsal scripts with two tiny games, once as intended and with nine deliberate problems. The `npm` commands were only stand-ins, as they don't exist yet. |
 | **Measured** | Time per input and size of updates, on this laptop with no phones |
 | **Assumed** | Load on real Wi-Fi, the 3, 1 and 5 seconds, 20 messages a second, a sign of life four times a second, and 1 s of silence |
 | **Not run** | The full test suites, as only this file changed. Anything on a phone. The rehearsal. Any part of the live round, because it doesn't exist yet. |
 
-**Failures and reruns.** My first trial build of the server failed because of a mistake in my shell script, and the type check rejected the trial script because it was plain JavaScript. Both worked after I corrected them. The first import guard missed one game importing another, so check 1 above follows the imports instead.
+**Failures and reruns.** My first trial build of the server failed because of a mistake in my shell script, and the type check rejected the trial script because it was plain JavaScript. Both worked after I corrected them. The first import guard missed one game importing another, so check 1 above follows the imports instead. Astra's second review found that my first order of messages depended on where a batch ended, and that my first rehearsal commands could pass by mistake. I reproduced the first with the new test, and replaced both.
 
 **For the next authorised docs update:** record Q399 A with its reasons, correct the "Q399 open" and "awaiting review" wording, and keep both agents' separate test reports for [PR #19](https://github.com/skotevski/secret-santa-game/pull/19).
