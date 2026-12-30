@@ -48,10 +48,12 @@ It uses the same code as the match. Add `--trio` for the layout with a team of t
 - **All games of a match are picked when it starts,** and stay hidden. So a match never changes its mind.
 - **The host may leave everyone out.** The game's own rules then decide, which usually means no winner.
 - **Someone who was left out can still press Ready** until the countdown begins.
-- **After a player comes back,** the countdown runs again before the game goes on. Nobody can see the game while it stands still.
+- **Somebody whom the host went on without** can't make a move until they are back, and after that can't claim one from before. What they had stays (Q401 A).
+- **After a player comes back** to a game that waited for them, the countdown runs again before the game goes on. Nobody can see the game while it stands still.
 - **Attempt 2 needs everyone ready again.**
 - **People who only watch without a seat** hear that a game is on, and get no view of it.
 - **A failed save at GO or at the end of the reveal** also pauses the match after a second, so nothing starts minutes late.
+- **A phone or TV that comes or goes while saving fails** is remembered with its time, and saved before anything else happens. This now holds for the whole match, not only for minigames.
 
 **If the laptop crashes in the middle of a game,** it comes back paused, at the last saved moment. Every confirmed move is there. A move that wasn't confirmed can be lost, and the game clock can go back by up to one second. Nothing is drawn again.
 
@@ -72,11 +74,11 @@ It uses the same code as the match. Add `--trio` for the layout with a team of t
 
 | Kind | Result |
 | --- | --- |
-| **All unit and network tests** | 1,997 of 1,997, of which 131 are new. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
-| **Browser** | 110 of 111 in one run, one test at a time with nothing else running (39.7 minutes). The one that failed is the original game's Tap Frenzy test. Only documents changed after it. |
+| **All unit and network tests** | 2,016 of 2,016, of which 150 are new. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 110 of 111 on `2d72fb7`, in one run, one test at a time with nothing else running (39.6 minutes). The one that failed is the original game's Tap Frenzy test, as in the run before the review. Only documents changed after it. |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
-- **Any order of saving gives the same game.** 40 made-up streams of moves, each cut into saves in 50 random ways: between moves of one millisecond, with 16,532 failed saves, repeats, and pauses in 30 of the streams. All 2,000 gave the same state, answers, result and prize as one ordered run. So did replaying what was written down.
+- **Any order of saving gives the same game.** 40 made-up streams of moves, each cut into saves in 50 random ways: between moves of one millisecond, with 16,691 failed saves, repeats, and pauses in 30 of the streams. In 10 of those, a player drops out, the host goes on, and the player comes back. All 2,000 gave the same state, answers, result and prize as one ordered run. So did replaying what was written down.
 - **A mistake that this found, now fixed.** A move that was sent again could get another answer, depending on whether the first one was saved yet.
 - **Crashes.** The files of a running room were copied while people got ready, in the countdown, during the game, in the reveal and after paying. Each copy opened, went on and paid once.
 - **Whole matches** with every team layout from 3 to 10 people. Who plays, prizes and attendance add up.
@@ -86,6 +88,15 @@ It uses the same code as the match. Add `--trio` for the layout with a team of t
 - **Speed.** Ten players at the full 20 moves a second cost about 0.7 ms a move on this laptop, or 15% of one core. That is about 3 MB of save file for a game of 15 seconds. Real games with single answers send far less.
 - **Tap Frenzy** failed 4 of 9 times on `main` and 4 of 9 here, in turns. Blue gets 0 coins instead of 4, as before.
 - **One run was wasted.** Two halves of the unit tests side by side overloaded the laptop, and 21 tests ran past their time limits. They pass in the normal run.
+
+**After Astra's review of `9836037`.** Every case was reproduced first. 15 of the 19 new tests in [`roundReview.test.ts`](../tests/roundReview.test.ts) failed before the fix, and the other 4 are controls.
+
+- **An absent player could still score,** and could claim moves from the time away after coming back.
+- **A lost connection was forgotten if it couldn't be saved,** so a game could begin without that player.
+- **A second without saves at GO didn't pause the match** if saving worked again before the clock looked.
+- **A screen error in the reveal broke the next round's game,** and one during play was forgotten if it couldn't be saved.
+
+**Who tests what.** Astra passed on that Claude now runs the full browser suite and publishes the evidence. Astra reviews that and runs targeted checks.
 
 **Older tests that changed.** `odds.test.ts` hands over a list of winners instead of one. `table.ts` can open a match with games. The test that `game:list --seed` was refused now tests what it lists. No expected result was relaxed.
 

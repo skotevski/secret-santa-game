@@ -165,7 +165,7 @@ It can't tell whether a game is fun, readable or fair, or whether the computer p
 - **Your game gets all moves in one order:** by the millisecond in which they reached the laptop, then by player, then by number. Whatever was due before them happens first.
 - **`at` is when the player did it,** and at most a second before it arrived. So a deadline has to stay open for a second, as in `nextAt: gate + 1000`.
 - **Someone who was left out before GO** is still in `sides`. Your game hears of it with `away(state, player, true, 0)`. Their score becomes null whatever you return, so never let a side win through them alone.
-- **Someone who drops out later** stops the game for everyone. If the host goes on, `away` tells your game. Keep what they had, and let them play on if they come back (Q401 A).
+- **Someone who drops out later** stops the game for everyone. If the host goes on, `away` tells your game. Keep what they had, and let them play on if they come back (Q401 A). The match refuses their moves while they are away, and afterwards any move from before their return. In `away`, first settle whatever was due before that moment. Otherwise a gate from the time away could still count.
 - **An error in your rules** ends the attempt. The host can restart it, and after a second failure end the round without a result (Q403 A). An empty list of winners counts as an error. Return `'none'` if nobody won.
 - **The terminal names the function that failed and the lines,** never the error's own words, because they could contain an answer.
 
