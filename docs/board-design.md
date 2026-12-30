@@ -1535,4 +1535,41 @@ The first discussion favoured the cut-throughs in C combined with the optional d
 
 The [reference](greybox-stage-5d/spaces.md) has the rest.
 
-**Open.** Lucky, Unlucky and Event spaces [have no stage](roadmap.md#spaces-without-a-stage). The next question is Q390.
+## Stage 5E · Q390 to Q398
+
+Steve authorised a stage of its own for the last 11 spaces. The nine Events, how long they last, two at a time in a region, owners and refreshes were already approved (Q182–206, Q219). These were not:
+
+- **Q390 A · The study's wheels.** The shares and amounts of Rounds 15 and 39 stay as they were. Roll again works once in a turn. A second one pays 5 coins. Not chosen: B more variety with fewer plain coins. C 8 and 15 coins instead of 5 and 10. **The wheel on screen must show the real shares.**
+- **Q391 A · 5 coins instead.** When a wheel stops on something that can't happen, Lucky pays 5 coins and Unlucky takes up to 5, never into debt. The screens say so and why. Not chosen: B spin again, as at the Trickster. C nothing happens.
+- **Q392 A · Shop prices for one visit.** Everything costs 3 coins less, or 3 more, at the team's next shop. It never adds up with another of its kind, opposite ones cancel, and it is only used up when the team really gets to shop. Not chosen: B only the next purchase. C 5 coins.
+- **Q393 A · The study's Events.** Equal chances in each region, a toll of up to 3, a trap of up to 4, 3 coins off at the market, +2 for riders and 12 coins shared. Closed roads have to be clear, always leave a way round, and show in every route preview. **Look at the chances again after physical playtests.** Not chosen: B bigger tolls and traps. C fewer closed roads.
+- **Q394 A · The market sells the West shop's shelf.** The same stock, one item for each pass, 3 coins off, at least 1 coin. It has to be quick, and look different from the West shop two steps on. Not chosen: B the shelf of a faraway shop. C only common items.
+- **Q395 A · An Event that can't matter is drawn again** among the region's others that still can. If there are none, nothing happens and the TV says why. No coins instead. Not chosen: B 5 coins to that team.
+- **Q396 A · Price changes add up:** the wheel's, the Loyalty Card's and the market's. Never below 0 coins, or 1 at the market. Not chosen: B only the best discount counts.
+- **Q397 A · The wheel's price change works at the market too,** and is used up there if the team gets to buy. Not chosen: B it waits for a real shop.
+- **Q398 A · The market counts as the next shop** for a team that has to miss one. Not chosen: B only real shops count.
+
+**Steve's notes on Q396 to Q398**
+
+- Work out the sum of all price changes first. Only then the lowest price applies.
+- A Loyalty Card is never used up when it saves nothing.
+- Show the final price and the real saving before anyone buys.
+- A Boss penalty that makes a team miss a shop or market uses up only the penalty. Sales, surcharges and Loyalty Cards stay.
+- A team that gets to shop but buys nothing has used up its price change.
+
+**Settled as engineering, from approved rules.** Steve can still change any of them.
+
+- The wheel spins by itself, as at the Trickster. Nobody presses anything.
+- The same price change again, while one is waiting, is impossible under Q392 A. So it pays or costs 5 coins under Q391 A.
+- An extra roll is a plain die. Bonuses, caps, Tripwires and items wait for the next ordinary roll.
+- Shield, Insurance Policy and Rain Boots don't protect from the wheels, the toll or the trap.
+- Coins from Lucky, tolls and the shared prize count as income for the awards (Q255).
+- Walking backwards, a Gust, swaps, a Portal and the walkway don't pay a toll, spring the trap or visit the market.
+- Detour picks among the roads open at that moment. With only one, it waits for the next fork.
+- Losing half of 0 or 1 coins costs nothing and counts as possible.
+- A free item from Lucky is drawn without the boost for teams that are behind, as in the study.
+- What an impossible result says never tells what is in a bag.
+
+The [reference](greybox-stage-5e/wheels-and-events.md) has the rest.
+
+**Open.** Nothing. The next question is Q399.

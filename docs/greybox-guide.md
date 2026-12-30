@@ -1,6 +1,6 @@
 # Play and test the greybox
 
-The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, face Duels and Solo challenges, bet on everyone else's, and meet the Boss, the Trickster and Chance.
+The greybox is the new party board in plain shapes. You can join on phones, draw teams on the wheel, roll for turn order, race for stars on the 84-space board, buy and use items, bet at the casino, face Duels and Solo challenges, bet on everyone else's, and meet the Boss, the Trickster and Chance. Lucky and Unlucky wheels and Events do the rest.
 
 ## Start it
 
@@ -46,6 +46,8 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 - **Boss Auction.** Every team has 15 seconds for one secret bid, and anyone on the team can change it. The lowest bid keeps its coins but gets a hidden penalty. All the others pay.
 - **Trickster.** A wheel decides, and nobody has to press anything.
 - **Chance.** Whoever lands there stops two reels by pressing at the right moment. They say which team starts and what it does. That team names one of its players to stop the last reel, for the other team. Yours may not be involved at all. [All the rules of the four](greybox-stage-5d/spaces.md).
+- **Lucky and Unlucky.** A wheel spins by itself, for coins, rolls, items or shop prices. If it stops on something impossible, it is 5 coins instead, and the TV says why.
+- **Events.** They change the board for a while, such as a new road, a closed one, a toll, a trap or a market. The TV shows what is running, whose it is and for how long. Your phone's roads already count it in. [All the rules](greybox-stage-5e/wheels-and-events.md).
 - **Lasting effects.** The TV shows a **Price Surge** or a **Bounty** above the scores for as long as it runs.
 - **The end of the match.** Shops leave out what your team could never use any more. That depends on the turns, roads and coins you have left.
 - **Items.** Each pawn has its own bag with three slots. Use one item a turn, before you roll or before the first step. An **Item** space lets you pick one of three for free.
@@ -57,8 +59,7 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 
 | Works now | Placeholder for now |
 | --- | --- |
-| Blue, Red, Item, Duel, Solo, Boss, Trickster and Chance spaces | Lucky, Unlucky and Event spaces. Landing there does nothing. |
-| Boss Auctions, Price Surge and Bounty | Who gets through Survival. The TV says it was simulated. |
+| All 84 spaces, with Boss Auctions, Price Surge, Bounty and Events | Who gets through Survival. The TV says it was simulated. |
 | Stars, levers, forks and overpasses | Who wins a Duel or a Solo challenge. The TV says it was simulated. |
 | Duel stakes, raises, debt and free tickets | Which skill a contest or round game tests. Both screens call it temporary. |
 | Betting on other teams' contests | How likely each side is to win, before any results count |
@@ -123,6 +124,17 @@ npm run greybox -- --scenario shops --fresh
 | `chance-rare` | As `chance`, and the first exchange reel includes the swap of all stars |
 | `chance-nothing` | Nobody has anything to exchange |
 | `last-spaces` | A match of one round. Teams land on the Boss, the Trickster and Chance. |
+| `wheels` | One step from Lucky, Unlucky and the three Events in turn, left to luck |
+| `lucky-…`, `unlucky-…` | The wheel stops on this one: `coins`, `many`, `own`, `item`, `partner`, `shop`, `roll`, `rivals` or `jackpot` |
+| `lucky-full` | A free item meets a full bag |
+| `lucky-twice` | Two extra rolls in one turn, if you go left at the fork. The second pays 5 coins. |
+| `lucky-last` | A match of one round. Nothing the wheels stop on can still happen. |
+| `event-…` | This Event starts: `express`, `closed`, `toll`, `market`, `lucky`, `trap`, `walkway`, `boost` or `shared`. The next teams are about to meet it. |
+| `event-push` | A third Event in the west pushes out the market |
+| `event-all` | Four Events at once, which end after rounds 1, 2 and 3 |
+| `event-closed-toll` | A closed road with a toll behind it |
+| `event-nothing` | A match of one round. The last team's Event can't change anything any more. |
+| `market-prices` | Everyone is one step from the market, with a sale, a surcharge, Loyalty Cards and a shop to miss |
 
 The TV shows a yellow **Test** label all match. These matches save in their own folder, `.data-greybox-test`, so your normal match stays where it was. An ordinary game never opens one.
 
@@ -131,6 +143,51 @@ The TV shows a yellow **Test** label all match. These matches save in their own 
 Automated browsers have covered these steps, but nobody has confirmed them on real phones. Tick each one, and note the phone model, system and browser for anything that fails.
 
 **Before you start.** Update to the latest version and reload any TV or phone page that was already open. Use phones of different makes if you can, including an iPhone and an Android phone. Turn on reduced motion on two of the phones. It's under **Accessibility**, then **Motion** on an iPhone, or **Remove animations** on most Android phones.
+
+### Stage 5E checks
+
+About 55 minutes with four phones, and 10 more with two extra players. That is an estimate from the number of steps. You need the laptop on a TV and four phones, two with reduced motion. Choose **10 rounds**, unless the scenario sets its own. The die shows 1 in round 1.
+
+**The wheels**
+
+- [ ] **CO. A first spin** (`wheels`). Play one round without explaining anything. Can everyone say what each wheel or Event did, and to whom? Can they read the list next to the wheel from the couch?
+- [ ] **CP. Good luck** (`lucky-jackpot`). The first team should gain 20 coins, and its score should change only after the wheel stops. Did it get a reaction?
+- [ ] **CQ. Roll again** (`lucky-twice`). The same player's phone should ask for another roll at once. Go left at the fork. The second **Roll again** should pay 5 coins. Is it clear why?
+- [ ] **CR. Not possible** (`lucky-last`). Each wheel should stop on something crossed out, with the reason, and then pay or cost 5 coins. Did people understand it, or feel cheated?
+- [ ] **CS. An item in secret** (`lucky-item`, `lucky-full`, `unlucky-item`). Only the team's phones should name the item. With a full bag, the player picks what to leave behind.
+- [ ] **CT. Next rolls** (`unlucky-own`, `lucky-partner`, `unlucky-roll`). Play on until the change is used. Did the team remember it?
+
+**Shop prices**
+
+- [ ] **CU. A sale and a surcharge** (`market-prices`). The first team should see three things taken off, and the second 3 coins added. Compare each phone's price with what was really paid. Is it clear where each part of a price comes from?
+- [ ] **CV. Leave without buying** (`market-prices`). Buy nothing with the second team. Its **Shop +3** should be gone afterwards.
+- [ ] **CW. Not the West shop** (`event-market`). Buy at the market, walk on and pass the West shop. Do people see the difference? Is it quick enough?
+
+**Events**
+
+- [ ] **CX. A new road** (`event-express`). The second team should be offered the turquoise road. Can people find it on the TV without help?
+- [ ] **CY. A closed road** (`event-closed`). The second team can't go straight on west. Is it clear that the road over the platform stays open?
+- [ ] **CZ. A toll** (`event-toll`). The phone should warn before the player takes that road. The rival should pay up to 3 coins, and the owner should get them. The owner's own pawns pass for free.
+- [ ] **DA. A trap** (`event-trap`). The first rival on it should lose up to 4 coins once, and the trap should go.
+- [ ] **DB. Lucky stretch** (`event-lucky`). Two Blue spaces should look Lucky and spin the wheel.
+- [ ] **DC. On the platform** (`event-walkway`, `event-boost`, `event-shared`). Can people say which pawns were moved, or who got what?
+- [ ] **DD. Four at once** (`event-all`). Play three rounds. Can someone who looked away say what is running, whose it is and for how long? Do they notice when one ends?
+- [ ] **DE. One too many** (`event-push`). The TV should say that the market had to go.
+- [ ] **DF. Nothing left** (`event-nothing`). Is the explanation on the TV clear?
+
+**When something goes wrong**
+
+- [ ] **DG. Restart during a spin** (`lucky-many`). Stop the server while the wheel turns, and start it again without `--fresh`. After **Continue**, the same result should be there, paid once.
+- [ ] **DH. Restart with Events** (`event-all`). Do the same. The Events, owners and turns left should be the same.
+- [ ] **DI. Lose the player** (`lucky-roll`). Turn on airplane mode before the extra roll. The game should wait, and the host should be able to roll for them.
+- [ ] **DJ. Reduced motion** (`lucky-coins`). Phones with it should say the same thing at the same time as the TV.
+
+**With two extra players on the laptop,** set up [as for Stage 5C](#stage-5c-checks).
+
+- [ ] **DK. Everyone pays** (`lucky-rivals`, `unlucky-rivals`). The TV should show who paid what. The amounts should add up.
+- [ ] **DL. Time them.** Time a wheel and an Event from landing to the end of the turn. Do they still feel quick the fifth time?
+
+Write down how often each Event came up in a normal match. Steve wants to look at their chances again afterwards (Q393 A).
 
 ### Stage 5D checks
 

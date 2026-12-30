@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q389 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5C are merged, with physical testing of Stages 3, 4, 5A, 5B and 5C outstanding. Stage 5D, Boss, Boss Auction, Trickster and Chance, is [built](handoff.md#stage-5d--boss-auction-trickster-and-chance--built-awaiting-review) and awaits independent review.
+**Approved through Q398 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5D are merged, with physical testing of Stages 3 to 5D outstanding. Stage 5E, Lucky, Unlucky and Regional Events, is [built](handoff.md#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review) and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -367,7 +367,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 ## Approved greybox stages
 
-**Steve approved the seven-stage plan and has authorised Stages 1 to 5D.** Stage 5 is split into 5A to 5D, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
+**Steve approved the seven-stage plan and has authorised Stages 1 to 5E.** Stage 5 is split into 5A to 5E, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
@@ -378,7 +378,8 @@ Keep theme, art style details, individual designs and audio content for the crea
 | 5A · Casino, credit and Safety Net · **Merged, physical test outstanding** | Enter or pass, bet coins and stars, use credit, a Safety Net and free tickets with real stakes and temporary outcomes. Settle everything once, recover every decision, and keep the Q365 award accounts. |
 | 5B · Duel and Solo · **Merged, physical test outstanding** | Resolve both with real stakes and choices, including debt and tickets from Duels. Use temporary outcomes where needed. |
 | 5C · Spectator betting · **Merged, physical test outstanding** | Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
-| 5D · Boss, auction, Trickster and Chance · **Built, awaiting independent review** | Resolve each with real stakes and choices: hidden cards, secret team bids, the wheel and reels that players stop themselves. Keep lasting effects in sight, and recover every step. |
+| 5D · Boss, auction, Trickster and Chance · **Merged, physical test outstanding** | Resolve each with real stakes and choices: hidden cards, secret team bids, the wheel and reels that players stop themselves. Keep lasting effects in sight, and recover every step. |
+| 5E · Lucky, Unlucky and Regional Events · **Built, awaiting independent review** | Finish the landing rules of the board. Spin both wheels, start, refresh, replace and end every Event, and keep temporary roads, tolls and prices the same in the rules, previews and on every screen. |
 | 6 · Playable contests and finale · **Needs the [motion decision](#motion-decision-before-stage-6) first** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
 | 7 · Rehearsal | Play ten rounds on the laptop, TV and four phones without manual fixes. Run the Q344 disruption checks separately. Verify private views, pause and resume, restored bets, no duplicate payouts, readable routes and timing from team selection to results. Record remaining risks before inviting friends. |
 
@@ -386,7 +387,7 @@ The first friends’ session remains **Milestone 2A**. Use the rehearsal to prep
 
 ### Physical checks
 
-Steve reports that he has verified most of the Stage 2 physical testing. Stage 3 was merged without a recorded physical test, and nothing in Stages 4, 5A, 5B, 5C or 5D has a recorded test on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test) on several phone models where possible.
+Steve reports that he has verified most of the Stage 2 physical testing. Stage 3 was merged without a recorded physical test, and nothing in Stages 4 to 5E has a recorded test on real devices. Run the [four-phone test](greybox-guide.md#your-four-phone-test) on several phone models where possible.
 
 - Choose roads, pull levers and buy stars by touch.
 - Follow the pawn, the star and the scores on the TV from the couch.
@@ -401,19 +402,12 @@ Steve reports that he has verified most of the Stage 2 physical testing. Stage 3
 - Play Duels and Solo challenges, and check that everyone can follow who plays, for what, and who decides.
 - Bet on other teams' contests, and check that ten seconds are enough and that everyone understands what was paid.
 - Face the Boss, bid in an auction and stop the reels, and check that the timing feels fair on every phone.
+- Spin the wheels, walk past tolls and closed roads, and check that everyone can say what is different on the board, for whom and how long.
 - Play with the internet disconnected and local Wi-Fi on.
 
-### Spaces without a stage
+### Every space has its rule
 
-**A gap for Steve to decide.** The approved stages never assign these spaces, and Stage 5D left them out on purpose. Landing there does nothing, on 11 of the 84 spaces.
-
-| Space | Where | Approved rules |
-| --- | --- | --- |
-| Lucky | p20, p23, p32, p54, p66 | [A wheel of small gains](handoff.md#landing-encounters) |
-| Unlucky | p27, p40, p71 | The matching losses |
-| Regional Event | p19, C and north | Three effects for each region, some of them lasting |
-
-Q341 C asks for the complete board rules in the greybox. A stage of their own before Stage 6 would fit that. Leaving them out until later would make the first friends' test slightly calmer than the design.
+Until Stage 5D, 11 of the 84 spaces belonged to no stage and did nothing. Steve added Stage 5E for them under Q341 C. The [audit](greybox-stage-5e/wheels-and-events.md#audit-of-all-84-spaces) goes through the whole board: every landing rule works. What is still made up is who wins contests, casino bets and Survival.
 
 ### Motion decision before Stage 6
 
@@ -427,6 +421,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 5D is built. Read its [outcome and limits](handoff.md#stage-5d--boss-auction-trickster-and-chance--built-awaiting-review), then wait for Steve to approve it and authorise the next stage. Before Stage 6, he also decides about the [spaces without a stage](#spaces-without-a-stage) and [motion](#motion-decision-before-stage-6). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+Stage 5E is built. Read its [outcome and limits](handoff.md#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review), then wait for Steve to approve it and authorise the next stage. Before Stage 6, he also decides about [motion](#motion-decision-before-stage-6). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q390** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q399** with lettered options, tradeoffs and a recommendation before changing an agreed rule.

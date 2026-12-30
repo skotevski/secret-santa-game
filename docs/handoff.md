@@ -1,10 +1,84 @@
-# Party board handoff · Q1–389
+# Party board handoff · Q1–398
 
-**Milestone 2 Stages 1 to 5C are merged. Stage 5D, Boss, Boss Auction, Trickster and Chance, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks) and [Stage 5D](greybox-guide.md#stage-5d-checks) is still outstanding. Steve handles it separately. Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5D are merged. Stage 5E, Lucky, Unlucky and Regional Events, is built and awaits independent review.** With it, all 84 spaces do what the rules say. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 5D · Boss, auction, Trickster and Chance · Built, awaiting review
+## Stage 5E · Lucky, Unlucky and Regional Events · Built, awaiting review
+
+The last 11 spaces work. Lucky and Unlucky spin a visible wheel. Three Event spaces change the board for a while, with new and closed roads, a toll, a trap and a market. The [reference](greybox-stage-5e/wheels-and-events.md) has every rule, share, fallback and safeguard, and an [audit of all 84 spaces](greybox-stage-5e/wheels-and-events.md#audit-of-all-84-spaces).
+
+![Four Events running at once](greybox-stage-5e/tv-running.png)
+
+**Decided in this stage** ([reasons and alternatives](board-design.md#stage-5e--q390-to-q398))
+
+| | |
+| --- | --- |
+| **Q390 A** | The study's wheels, with their real shares on screen. One extra roll a turn. |
+| **Q391 A** | 5 coins instead of anything impossible, and the TV says why |
+| **Q392 A** | A sale or surcharge of 3 coins counts for one whole shop visit |
+| **Q393 A** | The study's Events with equal chances. Look at them again after physical playtests. |
+| **Q394 A** | The market sells the West shop's shelf, one item for each pass |
+| **Q395 A** | An Event that can't matter is drawn again. If none can, nothing happens. |
+| **Q396 A** | All price changes add up before the lowest price applies |
+| **Q397 A** | The wheel's price change works at the market too |
+| **Q398 A** | The market counts as the shop that a Boss penalty makes a team miss |
+
+No product question is open. The next one is Q399. Smaller choices [settled as engineering](board-design.md#stage-5e--q390-to-q398) are listed for Steve.
+
+**Temporary.** Nothing in this stage has a made-up result. The Events' chances and amounts are trial values.
+
+**Also changed**
+
+- **Roads** are worked out from the board with its Events, everywhere: rules, previews, levers, items and shops.
+- **What is for sale near the end** rules out less, because one more roll or a changed road is possible (Q254). A few items and prizes now count as useful where they didn't before.
+- **A Loyalty Card** that would save nothing stays in the bag, in every shop.
+- **The TV's introduction** mentions the wheels and Events on its last card.
+- **Scenario `solo-last`** gives the item prize to the last team. For the others, a Shield or Safety Net can still be of use now.
+
+**Saves and open pages.** The rules version is now `greybox-18`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### Evidence for Stage 5E
+
+| Kind | Result |
+| --- | --- |
+| **Automated** | 1,705 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | 110 of 110 pass on commit `1b6ad9d`, in one run, one test at a time with nothing else running (39.0 minutes). Only documents changed after it. |
+| **Screens** | Checked in Chromium only, at 720p, 1080p and on a small phone, with ten long names. [Screenshots](greybox-stage-5e/wheels-and-events.md) |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+What the new tests compare with something independent:
+
+- **The study.** 16,000 turns of Events run side by side with its code: owners, refreshes, evictions, endings, tolls and the trap. The roads match its map too.
+- **The whole board.** Every one of the 84 spaces is landed on.
+- **The wheel.** Shares on screen, in the rules and over many spins agree.
+- **Whole matches** for every kind of roster, with random play, restarts and phones dropping out. No coin, star or item goes missing, no Event outlives its time, and no region has more than two.
+- **What the screens hold back.** Before the wheel or Event stops, nothing on the TV or phones gives it away.
+
+**The browser run before that.** 109 of 110 passed. The one that failed was right about the test setup, not the game: in `event-trap` the rival stood two steps before the trap, and the die always shows 1 in round 1. It stands one step before it now. A new test checks for every lasting Event that the next team really meets it in its scenario.
+
+**Two test suites at once.** While several unit test groups ran side by side, three slow tests ran past their time limits. They pass in the normal run, and on their own they take about as long as on `main`.
+
+**Older tests that changed.** None was relaxed to hide a fault.
+
+- **Test tools** know about running Events, extra rolls and the market.
+- **Tests of older rules near the end of a match** switch the new spaces off or allow for one more roll. New tests cover the same moments with everything on.
+- **The comparison with the study's board** skips the wheels and Events, because that study walked past them.
+- **A check that some spaces "do nothing yet"** became a landing on each of the 84.
+- **The match without items** allows for the items that Lucky and the Trickster give.
+- **Three spaces in examples** changed their meaning: a walk past the casino ends on an Event, and p23 is Lucky.
+
+**Risks to watch**
+
+- **Late shops.** `src/engine/worth.ts` decides what is still useful, and has to think of everything an Event could still do. It is meant to err on the side of offering too much.
+- **Prices.** Three changes can meet in one purchase.
+- **A crowded board.** Four Events, ten pawns and long names fit in a browser. A couch may say otherwise.
+- **Pace.** Expect a wheel or Event on about one turn in seven.
+
+**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) comes first. Every contest, the casino, Survival and the game after each round still need real results, and the finale is missing.
+
+
+## Stage 5D · Boss, auction, Trickster and Chance · Merged, physical test outstanding
 
 The last big encounters work in a real match. The Boss deals hidden cards. In a Boss Auction, every team makes one secret bid. The Trickster spins a wheel. At Chance, players stop the reels themselves, and their timing decides. The [reference](greybox-stage-5d/spaces.md) has every rule, share, fallback and safeguard.
 
@@ -22,7 +96,7 @@ The last big encounters work in a real match. The Boss deals hidden cards. In a 
 | **Q388 A** | The auction clock stops only for a team with nobody connected |
 | **Q389 C** | Whether items can change hands never depends on what they are, because everyone would see it |
 
-No product question of this stage is open. The next one is Q390. **One scope gap needs Steve:** [Lucky, Unlucky and Event spaces](roadmap.md#spaces-without-a-stage) belong to no approved stage and still do nothing.
+No product question of this stage is open. Lucky, Unlucky and Event spaces still did nothing here. [Stage 5E](#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review) added them.
 
 **Temporary.** Only Survival's result is made up. Look at its real difficulty again in Stage 6.
 
@@ -33,7 +107,7 @@ No product question of this stage is open. The next one is Q390. **One scope gap
 - **Winning a Duel or Star Challenge** can now also pay a bounty.
 - **The TV's introduction** has a ninth card and three columns.
 
-**Saves and open pages.** The rules version is now `greybox-17`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+**Saves and open pages.** This stage had the rules version `greybox-17`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish or drop any match first, then reload every TV and phone page.
 
 ### After the first review
 
@@ -89,7 +163,7 @@ What the new tests compare with something independent:
 - **A changed phone page** could pick among about six reel entries. [Why](greybox-stage-5d/spaces.md#limits)
 - **Late shops** may offer more that turns out useless.
 
-**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) and the scope gap come first. Survival then needs a game that every team plays, where `simulateSurvival` is called now.
+**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) comes first. Survival then needs a game that every team plays, where `simulateSurvival` is called now.
 
 ## Stage 5C · Spectator betting · Merged, physical test outstanding
 

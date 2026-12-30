@@ -122,10 +122,16 @@ A basic space that gives the **team** coins on landing.
 A basic space that takes coins from the **team** on landing.
 
 **Lucky space**
-A space with a random beneficial **landing effect** for the **team**.
+A space with a wheel of beneficial **landing effects** for the **team**. An outcome that can't happen pays five coins instead.
 
 **Unlucky space**
-A space with a random adverse **landing effect** for the **team**.
+A space with a wheel of adverse **landing effects** for the **team**. An outcome that can't happen costs up to five coins instead.
+
+**Extra roll**
+A second plain roll of the same pawn in the same turn, from a **Lucky space**. There is at most one in a turn. Whatever waits for the pawn's next roll goes on waiting.
+
+**Shop sale / surcharge**
+Three coins off, or on top of, everything a **team** buys at its next **shop** or **market** visit. It doesn't grow, opposite ones cancel, and it ends once the team has been able to buy.
 
 **Shop**
 A destination between spaces where a player can obtain items. Visiting a shop costs no movement.
@@ -234,6 +240,30 @@ A space that automatically triggers one of a small set of effects specific to it
 
 **Event refresh**
 A repeat of an active **Event space** effect. The new visitor’s **team** takes ownership, the duration restarts and the effect becomes the newest in that region.
+
+**Event owner**
+The **team** that landed on the **Event space**. Only the **toll gate** and the **path trap** have one, and neither charges its owner.
+
+**Express route**
+A temporary road from the fork before the centre to the south, from an **Event space**.
+
+**Gate closed**
+A temporary **Event space** effect that shuts the road straight on west at the fork before the centre. The road over the **moving platform** stays open.
+
+**Toll gate**
+A temporary **Event space** effect. Rivals pay the owner up to three coins each time they walk that road straight on west.
+
+**Market**
+A temporary stall before the West shop. It sells one item from that shop's shelf each time a pawn passes, three coins cheaper.
+
+**Lucky stretch**
+Two Blue spaces before the West shop that are **Lucky spaces** for a while.
+
+**Path trap**
+A visible trap on the west road that takes up to four coins from the first rival who steps on it. It has nothing to do with a **lever**.
+
+**Moving walkway**
+An **Event space** effect that moves every pawn on the **moving platform** one step on, without a **landing effect**.
 
 **Chance space**
 A landing space that selects two different teams and a transfer or exchange. The landing player stops the first two reels to select a **team** and an exchange. The selected **team** nominates any one of its members to stop the final reel and choose a different **team**. A reel stops on the entry that shows at the moment of the press.
