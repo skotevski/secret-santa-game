@@ -11,6 +11,8 @@ export class Desk<Input extends { now: number }> {
   moves: { move: SavedMove; reply: (answer: MoveAnswer) => void }[] = [];
   /** Pauses, disconnects and whatever the host does. They come last in their millisecond. */
   actions: { input: Input; reply?: (result: CommandResult) => void }[] = [];
+  /** Phones or the TV that came or went outside a live minigame, and couldn't be saved. They happen before anything else does. */
+  late: Input[] = [];
   /** When a save first failed, and hasn't worked since. */
   private failingSince: number | null = null;
   /** The game stands still after this moment, because saving failed for too long. */
@@ -45,6 +47,11 @@ export class Desk<Input extends { now: number }> {
   }
   thaw(): void {
     this.failingSince = this.frozenAt = null;
+  }
+
+  /** Saving failed the last time, so it is tried again at every look at the clock. */
+  get failing(): boolean {
+    return this.failingSince !== null;
   }
 
   get waiting(): boolean {

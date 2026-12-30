@@ -117,6 +117,8 @@ export type MatchInput =
 /** What has to wait its turn while a minigame is live. */
 type Queued = Extract<MatchInput, { kind: 'hostConnected' | 'playerConnected' | 'hostCommand' | 'playerCommand' }>;
 const isQueued = (input: MatchInput): input is Queued => ['hostConnected', 'playerConnected', 'hostCommand', 'playerCommand'].includes(input.kind);
+/** A phone or the TV came or went. That is a fact, so it can't be refused, only saved later. */
+const isPresence = (input: MatchInput): input is Extract<MatchInput, { kind: 'hostConnected' | 'playerConnected' }> => input.kind === 'hostConnected' || input.kind === 'playerConnected';
 const isCommand = (input: MatchInput) => input.kind === 'hostCommand' || input.kind === 'playerCommand';
 
 /** Bets and bids. They change nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
@@ -165,8 +167,8 @@ export class MatchEngine {
   private onlyFor: number | null = null;
   private readonly games: readonly MatchGame[];
   private readonly desk = new Desk<Queued>();
-  /** A view that broke. The next tick notes it, because looking at a match never changes it. */
-  private brokenView: GameFault | null = null;
+  /** A view that broke, and in which attempt. The next tick notes it, because looking at a match never changes it. */
+  private brokenView: { fault: GameFault; round: number; attempt: number } | null = null;
   /** Something happened between two ticks that the room hasn't heard of. */
   private unheard = false;
   private lastFault = '';
@@ -235,14 +237,21 @@ export class MatchEngine {
    *
    * While a minigame is live, only its batches move the match on. Everything else waits there for the end of its
    * millisecond, so that it can't overtake a move. Then the result is `queued`, and `reply` gets the real one.
+   *
+   * A phone or TV that comes or goes is never forgotten if it can't be saved. It happens later, before anything else does.
    */
   apply(input: MatchInput, reply?: (result: CommandResult) => void): CommandResult {
     const seen = this.now;
     this.now = Math.max(this.now, input.now);
+    const keep = (result: CommandResult): CommandResult => {
+      if (!result.ok && result.error === 'save_failed' && isPresence(input)) this.desk.late.push({ ...input, now: this.now });
+      return result;
+    };
     if ((isQueued(input) || input.kind === 'join') && !isPrivate(input)) {
+      if (!this.catchUp()) return keep({ ok: false, error: 'save_failed' });
       if (timerDue(this.state, this.now)) {
         const settled = this.run({ kind: 'tick', now: this.now });
-        if (!settled.ok) return settled;
+        if (!settled.ok) return keep(settled);
       }
       if (isLive(this.state) && isQueued(input)) {
         this.desk.watch(this.now);
@@ -253,7 +262,42 @@ export class MatchEngine {
     }
     const { batch: _, fault: __, ...result } = this.run(input, input.kind === 'batch' ? input.now : this.now);
     if (isPrivate(input)) this.now = seen;
-    return result;
+    return keep(result);
+  }
+
+  /**
+   * Outside a live minigame: saves what couldn't be saved when it happened, before anything else can. Returns false if that
+   * still doesn't work.
+   */
+  private catchUp(): boolean {
+    this.desk.watch(this.now);
+    if (isLive(this.state)) return true;
+    const { version } = this;
+    const done = this.saveLate();
+    if (this.version !== version) this.unheard = true;
+    return done;
+  }
+
+  private saveLate(): boolean {
+    const { desk } = this;
+    if (desk.frozenAt !== null) {
+      // First of all, so that no countdown or reveal runs out that nobody could save.
+      const at = Math.min(desk.frozenAt, desk.late[0]?.now ?? Infinity);
+      if (this.state.phase === 'contest' && !this.commit({ kind: 'savesFailed', now: at }, at).ok) return false;
+      desk.thaw();
+    }
+    while (desk.late.length) {
+      const [input] = desk.late;
+      if (timerDue(this.state, input.now) && !this.run({ kind: 'tick', now: input.now }, input.now).ok) return false;
+      if (isLive(this.state)) {
+        desk.actions.unshift(...desk.late.splice(0).map((late) => ({ input: late })));
+        return true;
+      }
+      const result = this.run(input, input.now);
+      if (!result.ok && result.error === 'save_failed') return false;
+      desk.late.shift();
+    }
+    return true;
   }
 
   /** Commits an input. If a minigame's rules broke in it, that is saved instead. */
@@ -266,11 +310,15 @@ export class MatchEngine {
     return isCommand(input) || input.kind === 'batch' ? { ok: false, error: 'game_failed' } : this.commit(input, at);
   }
 
-  private noteFault(fault: GameFault): CommandResult {
-    const mg = this.state.play!.minigame!;
-    const text = describeFault(mg, fault);
+  private describe(fault: GameFault): void {
+    const text = describeFault(this.state.play!.minigame!, fault);
     if (text !== this.lastFault) console.error(text);
     this.lastFault = text;
+  }
+
+  private noteFault(fault: GameFault): CommandResult {
+    const mg = this.state.play!.minigame!;
+    this.describe(fault);
     return this.commit({ kind: 'gameFailed', now: this.now, round: mg.round, attempt: mg.attempt, where: fault.where });
   }
 
@@ -295,6 +343,8 @@ export class MatchEngine {
       this.onSave?.({ ...input, now: at }, next);
     } catch (err) {
       console.error(`Match input "${input.kind}" could not be saved and was not applied:`, err);
+      // While a countdown or reveal runs, too long without saves has to stop it.
+      if (this.state.phase === 'contest' && clockRunning(this.state)) this.desk.failed(this.now);
       return { ok: false, error: 'save_failed' };
     }
     this.desk.saved();
@@ -309,8 +359,7 @@ export class MatchEngine {
    */
   receive(player: PlayerId, message: unknown, now: number, reply: (answer: MoveAnswer) => void): void {
     this.now = Math.max(this.now, now);
-    this.desk.watch(this.now);
-    if (timerDue(this.state, this.now) && !this.notSaving && this.run({ kind: 'tick', now: this.now }).ok) this.unheard = true;
+    if (this.catchUp() && timerDue(this.state, this.now) && this.run({ kind: 'tick', now: this.now }).ok) this.unheard = true;
     const { round, attempt, stretch, n, at, data = null } = (message ?? {}) as MinigameMove;
     const no = (error: string) => reply({ ok: false, n: Number.isInteger(n) ? n : 0, error });
     if (![round, attempt, stretch, n].every((x) => Number.isInteger(x) && x > 0) || typeof at !== 'number' || !Number.isFinite(at)) return no('malformed');
@@ -337,9 +386,18 @@ export class MatchEngine {
   private settleLive(): boolean {
     const { desk } = this;
     let heard = false;
-    if (this.brokenView && isLive(this.state)) heard = this.noteFault(this.brokenView).ok;
-    this.brokenView = null;
     desk.watch(this.now);
+    const seen = this.brokenView;
+    const mg = this.state.play?.minigame;
+    if (seen && isLive(this.state) && mg?.round === seen.round && mg.attempt === seen.attempt) {
+      heard = this.noteFault(seen.fault).ok;
+      // The game doesn't go on until it is written down.
+      if (!heard) {
+        desk.failed(this.now);
+        return false;
+      }
+    }
+    this.brokenView = null;
     while (isLive(this.state)) {
       const cut = desk.cut();
       const upTo = Math.min(this.now - 1, cut?.at ?? Infinity);
@@ -368,23 +426,14 @@ export class MatchEngine {
 
   /** The minigame stands still, so nothing has to wait for it any longer. */
   private clearDesk(): boolean {
-    const { desk } = this;
-    const { version } = this;
-    if (this.notSaving) {
-      if (this.state.phase === 'contest' && !this.commit({ kind: 'savesFailed', now: this.now }).ok) return false;
-      desk.thaw();
-    }
+    const { desk, version } = this;
+    if (!this.catchUp()) return false;
+    if (isLive(this.state)) return this.version !== version;
     for (const { move, reply } of desk.moves.splice(0)) reply(answerNow(this.state, move) ?? { ok: false, n: move.n, error: 'stale' });
-    const actions = desk.actions.splice(0);
-    while (actions.length) {
-      const { input, reply } = actions[0];
+    for (const { input, reply } of desk.actions.splice(0)) {
       const result = this.apply(input, reply);
-      // A command can be given again. A lost connection can't, so it is tried until it is saved.
-      if (!result.ok && result.error === 'save_failed' && !isCommand(input)) break;
-      actions.shift();
       if (!(result.ok && result.queued)) reply?.(result);
     }
-    desk.actions.unshift(...actions);
     return this.version !== version;
   }
 
@@ -418,16 +467,13 @@ export class MatchEngine {
   /** Advances the clock. Returns true when a timer fired and the room should hear about it. */
   tick(now: number): boolean {
     this.now = Math.max(this.now, now);
+    const caughtUp = this.catchUp();
     const heard = this.unheard;
     this.unheard = false;
+    if (!caughtUp) return heard;
     if (isLive(this.state) || this.desk.waiting) return this.settleLive() || heard;
-    if (timerDue(this.state, this.now)) {
-      const result = this.apply({ kind: 'tick', now });
-      // A countdown that can't be saved must not begin minutes late.
-      if (this.state.phase === 'contest' && !result.ok && result.error === 'save_failed') this.desk.failed(this.now);
-      return result.ok || heard;
-    }
-    if (clockRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
+    if (timerDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok || heard;
+    if (clockRunning(this.state) && (this.desk.failing || this.now - this.state.now >= CLOCK_SAVE_MS)) this.apply({ kind: 'tick', now });
     return heard;
   }
 
@@ -546,7 +592,10 @@ export class MatchEngine {
       return view();
     } catch (err) {
       if (!(err instanceof GameFault)) throw err;
-      this.brokenView = err;
+      const { round, attempt } = this.state.play!.minigame!;
+      // Once the result is decided, a picture that breaks can't take it back.
+      if (isLive(this.state)) this.brokenView ??= { fault: err, round, attempt };
+      else this.describe(err);
       return null;
     }
   }

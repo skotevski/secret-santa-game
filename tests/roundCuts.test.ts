@@ -32,16 +32,21 @@ describe('however it is cut into saves, it is the same game', () => {
     const resume = pause === null ? null : pause + 2_000;
     /** The server's time at which the second part begins, less the game's clock there. */
     const shift = pause === null ? 0 : resume! + 3_000 - (pause + 1);
+    // In a third of those with a pause, it is because somebody drops out. The host goes on without them, and they come back.
+    const away = seed % 4 === 2 ? players[int(players.length)] : null;
+    const back = away ? resume! + 3_000 + 50 * int(20) : null;
     const events: Event[] = [];
     const part = (stretch: number, from: number, to: number, add: number) => {
       for (const player of players) {
         let got = 0;
         let n = 0;
         for (let at = from + 100; at <= to; at += 100) {
+          // While they are away, every try is refused and its number stays free.
+          const isAway = stretch === 2 && player === away && at + add <= back!;
           // Many arrive exactly a second late, in the very millisecond a gate closes.
           got = Math.max(got, at + (draw() < 0.2 ? 1_000 : 50 * int(5)));
           const x = Math.min(1, targets[Math.min(3, Math.max(0, Math.ceil(at / 1_000) - 1))] + (draw() < 0.2 ? 0.2 : 0));
-          const event = { got: got + add, player, stretch, n: ++n, at, data: { x } };
+          const event = { got: got + add, player, stretch, n: isAway ? n + 1 : ++n, at, data: { x } };
           events.push(event);
           if (draw() < 0.1) events.push({ ...event, got: event.got + 50 * int(6), again: true });
         }
@@ -49,10 +54,10 @@ describe('however it is cut into saves, it is the same game', () => {
     };
     part(1, 0, SECONDS * 1_000, 0);
     if (pause !== null) part(2, pause, SECONDS * 1_000, shift);
-    return { pause, resume, events: events.map((e, i) => ({ e, i })).sort((a, b) => a.e.got - b.e.got || a.i - b.i).map(({ e }) => e), end: SECONDS * 1_000 + 1_000 + shift };
+    return { pause, resume, away, back, events: events.map((e, i) => ({ e, i })).sort((a, b) => a.e.got - b.e.got || a.i - b.i).map(({ e }) => e), end: SECONDS * 1_000 + 1_000 + shift };
   }
 
-  function run({ pause, resume, events, end }: ReturnType<typeof streamOf>, cuts: (() => number) | null) {
+  function run({ pause, resume, away, back, events, end }: ReturnType<typeof streamOf>, cuts: (() => number) | null) {
     const m = new MatchEngine({ roomCode: 'TEST', seed: 5, state: reload(start), games: [game] });
     const journal: MatchInput[] = [];
     let failing = false;
@@ -84,9 +89,12 @@ describe('however it is cut into saves, it is the same game', () => {
         const { e, i } = full[cuts ? Math.floor(cuts() * full.length) : 0].shift()!;
         same.push(() => m.receive(e.player, { round: 1, attempt: 1, stretch: e.stretch, n: e.n, at: e.at, data: e.data }, zeroAt + t, (a) => (answers[i] = a)));
       }
-      const host = (type: string) => same.splice(cuts ? Math.floor(cuts() * (same.length + 1)) : same.length, 0, () => m.hostCommand({ commandId: type, command: { type } }, zeroAt + t));
-      if (t === pause) host('pause');
-      if (t === resume) host('resume');
+      const add = (act: () => void) => same.splice(cuts ? Math.floor(cuts() * (same.length + 1)) : same.length, 0, act);
+      const host = (type: string, more = {}) => add(() => m.hostCommand({ commandId: type, command: { type, ...more } }, zeroAt + t));
+      const here = (connected: boolean) => add(() => m.setPlayerConnected(away!, connected, zeroAt + t));
+      if (t === pause) away ? here(false) : host('pause');
+      if (t === resume) away ? host('minigameWithout', { round: 1, attempt: 1, playerIds: [away] }) : host('resume');
+      if (t === back) here(true);
       for (const act of same) {
         act();
         if (cuts && cuts() < 0.2) tick(t);
@@ -105,7 +113,7 @@ describe('however it is cut into saves, it is the same game', () => {
     return { state: m.checkpoint(), journal, answers, failed };
   }
 
-  const met = { cases: 0, failed: 0, onEdge: 0, refused: 0, paused: 0 };
+  const met = { cases: 0, failed: 0, onEdge: 0, refused: 0, paused: 0, away: 0 };
   it.each([0, 1, 2, 3])('streams %# of 4', (part) => {
     silently(() => {
       for (let seed = part * 10; seed < part * 10 + 10; seed++) {
@@ -113,6 +121,7 @@ describe('however it is cut into saves, it is the same game', () => {
         met.onEdge += events.events.filter((e) => e.got % 1_000 === 0).length;
         if (events.pause !== null) met.paused++;
         const want = run(events, null);
+        met.away += want.answers.filter((a) => a && !a.ok && /away/.test(a.error)).length;
         met.refused += want.answers.filter((a) => a && !a.ok).length;
         expect(want.answers.every(Boolean), `stream ${seed}`).toBe(true);
         for (let cut = 0; cut < 50; cut++) {
@@ -134,6 +143,7 @@ describe('however it is cut into saves, it is the same game', () => {
   it('met what it is about', () => {
     expect(met.cases).toBe(2_000);
     expect(met.paused).toBe(30);
+    expect(met.away).toBeGreaterThan(10);
     expect(Math.min(met.failed, met.onEdge, met.refused), JSON.stringify(met)).toBeGreaterThan(200);
   });
 });

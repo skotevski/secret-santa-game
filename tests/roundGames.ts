@@ -79,7 +79,7 @@ export const gateGame = (count = 8, every = 2_000): GameRules<Gates, unknown, un
       return open < count ? gateAt(open) + 1_000 : null;
     },
     advance: (state, t) => ({ ...state, runs: Object.fromEntries(Object.entries(state.runs).map(([p, r]) => [p, settle(state.gates, r, t - 1_000)])) }),
-    away: (state, player, gone) => ({ ...state, runs: { ...state.runs, [player]: { ...state.runs[player], gone } } }),
+    away: (state, player, gone, t) => ({ ...state, runs: { ...state.runs, [player]: { ...settle(state.gates, state.runs[player], t), gone } } }),
     finished: ({ runs }) => Object.values(runs).every((r) => r.passed.length === count),
     tvView: ({ gates, runs }) => ({ gates, runs }),
     phoneView: ({ gates, runs }) => ({ gates, runs }),

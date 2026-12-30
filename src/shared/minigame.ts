@@ -38,7 +38,7 @@ export interface MinigameMove {
 
 /**
  * What a phone hears once its move is saved, or at once if it can't count. `send` is the number that is missing. The
- * refusals `too_late`, `invalid_time`, `after_end` and the game's own use up the number. Every other one leaves it free.
+ * refusals `too_late`, `invalid_time`, `after_end`, `was_away` and the game's own use up the number. Every other one leaves it free.
  */
 export type MoveAnswer = { ok: true; n: number } | { ok: false; n: number; error: string; send?: number };
 

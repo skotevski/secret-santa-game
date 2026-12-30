@@ -19,6 +19,10 @@ export interface Attempt {
   /** By player, the number of the last saved move in this stretch, and those of them that were refused. */
   last: Record<PlayerId, number>;
   refused: Record<PlayerId, Record<number, string>>;
+  /** The host went on without them, and they aren't back. They take no part (Q401 A). */
+  without: PlayerId[];
+  /** By player, the last millisecond of the game that they were away for. They can't make up for anything until then. */
+  backAt: Record<PlayerId, number>;
   /** The game's own state. Null before GO. Never sent to anybody. */
   state: unknown;
 }
@@ -31,7 +35,7 @@ export interface SavedMove extends MinigameMove {
   got: number;
 }
 
-export const newAttempt = (): Attempt => ({ stretch: 1, clock: -1, zeroAt: null, last: {}, refused: {}, state: null });
+export const newAttempt = (): Attempt => ({ stretch: 1, clock: -1, zeroAt: null, last: {}, refused: {}, without: [], backAt: {}, state: null });
 
 /** The game's own rules failed, or broke the contract. It doesn't say with what: that could be an answer. */
 export class GameFault extends Error {
@@ -105,9 +109,11 @@ function judge(a: Attempt, rules: AnyRules, seconds: number, move: SavedMove, t:
   const { player, n, at, data } = move;
   const saved = savedAnswer(a, player, n);
   if (saved) return saved;
+  // Whoever comes back does so at the end of a millisecond, after its moves.
+  if (a.without.includes(player)) return { ok: false, n, error: 'away' };
   const send = (a.last[player] ?? 0) + 1;
   if (n !== send) return { ok: false, n, error: 'gap', send };
-  let error = timeProblem(at, t, seconds);
+  let error = timeProblem(at, t, seconds) ?? (Math.floor(at) <= (a.backAt[player] ?? -1) ? 'was_away' : null);
   if (!error) {
     const result = ask('input', () => rules.input(a.state, player, data, at));
     if (result && typeof result === 'object' && 'refused' in result) {

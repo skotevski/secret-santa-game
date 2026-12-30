@@ -38,7 +38,6 @@ export interface Minigame extends Attempt {
   stage: MinigameStage;
   ready: PlayerId[];
   out: PlayerId[];
-  without: PlayerId[];
   attempt: number;
   outcome: Outcome | null;
   /** Attempts in which the game itself broke (Q403 A). Nothing else ever counts. */
@@ -123,7 +122,6 @@ export function openMinigame(s: MatchState, play: Play, { game, format }: GamePi
     stage: 'brief',
     ready: [],
     out: [],
-    without: [],
     attempt: 1,
     outcome: null,
     failures: [],
@@ -277,6 +275,7 @@ export function backInMinigame(s: MatchState, games: readonly MatchGame[], playe
   const mg = s.play?.minigame;
   if (!mg || !isRunning(mg.stage) || !mg.without.includes(playerId)) return;
   mg.without = mg.without.filter((id) => id !== playerId);
+  mg.backAt[playerId] = mg.clock;
   const { rules } = gameOf(games, mg);
   become(mg, 'away', () => rules.away(mg.state, playerId, false, Math.max(0, mg.clock)));
 }
@@ -286,7 +285,7 @@ export function restartMinigame(s: MatchState, round: number, attempt: number): 
   const mg = current(s, round, attempt);
   rule(mg.stage !== 'locked', 'locked');
   rule(mg.stage !== 'brief', 'wrong_phase');
-  Object.assign(mg, { ...newAttempt(), stage: 'brief', ready: [], out: [], without: [], attempt: mg.attempt + 1 } satisfies Partial<Minigame>);
+  Object.assign(mg, { ...newAttempt(), stage: 'brief', ready: [], out: [], attempt: mg.attempt + 1 } satisfies Partial<Minigame>);
   s.endsAt = null;
   note(s, `The host restarts the round ${round} game`);
 }
