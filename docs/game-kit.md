@@ -2,7 +2,7 @@
 
 You make one folder. The kit finds it, tests it and keeps its secrets on the laptop. You don't edit any other file, so several people or agents can make different games at the same time.
 
-**What works today:** making a game, checking it and listing it. **Not yet:** playing it on phones, or in a match. [What comes later](#what-comes-later) says when.
+**What works today:** making a game, checking it, and listing what a match would play. The match can run a game on the laptop, but only tests use that so far. **Not yet:** playing it on phones. [What comes later](#what-comes-later) says when.
 
 This is for the new board. The older [prototype kit](minigame-kit.md) is for the original game.
 
@@ -28,6 +28,9 @@ The second command makes a small finished game with three doors and one prize. T
 | `npm run game:check -- <id>` | Every check for one game. Without an id, for all of them. |
 | `npm run game:check -- <id> --since <commit>` | Also fails if anything outside your folder has changed since that commit |
 | `npm run game:list` | Every game with its status, rules number, fingerprint and formats |
+| `npm run --silent game:list -- --seed 4242 --players 4 --rounds 10` | What a match with this seed would play in each round. The same every time. |
+
+**About the last one.** Only games with `status: 'ready'` are picked. Rounds that none of them fits say `simulated`. Seven people play in teams of 2+2+2+1 and nine in 2+2+2+2+1. Add `--trio` for 3+2+2 or 3+2+2+2. Players go from 3 to 10, rounds from 1 to 100.
 
 If a development server is running, restart it after adding or deleting a game.
 
@@ -157,9 +160,18 @@ Parcel Recall (src/minigames/parcel-recall)
 
 It can't tell whether a game is fun, readable or fair, or whether the computer players are good opponents for people.
 
+## What the match does with your game
+
+- **Your game gets all moves in one order:** by the millisecond in which they reached the laptop, then by player, then by number. Whatever was due before them happens first.
+- **`at` is when the player did it,** and at most a second before it arrived. So a deadline has to stay open for a second, as in `nextAt: gate + 1000`.
+- **Someone who was left out before GO** is still in `sides`. Your game hears of it with `away(state, player, true, 0)`. Their score becomes null whatever you return, so never let a side win through them alone.
+- **Someone who drops out later** stops the game for everyone. If the host goes on, `away` tells your game. Keep what they had, and let them play on if they come back (Q401 A).
+- **An error in your rules** ends the attempt. The host can restart it, and after a second failure end the round without a result (Q403 A). An empty list of winners counts as an error. Return `'none'` if nobody won.
+- **The terminal names the function that failed and the lines,** never the error's own words, because they could contain an answer.
+
 ## The fingerprint
 
-A saved match will remember the fingerprint of each game it uses. It changes with anything that could change a result: `server.ts`, whatever that imports, and the formats, players, length, skill, restart and rules number. It stays the same when you change the look, the title, the instructions or the status.
+A saved match remembers the fingerprint of every game it may use, and doesn't open if one has changed. It changes with anything that could change a result: `server.ts`, whatever that imports, and the formats, players, length, skill, restart and rules number. It stays the same when you change the look, the title, the instructions or the status.
 
 Even tidying up the rules changes it. That is on purpose. Raise `rules` as well when the same moves could give another result, so that people notice.
 
@@ -171,13 +183,12 @@ Even tidying up the rules changes it. That is on purpose. Raise `rules` as well 
 - [ ] The computer players try to win, and the README says what one person can try alone against them
 - [ ] It can be played by touch, without sound, without relying on colour, and with reduced motion
 - [ ] The README says what is untested. Today that includes real phones.
-- [ ] `status` stays `'draft'` until people have played it on phones
+- [ ] `status` stays `'draft'` until people have played it on phones. Before PR 2B, a `ready` game would leave a match waiting for screens that don't exist.
 
 ## What comes later
 
 | When | What |
 | --- | --- |
-| **PR 2A** | Rounds with real games on the laptop: pausing, saving, restarting and paying. `game:list -- --seed` shows which games a match would choose. |
 | **PR 2B** | `npm run game:play` on real phones and a TV. One person picks a seat, scans once, plays against computer players, sees the result and plays again. Several people can play too. What `Phone.tsx` and `Tv.tsx` are given may still change then. |
 | **PR 4** | Continuous moves, such as dragging. The rules can already take them. |
 | **PR 6** | Practice rounds. `setup` already gets `practice`, but no match uses it. |

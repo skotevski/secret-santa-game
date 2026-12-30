@@ -1584,14 +1584,14 @@ The [motion brief](plans/pre-stage-6-motion.md#decision-for-steve--q399) and the
 
 - **Q399 A · Touch first, motion tested separately.** Friends scan today's link and play by touch. Browsers give no motion on that link. A link without warnings would need a domain, certificates and a change to the home network, before a single motion game has proved fair. Motion stays in the plan (Q306 C). A secure link waits until one game works fairly both ways. *Risk:* motion may keep slipping, and games made for touch may never feel right when tilted.
 
-**Decided by Astra under Steve's delegation.** Steve hasn't confirmed these and can overrule each one. No match uses them yet.
+- **Q402 A · Tied winners share one win in the odds.** Steve approved it with the round engine. With N sides of which K win, each winner counts 1/K − 1/N and each loser −1/N. Four people who play for themselves: one winner gets +0.75, two winners +0.25 each, and the others −0.25. If all four tie, everyone gets 0, but it counts as played. A round without a winner says nothing about anybody. This adds to Q366 B, whose other rules stay, and never changes a prize. *Risk:* a tied win moves the odds less than it felt.
+
+**Decided by Astra under Steve's delegation.** Steve hasn't confirmed these and can overrule each one. The round engine uses them now.
 
 - **Q400 A · If nobody scores, nobody wins.** No coins, and the match goes on. Each game says itself when this applies.
 - **Q401 A · A missing player keeps what they did.** If the host goes on without them, they miss the rest of the game but keep their score so far.
 - **Q403 A · A game that breaks twice can end without a result.** The host can do this only after two recorded failures in the same round with a restart in between. It pays and counts nothing.
 
-**Open for Steve**
-
-- **Q402 · How a tie counts in the spectator odds.** Both agents recommend A: tied winners share one win. It changes Q366 B, so it isn't decided. Needed before the first real game.
+**Open.** Nothing in this stage.
 
 The next unused number is Q404.
