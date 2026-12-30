@@ -1,4 +1,5 @@
 import { afterPull, distancesTo, exitsFrom, initialBoard, OPENING_STAR_SITES, SPACES, STAR_SITES, START, type BoardState, type LeverId, type SpaceId } from '../../shared/board';
+import type { RegionEffect } from '../../shared/regions';
 import { rule } from './errors';
 import { stream, type StreamState } from './streams';
 
@@ -105,6 +106,29 @@ export function warp(race: Race, moves: readonly { pawn: number; to: SpaceId }[]
     star.waiting = star.waiting.filter((p) => p !== pawn);
     if (later.includes(pawn) && atStar(race, pawn)) star.waiting.push(pawn);
   }
+  return preview(race);
+}
+
+/**
+ * Moves these pawns one step along their arrow, all at once, without landing. There must be no fork. Like after any mass
+ * movement, whoever arrives on the star has to wait for a turn of its own to begin there (Q252).
+ */
+export function carry(race: Race, pawns: readonly number[]): { moves: { pawn: number; to: SpaceId }[]; shown: boolean } {
+  const { star, board, trails } = race;
+  const moves = pawns.map((pawn) => ({ pawn, to: exitsFrom(board, race.pawns[pawn])[0] }));
+  for (const { pawn, to } of moves) {
+    race.pawns[pawn] = to;
+    trails[pawn].push(to);
+    if (trails[pawn].length > TRAIL_LIMIT) trails[pawn].shift();
+    star.waiting = star.waiting.filter((p) => p !== pawn);
+    if (atStar(race, pawn)) star.waiting.push(pawn);
+  }
+  return { moves, shown: preview(race) };
+}
+
+/** Changes what the regional Events do to the board. Shorter roads can bring the queued star into view, which this returns. */
+export function setEffects(race: Race, effects: RegionEffect[]): boolean {
+  race.board = { ...race.board, effects };
   return preview(race);
 }
 

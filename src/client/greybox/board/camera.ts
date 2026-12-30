@@ -4,6 +4,7 @@ import { LEVERS, type LeverId, type SpaceId } from '../../../shared/board';
 import { clampCameraRect, FULL_CAMERA, type CameraRect } from '../../../shared/camera';
 import { isEncounterStep } from '../../../shared/encounters';
 import type { MatchDecision } from '../../../shared/match';
+import { eventSettled } from '../../../shared/turnEvents';
 import { EV, type CameraFeedMessage, type PlayerId } from '../../../shared/types';
 import { cameraNear, lerpCamera } from '../../board/cameraMath';
 import { along, LEVER_SPOTS, PLATFORM_CENTRE, PLATFORM_RADIUS, road, spot, type Point } from './layout';
@@ -32,6 +33,8 @@ export const leverShot = (lever: LeverId): CameraRect =>
   lever === 'platform'
     ? framing([{ x: PLATFORM_CENTRE.x - PLATFORM_RADIUS, y: PLATFORM_CENTRE.y - PLATFORM_RADIUS }, { x: PLATFORM_CENTRE.x + PLATFORM_RADIUS, y: PLATFORM_CENTRE.y + PLATFORM_RADIUS }, LEVER_SPOTS.platform, spot(LEVERS.platform, 0)])
     : framing([LEVER_SPOTS.bridge, spot('H', 0), spot('b', 0), spot('B', 0)]);
+
+const HUB_SHOT = framing([{ x: PLATFORM_CENTRE.x - PLATFORM_RADIUS, y: PLATFORM_CENTRE.y - PLATFORM_RADIUS }, { x: PLATFORM_CENTRE.x + PLATFORM_RADIUS, y: PLATFORM_CENTRE.y + PLATFORM_RADIUS }]);
 
 /** Every space a road choice leads to, and the fork itself. */
 export const routeShot = (from: SpaceId, options: RouteOption[], quarter: number, least?: number): CameraRect =>
@@ -103,7 +106,17 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     case 'reel':
     case 'nominated':
     case 'exchange':
+    case 'fortune':
+    case 'shopChange':
       return FULL_CAMERA;
+    case 'boosted':
+      return HUB_SHOT;
+    case 'region': {
+      // First the question, and then what changed.
+      if (!event.got || !eventSettled(event, progress)) return FULL_CAMERA;
+      if (event.region === 'hub') return HUB_SHOT;
+      return framing((event.region === 'east' ? ['p58', 'G', 'E'] : ['b', 'p20', 'p22']).map((space) => spot(space, quarter)), 1000);
+    }
     case 'star':
       // First the sale, then the whole board to show where the star went.
       if (event.result === 'bought' && progress > 0.45) return FULL_CAMERA;

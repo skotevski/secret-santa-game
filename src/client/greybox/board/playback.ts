@@ -1,7 +1,9 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { afterPull, initialBoard, START } from '../../../shared/board';
-import type { BoardScene, MatchPublicState } from '../../../shared/match';
-import { eventMs, SETTLE_MS, type TurnEvent } from '../../../shared/turnEvents';
+import { FORTUNE_RULES } from '../../../shared/fortune';
+import type { BoardScene, MatchPublicPawn, MatchPublicState } from '../../../shared/match';
+import { withEffect, withoutTrap } from '../../../shared/regions';
+import { eventMs, eventSettled, SETTLE_MS, type TurnEvent } from '../../../shared/turnEvents';
 
 /** What the board and the scores show. It trails behind the match while a move is being played back. */
 export type Scene = BoardScene;
@@ -47,6 +49,12 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
       return { ...scene, coins: event.changes.reduce((list, c) => add(list, c.team, c.coins), scene.coins) };
     case 'surge':
       return { ...scene, surge: { until: event.until }, star: { ...scene.star, price: event.price } };
+    case 'region':
+      return event.effect ? { ...scene, board: { ...scene.board, effects: withEffect(scene.board.effects, event.effect) } } : scene;
+    case 'charge': {
+      const coins = add(scene.coins, event.team, -event.coins);
+      return { ...scene, coins: event.to === null ? coins : add(coins, event.to, event.coins), board: event.kind === 'trap' ? withoutTrap(scene.board) : scene.board };
+    }
     case 'bounty':
       return { ...scene, bounty: { marked: event.marked, until: event.until } };
     case 'wager':
@@ -61,6 +69,9 @@ export function applyEvent(scene: Scene, event: TurnEvent, pawn: number): Scene 
       return scene;
   }
 }
+
+/** The scene at this point of an event. What a regional Event changes appears once the screens have said which one it is. */
+export const sceneDuring = (scene: Scene, event: TurnEvent | null, progress: number, pawn: number | null): Scene => (event?.type === 'region' && pawn !== null && eventSettled(event, progress) ? applyEvent(scene, event, pawn) : scene);
 
 export interface Playback {
   scene: Scene;
@@ -160,4 +171,25 @@ function itemsLost(event: TurnEvent, pawn: number, mover: number): number {
 
 /** Items a pawn carries, as far as the board has shown them being used up, lost or swapped. */
 export const shownItems = (s: MatchPublicState, { pending }: Playback, pawn: number): number =>
-  s.teams[pawn >> 1].pawns[pawn & 1].items + pending.reduce((n, e) => n + itemsLost(e, pawn, s.turn!.pawn), 0);
+  s.teams[pawn >> 1].pawns[pawn & 1].items + pending.reduce((n, e) => n + itemsLost(e, pawn, s.turn!.pawn), 0) - Number(pawn === s.turn?.pawn && wonItem(pending));
+/** A Lucky wheel that is still to stop on an item, which goes straight into a bag with room for it. */
+const wonItem = (pending: TurnEvent[]): boolean => pending.some((e) => e.type === 'fortune' && e.luck === 'lucky' && e.spun === 'item' && !e.why) && pending.some((e) => e.type === 'gain');
+
+/** What waits for a pawn, without anything a wheel, card or Event has still to show. */
+export function shownPawn(s: MatchPublicState, { pending }: Playback, pawn: number): MatchPublicPawn {
+  const p = s.teams[pawn >> 1].pawns[pawn & 1];
+  const to = pending.reduce((n, e) => n + (e.type === 'steps' && e.pawn === pawn ? e.steps : e.type === 'boosted' && e.pawns.includes(pawn) ? e.steps : 0), 0);
+  return {
+    ...p,
+    bonus: p.bonus - to,
+    slowed: p.slowed && !pending.some((e) => e.type === 'slowed' && e.pawns.includes(pawn)),
+    backwards: p.backwards && !pending.some((e) => e.type === 'backwards' && e.pawn === pawn),
+  };
+}
+/** The same for a team's prices. When two changes cancel out, the one that waited shows until then. */
+export function shownPrices(s: MatchPublicState, { pending }: Playback, team: number): number {
+  const change = pending.find((e) => e.type === 'shopChange' && e.team === team);
+  if (!change || change.type !== 'shopChange') return s.teams[team].shopChange;
+  const wheel = pending.find((e) => e.type === 'fortune');
+  return change.coins || wheel?.type !== 'fortune' ? 0 : wheel.luck === 'lucky' ? FORTUNE_RULES.shop : -FORTUNE_RULES.shop;
+}

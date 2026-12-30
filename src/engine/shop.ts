@@ -1,20 +1,29 @@
-import { isPowerful, ITEM, ITEMS, type ItemId, type ShopId } from '../shared/items';
+import { isPowerful, ITEM, ITEMS, shelfOf, type Counter, type ItemId } from '../shared/items';
 import { pawnLetter, type ShopOffer } from '../shared/match';
+import { costOf } from '../shared/prices';
 import { rule } from './foundation/errors';
 import { acquire, drawFree, holds, isFull, itemStream, transfer } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
 import { ask, bagNote, controllerOf, currentMove, note, otherPawn, seatName, teamName, type MatchState, type Offer, type Play } from './play';
-import { costOf, worthHaving } from './worth';
+import { worthHaving } from './worth';
+
+const coins = (n: number): string => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 
 /** Getting items: shops, Item spaces, and passing them between a team's two pawns. */
 
 // ---------- shops ----------
 
-/** What the shop sells this team, at the price it would pay now. Items that could never be used are held back (Q254). */
-export function offersAt(play: Play, shop: ShopId): ShopOffer[] {
-  const coupon = !!holds(play.inv, currentMove(play).pawn, ITEM.loyaltyCard);
-  return play.inv.shelves[shop]
-    .map(({ id, left }) => ({ item: id, price: costOf(id, coupon), left }))
+/** What the shop or market sells this team, at the price it would pay now. Items that could never be used are held back (Q254). */
+export function offersAt(play: Play, shop: Counter): ShopOffer[] {
+  const { inv } = play;
+  const { pawn, team } = currentMove(play);
+  const coupon = !!holds(inv, pawn, ITEM.loyaltyCard);
+  const terms = { shop, change: inv.shopChange[team] };
+  return inv.shelves[shelfOf(shop)]
+    .map(({ id, left }) => {
+      const price = costOf(id, { ...terms, coupon });
+      return { item: id, price, card: costOf(id, terms) - price, left };
+    })
     .filter(({ item, price }) => worthHaving(play, item, price, shop));
 }
 
@@ -22,14 +31,15 @@ export function canBuy(play: Play, { price, left }: ShopOffer): boolean {
   return left !== 0 && price <= available(play.ledger, currentMove(play).team);
 }
 
-/** Opens the shop beside the next step. Returns whether there is something to decide. */
-export function visitShop(s: MatchState, play: Play, shop: ShopId): boolean {
+/** Opens the shop or market beside the next step. Returns whether there is something to decide. */
+export function visitShop(s: MatchState, play: Play, shop: Counter): boolean {
   const { team } = currentMove(play);
   if (play.inv.missShop[team]) {
-    // A Boss Auction took this one away. Any shop counts, also one that would have had nothing for them.
+    // A Boss Auction took this one away. Any shop counts, also one that would have had nothing for them, and so does the
+    // market (Q398 A). Nobody got to shop, so a change of prices still waits for the next one.
     play.inv.missShop[team] = false;
     play.turn.events.push({ type: 'shop', shop, open: false, missed: true });
-    note(s, `${teamName(s, team)} had to miss the shop`);
+    note(s, `${teamName(s, team)} had to miss the ${shop === 'market' ? 'market' : 'shop'}`);
     return false;
   }
   const open = offersAt(play, shop).some((o) => canBuy(play, o));
@@ -38,24 +48,29 @@ export function visitShop(s: MatchState, play: Play, shop: ShopId): boolean {
   return open;
 }
 
+/** The visit is over. The team got to shop, whether or not it bought anything, so the wheel's change of prices is used up (Q392 A). */
+export function leaveShop(play: Play): void {
+  play.inv.shopChange[currentMove(play).team] = 0;
+}
+
 /**
- * Buys one item. A Loyalty Card is used up and frees its own slot. With a full bag `replace` names the copy to
+ * Buys one item. A Loyalty Card is used up if it saves anything, and frees its own slot. With a full bag `replace` names the copy to
  * throw out. Everything happens together or, if a rule refuses any of it, not at all.
  */
-export function buy(s: MatchState, play: Play, shop: ShopId, id: ItemId, replace: number | null): void {
+export function buy(s: MatchState, play: Play, shop: Counter, id: ItemId, replace: number | null): void {
   const { inv, ledger, turn } = play;
   const { team, pawn } = currentMove(play);
   const offer = offersAt(play, shop).find((o) => o.item === id);
   rule(offer && offer.left !== 0, 'sold_out');
   rule(canBuy(play, offer), 'cannot_afford');
-  const coupon = holds(inv, pawn, ITEM.loyaltyCard);
+  const coupon = offer.card > 0 ? holds(inv, pawn, ITEM.loyaltyCard) : undefined;
   if (coupon) inv.bags[pawn] = inv.bags[pawn].filter((c) => c !== coupon);
   const { uid } = acquire(inv, pawn, id, turn.turnId, replace);
   post(ledger, { id: `buy/${uid}`, reason: 'shop', from: team, amount: offer.price });
-  const shelf = inv.shelves[shop].find((x) => x.id === id)!;
+  const shelf = inv.shelves[shelfOf(shop)].find((x) => x.id === id)!;
   if (shelf.left !== null) shelf.left--;
   turn.events.push({ type: 'buy', item: id, price: offer.price });
-  note(s, `${teamName(s, team)} bought ${ITEMS[id].name} for ${offer.price} coins`);
+  note(s, `${teamName(s, team)} bought ${ITEMS[id].name} for ${coins(offer.price)}`);
   bagNote(play, team, `Bought ${ITEMS[id].name} for pawn ${pawnLetter(pawn)}${coupon ? ' with the Loyalty Card' : ''}`);
 }
 

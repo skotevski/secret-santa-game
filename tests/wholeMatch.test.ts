@@ -3,6 +3,8 @@ import { applyEvent } from '../src/client/greybox/board/playback';
 import { sceneNow } from '../src/engine/play';
 import { CASINO_RULES } from '../src/shared/casino';
 import { ITEM_RULES } from '../src/shared/items';
+import type { TurnEvent } from '../src/shared/turnEvents';
+import { EVENTS, REGION_RULES } from '../src/shared/regions';
 import { anything, ROSTERS, Table } from './table';
 
 const ok = { ok: true };
@@ -11,7 +13,7 @@ const uids = (t: Table) => t.play.inv.bags.flat().map((c) => c.uid);
 
 describe('whole matches', () => {
   const seen: Record<string, number> = {};
-  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo'], [6, false, 'bet-star'], [7, true, 'bet-funds'], [8, false, 'bet-odds'], [9, false, 'bet-duel'], [4, false, 'new-spaces'], [7, true, 'new-spaces'], [10, false, 'new-spaces'], [4, false, 'boss-auction'], [9, true, 'auction-ties'], [5, false, 'chance-rare'], [8, false, 'chance'], [6, false, 'boss-surge'], [6, false, 'boss-bounty']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
+  it.each<[number, boolean, string?]>([...ROSTERS, [5, false, 'star-attacks'], [6, false, 'attacks'], [7, true, 'bags'], [10, false, 'movement'], [6, false, 'casino-stars'], [8, false, 'casino-reveal'], [5, false, 'safety-net'], [6, false, 'duel'], [5, false, 'duel-items'], [8, false, 'duel-items'], [10, false, 'duel-items'], [4, false, 'duel-specials'], [8, false, 'duel-specials'], [4, false, 'duel-items'], [7, true, 'duel-items'], [9, false, 'duel-items'], [6, false, 'duel-items'], [6, false, 'duel-credit'], [4, false, 'solo'], [6, false, 'solo'], [8, false, 'solo'], [10, false, 'solo'], [6, false, 'bet-star'], [7, true, 'bet-funds'], [8, false, 'bet-odds'], [9, false, 'bet-duel'], [4, false, 'new-spaces'], [7, true, 'new-spaces'], [10, false, 'new-spaces'], [4, false, 'boss-auction'], [9, true, 'auction-ties'], [5, false, 'chance-rare'], [8, false, 'chance'], [6, false, 'boss-surge'], [6, false, 'boss-bounty'], [4, false, 'wheels'], [7, true, 'wheels'], [10, false, 'wheels'], [6, false, 'event-all'], [9, true, 'event-all'], [8, false, 'market-prices'], [3, false, 'lucky-twice'], [6, false, 'event-closed-toll']])('stays consistent, private and recoverable whatever is pressed: %i players (trio: %s) %s', (players, trio, scenario) => {
     const t = Table.open(players, { trio, scenario, rounds: scenario ? 6 : 12, seed: players + Number(trio) });
     t.keepBetting = true;
     if (scenario?.includes('auction')) {
@@ -29,6 +31,12 @@ describe('whole matches', () => {
       expect(Math.min(...pub.teams.map((x) => x.stars))).toBeGreaterThanOrEqual(0);
       // Only a Duel brings debt, and never more than ten.
       expect(Math.min(...pub.teams.map((x) => x.coins))).toBeGreaterThanOrEqual(CASINO_RULES.debtFloor);
+      // At most two regional effects of each region, none twice, and none past its time.
+      const { effects } = pub.board!;
+      expect(new Set(effects.map((e) => e.kind)).size).toBe(effects.length);
+      for (const region of ['east', 'west', 'hub'] as const) expect(effects.filter((e) => EVENTS[e.kind].region === region).length).toBeLessThanOrEqual(region === 'hub' ? 0 : REGION_RULES.slots);
+      if (pub.turn) for (const e of effects) expect(e.until).toBeGreaterThanOrEqual(pub.turn.turnId);
+      for (const x of pub.teams) expect([-3, 0, 3]).toContain(x.shopChange);
       // What screens replay always ends where the match really is.
       if (pub.turn) {
         const sorted = (x: ReturnType<typeof sceneNow>) => ({ ...x, board: { ...x.board, locked: [...x.board.locked].sort() } });
@@ -66,10 +74,12 @@ describe('whole matches', () => {
 
   it.each(ROSTERS)('finishes without anyone touching an item: %i players (trio: %s)', (players, trio) => {
     const t = Table.open(players, { trio, rounds: 40, seed: 4 });
-    anything(t, 1, () => {}, false);
-    // Solo challenges still pay with some, and nothing else does.
+    const spins = new Set<number>();
+    const gives = (e: TurnEvent) => (e.type === 'fortune' && e.luck === 'lucky' && e.spun === 'item' && !e.why) || (e.type === 'trickster' && e.got === 'mystery');
+    anything(t, 1, (now) => now.pub.turn?.events.some(gives) && spins.add(now.pub.turn!.turnId), false);
+    // Solo challenges still pay with some, and so do the Lucky wheel and the Trickster, one at a time. Nothing else does.
     const won = t.play.contests.reduce((n, c) => n + (c.type === 'solo' && c.won && c.prize!.kind === 'item' ? c.prize!.amount : 0), 0);
-    expect(t.play.inv.made).toBeLessThanOrEqual(won);
+    expect(t.play.inv.made).toBeLessThanOrEqual(won + spins.size);
     expect(t.play.ledger.entries.some((e) => e.reason === 'shop')).toBe(false);
   }, 30_000);
 

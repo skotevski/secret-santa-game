@@ -4,7 +4,7 @@ import type { BossDecision, MatchPrivateAuction, MatchPublicAuction } from './bo
 import type { CasinoDoor, CasinoGame } from './casino';
 import type { ChanceDecision } from './chance';
 import type { EncounterDecision } from './encounters';
-import type { ItemId, ShopId } from './items';
+import type { Counter, ItemId, ShopId } from './items';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
 
@@ -14,7 +14,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-17',
+  version: 'greybox-18',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -133,7 +133,7 @@ export type MatchDecision =
   | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null; casino: CasinoDoor | null }
   /** Rolled, and may still use an item before walking. */
   | { kind: 'walk' }
-  | { kind: 'shop'; shop: ShopId }
+  | { kind: 'shop'; shop: Counter }
   /** Picking a free item. */
   | { kind: 'item' }
   /** A rival's item, or a trap, is about to take effect. `endsAt` on the match says when time runs out. */
@@ -176,8 +176,10 @@ export interface MatchThreat {
 
 export interface ShopOffer {
   item: ItemId;
-  /** What it costs this team now, after a Loyalty Card. */
+  /** What it costs this team now, after everything that changes prices (Q396 A). */
   price: number;
+  /** What a Loyalty Card takes off that. With 0 the card would save nothing, so buying this doesn't use it up. */
+  card: number;
   /** Null is without limit. */
   left: number | null;
 }
@@ -212,7 +214,8 @@ export type MatchQuestion = { options: string[] } & (
   | { kind: 'lever'; lever: LeverId }
   | { kind: 'route'; from: SpaceId; detour: number | null; casino: CasinoDoor | null }
   | { kind: 'walk' }
-  | { kind: 'shop'; shop: ShopId; offers: ShopOffer[]; coupon: boolean }
+  /** `change` is what the Lucky or Unlucky wheel does to every price of this visit. */
+  | { kind: 'shop'; shop: Counter; offers: ShopOffer[]; coupon: boolean; change: number }
   | { kind: 'item'; items: ItemId[] }
   | { kind: 'defend'; threat: MatchThreat }
   /** A teammate wants to pass this on, and the bag it would go into is full. */
@@ -312,7 +315,7 @@ export interface MatchPublicPawn {
   detour: number | null;
   /** The pawn that gets up to three steps of its next roll: a rival's, or the team's own other one (Borrowed Time). */
   drain: number | null;
-  /** A Boss Auction caps its next roll. */
+  /** A Boss Auction or the Unlucky wheel caps its next roll. */
   slowed: boolean;
   /** The Trickster turns its next roll around. */
   backwards: boolean;
@@ -346,6 +349,8 @@ export interface MatchPublicTeam {
   pawns: MatchPublicPawn[];
   /** It has to walk past the next shop. */
   missesShop: boolean;
+  /** What the Lucky or Unlucky wheel does to every price at its next shop. */
+  shopChange: number;
   /** Members in the order they take turns. Empty until the opening rolls are done. */
   controllers: PlayerId[];
   /** Pawns in the order they move, starting in round 1. Empty until the opening rolls are done. */
@@ -421,6 +426,8 @@ export interface MatchPublicState {
     /** Steps this roll is worth, after every item and effect. */
     roll: number | null;
     stepsLeft: number;
+    /** The roll that is waited for is the extra one from the Lucky wheel. No item can change it. */
+    again: boolean;
     /** How things stood when the turn began. Playing `events` on it gives how they stand now. */
     before: BoardScene;
     /** Everything that has happened this turn, in order. */

@@ -6,9 +6,10 @@ import type { TurnEvent } from '../../../shared/turnEvents';
 import { sfx } from '../../audio';
 import { useReducedMotion } from '../../board/useBoardAnimation';
 import { isOnline } from '../parts';
+import { RunningEvents } from '../Fortunes';
 import { Board, type RouteOption } from './Board';
 import { shotFor, useTvCamera } from './camera';
-import { usePlayback, type Playback, type Scene } from './playback';
+import { sceneDuring, usePlayback, type Playback, type Scene } from './playback';
 
 /** The roads out of a fork, numbered from the left-hand end of the list the rules give. */
 export const routeOptions = (scene: Scene, from: SpaceId, exits: SpaceId[], stepsLeft: number): RouteOption[] =>
@@ -17,9 +18,12 @@ export const routeOptions = (scene: Scene, from: SpaceId, exits: SpaceId[], step
 /** Steps still to walk at this point of the playback. Null before the roll has been shown. */
 export function stepsLeftIn(done: TurnEvent[]): number | null {
   // An item can change the roll before the first step, and Reverse Gear can run out of path.
-  const roll = done.flatMap((e) => (e.type === 'roll' ? [e.total] : [])).at(-1);
-  if (roll === undefined) return null;
-  return done.some((e) => e.type === 'land') ? 0 : roll - done.filter((e) => e.type === 'step' || e.type === 'back').length;
+  const last = done.map((e) => e.type).lastIndexOf('roll');
+  const roll = done[last];
+  if (roll?.type !== 'roll') return null;
+  // An extra roll starts a second walk.
+  const since = done.slice(last);
+  return since.some((e) => e.type === 'land') ? 0 : roll.total - since.filter((e) => e.type === 'step' || e.type === 'back').length;
 }
 
 export function useTvBoard(s: MatchPublicState) {
@@ -51,6 +55,7 @@ export function TvBoard({ s, play, reduced, getSocket }: { s: MatchPublicState; 
         lever={choice?.kind === 'lever' ? choice.lever : null}
         routes={choice?.kind === 'route' ? { from: choice.from, options, chosen: null } : taken}
       />
+      <RunningEvents s={s} effects={sceneDuring(scene, event, play.progress, turn?.pawn ?? null).board.effects} />
       {camera.looking && (
         <p className="gb-looking" data-testid="looking">
           {camera.looking} is looking around

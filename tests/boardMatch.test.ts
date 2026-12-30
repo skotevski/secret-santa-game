@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { towardsStar } from '../scripts/steer';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { gameStream, planGames, settleGame } from '../src/engine/foundation/games';
@@ -18,7 +18,7 @@ const study = require('../docs/round-39/historical.cjs')(40);
 const { run } = require('../docs/round-39/match.cjs');
 const { scheduleGames } = require('../docs/round-39/competition.cjs');
 
-/** That study only moves pawns, so while it is replayed the Boss, the Trickster and Chance leave everything where it is. */
+/** That study only moves pawns, so while it is replayed the Boss, the Trickster, Chance, the wheels and the Events leave everything where it is. */
 const still = vi.hoisted(() => ({ on: false }));
 vi.mock('../src/engine/boss', async (real) => {
   const boss = await real<typeof import('../src/engine/boss')>();
@@ -31,6 +31,14 @@ vi.mock('../src/engine/trickster', async (real) => {
 vi.mock('../src/engine/chance', async (real) => {
   const chance = await real<typeof import('../src/engine/chance')>();
   return { ...chance, startChance: (...a: Parameters<typeof chance.startChance>) => (still.on ? undefined : chance.startChance(...a)) };
+});
+vi.mock('../src/engine/fortune', async (real) => {
+  const fortune = await real<typeof import('../src/engine/fortune')>();
+  return { ...fortune, spinFortune: (...a: Parameters<typeof fortune.spinFortune>) => (still.on ? undefined : fortune.spinFortune(...a)) };
+});
+vi.mock('../src/engine/regions', async (real) => {
+  const regions = await real<typeof import('../src/engine/regions')>();
+  return { ...regions, startEvent: (...a: Parameters<typeof regions.startEvent>) => (still.on ? undefined : regions.startEvent(...a)) };
 });
 
 describe('the live match against the verified study', () => {
@@ -163,16 +171,41 @@ describe('settling a move', () => {
     }
   });
 
-  it('spaces for later stages do nothing yet', () => {
-    for (const space of SPACES.filter((s) => !['blue', 'red', 'item', 'duel', 'solo', 'boss', 'trickster', 'chance'].includes(kindOf(s)))) {
-      const t = setUp({ at: into(space), face: 1 });
+  it('landing on any of the 84 spaces does what its kind promises', () => {
+    const seen: Record<string, number> = {};
+    for (const space of SPACES) {
+      const t = setUp({ at: into(space), face: 1, cash: 20, star: space === 't7' ? 't0' : 't7' });
       t.roll();
-      if (t.pub.choice?.kind === 'route') t.answer(space);
-      if (t.pub.choice?.kind === 'shop') t.answer('leave');
-      expect(t.events.at(-1), space).toEqual({ type: 'land', space, kind: kindOf(space), coins: 0, item: null });
-      expect(t.pub).toMatchObject({ phase: 'handoff' });
-      expect(t.pub.teams.map((x) => x.coins)).toEqual([15, 15]);
+      // The way to p29 leads past the casino, where it takes a bet to get on.
+      while (t.pub.choice && !t.events.some((e) => e.type === 'land')) {
+        const { kind } = t.pub.choice;
+        if (kind === 'route') t.answer(space);
+        else if (kind === 'shop') t.answer('leave');
+        else if (kind === 'lever') t.answer('pass');
+        else t.step();
+      }
+      const kind = kindOf(space);
+      const from = t.events.findIndex((e) => e.type === 'land');
+      const coins = { blue: 3, red: -3 }[kind as string] ?? 0;
+      expect(t.events[from], space).toEqual({ type: 'land', space, kind, coins, item: null });
+      const [next] = t.events.slice(from + 1);
+      const begun: Record<string, unknown> = {
+        blue: !next,
+        red: !next,
+        item: t.pub.choice?.kind === 'item',
+        duel: t.play.contests.at(-1)?.type === 'duel',
+        solo: t.play.contests.at(-1)?.type === 'solo',
+        boss: !!t.play.boss,
+        trickster: next?.type === 'trickster',
+        chance: t.pub.choice?.kind === 'reel',
+        lucky: next?.type === 'fortune' && next.luck === 'lucky',
+        unlucky: next?.type === 'fortune' && next.luck === 'unlucky',
+        event: next?.type === 'region',
+      };
+      expect(begun[kind], `${space} is ${kind}`).toBe(true);
+      seen[kind] = (seen[kind] ?? 0) + 1;
     }
+    expect(seen).toEqual({ blue: 51, red: 10, lucky: 5, unlucky: 3, item: 4, event: 3, duel: 2, chance: 2, boss: 1, trickster: 1, solo: 2 });
   });
 });
 
@@ -226,12 +259,15 @@ describe('early arrivals', () => {
 
 describe('levers', () => {
   it('stops at a lever, turns the platform once, locks it for everyone and keeps the steps', () => {
+    // Two steps on is an Event space, where the last step would end. This is about the lever, so nothing may happen there.
+    still.on = true;
+    onTestFinished(() => void (still.on = false));
     const t = setUp({ at: 'p16', face: 3, star: 't7' }).with((play) => (play.race.pawns[3 - play.opening.teams[play.opening.order[0]].pawns[0]] = 'p60'));
     t.roll();
     expect(t.pub).toMatchObject({ choice: { kind: 'lever', lever: 'platform', options: ['pull', 'pass'] }, turn: { stepsLeft: 2 } });
     const choiceId = idOf(t.play);
     t.answer('pull');
-    expect(t.pub.board).toEqual({ quarter: 1, bridgeReversed: false, locked: ['platform'] });
+    expect(t.pub.board).toEqual({ quarter: 1, bridgeReversed: false, locked: ['platform'], effects: [] });
     expect(t.try(t.mover, { type: 'answer', choiceId, option: 'pull' })).toEqual({ ok: false, error: 'stale' });
     expect(t.pub.phase).toBe('handoff');
     expect(t.events.flatMap((e) => (e.type === 'step' ? [e.to] : []))).toEqual(['p17', 't2', 'p19']);

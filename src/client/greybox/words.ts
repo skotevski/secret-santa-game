@@ -2,12 +2,14 @@ import { KINDS, LEVER_NAMES, routeName, STOP_NAMES } from '../../shared/board';
 import { AUCTION_RULES, BOSS_CARDS, BOSS_RULES, PENALTIES } from '../../shared/boss';
 import { CASINO_GAMES, type CasinoDoor } from '../../shared/casino';
 import { EXCHANGES } from '../../shared/chance';
+import { FORTUNE_RULES, FORTUNES, WHY_NOT } from '../../shared/fortune';
 import { SKILLS, type Bet, type Outcome } from '../../shared/betting';
 import type { Contest, Side, SoloPrize, Stake } from '../../shared/encounters';
 import { ITEM, ITEM_RULES, ITEMS, type ItemId, type ItemType } from '../../shared/items';
 import { pawnLetter, type MatchDecision, type MatchPublicState, type MatchThreat } from '../../shared/match';
+import { EVENTS, REGION_NAMES, REGION_RULES, type RegionEffect } from '../../shared/regions';
 import { TRICKS } from '../../shared/trickster';
-import type { Cause, TurnEvent } from '../../shared/turnEvents';
+import { EVENT_STOPS, eventSettled, type Cause, type TurnEvent } from '../../shared/turnEvents';
 import { joinNames, nameOf } from './parts';
 
 /** What the TV and the phones say about items, shops and decisions, so both use the same words. */
@@ -17,7 +19,7 @@ export const TYPE_TEXT: Record<ItemType, string> = { active: 'You use it', passi
 export const itemName = (id: ItemId | null): string => (id === null ? 'an item' : ITEMS[id].name);
 /** What moved coins or stars, in words. */
 export const causeName = (why: Cause): string =>
-  typeof why === 'number' ? itemName(why) : { duel: 'a Duel', solo: 'a Solo challenge', boss: 'the Boss', bounty: 'the bounty', auction: 'the Boss Auction', trickster: 'the Trickster', chance: 'Chance' }[why];
+  typeof why === 'number' ? itemName(why) : { duel: 'a Duel', solo: 'a Solo challenge', boss: 'the Boss', bounty: 'the bounty', auction: 'the Boss Auction', trickster: 'the Trickster', chance: 'Chance', lucky: 'the Lucky wheel', unlucky: 'the Unlucky wheel', event: 'an Event' }[why];
 export const pawnName = (s: MatchPublicState, pawn: number): string => `${s.teams[pawn >> 1].name}’s pawn ${pawnLetter(pawn)}`;
 /** With a real minus sign, since a team can owe coins. */
 export const signless = (n: number): string => (n < 0 ? `−${-n}` : String(n));
@@ -116,7 +118,7 @@ export function rollText({ face, bonus, capped, total, taken = 0, lent, slowed }
   const cut = slowed && !capped && face + bonus > AUCTION_RULES.cap;
   if (!bonus && !capped && !cut) return String(total);
   const sum = bonus ? `${face} ${bonus < 0 ? '−' : '+'} ${Math.abs(bonus)}` : String(face);
-  return `${sum} = ${total}${capped ? ' (Tripwire: 3 at most)' : cut ? ' (Boss Auction: 3 at most)' : face + bonus < 1 ? ' (always at least 1)' : ''}`;
+  return `${sum} = ${total}${capped ? ' (Tripwire: 3 at most)' : cut ? ' (slowed down: 3 at most)' : face + bonus < 1 ? ' (always at least 1)' : ''}`;
 }
 
 /** What an attack would do, said to whoever watches. */
@@ -150,6 +152,7 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
   const team = s.teams[s.turn!.team].name;
   switch (event.type) {
     case 'roll':
+      if (event.again) return `${who} rolls again: ${rollText(event)}`;
       return event.item === null ? `${who} rolled ${rollText(event)}` : `${itemName(event.item)} makes it ${rollText(event)}`;
     case 'step':
       return `${who} rolled ${s.turn!.roll}`;
@@ -166,6 +169,9 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       if (event.kind === 'boss') return 'The Boss is waiting!';
       if (event.kind === 'trickster') return 'The Trickster grins…';
       if (event.kind === 'chance') return 'Chance!';
+      if (event.kind === 'lucky') return 'Lucky space!';
+      if (event.kind === 'unlucky') return 'Unlucky space…';
+      if (event.kind === 'event') return 'Event space!';
       return event.kind === 'item' ? 'Item space: a free item!' : `${KINDS[event.kind].name} space: nothing happens yet`;
     case 'lever':
       return event.team !== undefined ? `${s.teams[event.team].name} pulls the ${LEVER_NAMES[event.lever].name}!` : event.pulled ? `${who} pulls the ${LEVER_NAMES[event.lever].name}!` : `${who} leaves the lever`;
@@ -199,6 +205,9 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
     case 'coins': {
       const [first, second] = event.changes;
       const n = Math.abs(first.coins);
+      if (event.why === 'lucky') return second ? `${s.teams[first.team].name} collects ${coinsText(n)} from its rivals!` : `${s.teams[first.team].name} gains ${coinsText(n)}!`;
+      if (event.why === 'unlucky') return second ? `${s.teams[first.team].name} gives every rival ${coinsText(second.coins)}` : n ? `${s.teams[first.team].name} loses ${coinsText(n)}` : `${s.teams[first.team].name} loses nothing`;
+      if (event.why === 'event') return second ? `The bank shares out ${coinsText(REGION_RULES.shared)}!` : `The bank gives ${s.teams[first.team].name} ${coinsText(n)}!`;
       if (event.why === 'bounty') return `Bounty! ${s.teams[first.team].name} collects ${coinsText(n)}`;
       if (event.why === 'auction' || (event.why === 'boss' && (event.changes.length > 2 || first.coins * (second?.coins ?? 1) > 0))) {
         if (!second) return `${s.teams[first.team].name} loses ${coinsText(n)}`;
@@ -228,6 +237,7 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       return `${s.teams[event.to >> 1].name} takes ${itemName(event.item)} from ${pawnName(s, event.from)}`;
     case 'warp':
       if (event.by === 'boss') return 'Every pawn is somewhere else!';
+      if (event.by === 'walkway') return 'Everyone on the platform moves one step on';
       if (event.by) return `${pawnName(s, event.moves[0].pawn)} and ${pawnName(s, event.moves[1].pawn)} swap places`;
       return event.item === ITEM.gust ? `${pawnName(s, event.moves[0].pawn)} is blown ${event.path.length} ${event.path.length === 1 ? 'step' : 'steps'} back` : event.item === ITEM.portal ? `${who} jumps through the Portal` : 'They swap places';
     case 'signal':
@@ -291,7 +301,7 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
     case 'drained':
       return `${pawnName(s, event.to)} gets ${stepsText(event.steps)} of this roll`;
     case 'steps':
-      return `${pawnName(s, event.pawn)} gets ${stepsText(event.steps)} on its next roll`;
+      return event.steps < 0 ? `${pawnName(s, event.pawn)} loses ${stepsText(-event.steps)} on its next roll` : `${pawnName(s, event.pawn)} gets ${stepsText(event.steps)} on its next roll`;
     case 'boss':
       return `The Boss deals ${event.cards} cards to ${who}`;
     case 'bossShown':
@@ -346,6 +356,20 @@ export function eventText(s: MatchPublicState, event: TurnEvent): string {
       return event.got === null ? 'They have nothing to exchange' : `Impossible! So it is: ${EXCHANGES[event.got].name}`;
     case 'fizzle':
       return FIZZLES[event.card] ?? 'Nothing happens';
+    case 'fortune':
+      return `${FORTUNES[event.spun][event.luck].name}${event.why ? '? Not possible!' : '!'}`;
+    case 'shopChange':
+      if (!event.coins) return `${s.teams[event.team].name} is back to normal prices`;
+      return `${s.teams[event.team].name}: everything costs ${coinsText(Math.abs(event.coins))} ${event.coins < 0 ? 'less' : 'more'} at its next shop`;
+    case 'region':
+      return event.got ? `${EVENTS[event.got].name}!` : 'Nothing changes here any more';
+    case 'boosted':
+      return `Everyone on the platform: +${event.steps} next roll`;
+    case 'charge': {
+      const by = s.teams[event.team].name;
+      if (!event.coins) return `${by} has no coins ${event.kind === 'toll' ? 'for the toll' : 'to lose in the path trap'}`;
+      return event.kind === 'toll' ? `Toll gate: ${by} pays ${s.teams[event.to!].name} ${coinsText(event.coins)}` : `Path trap! ${by} loses ${coinsText(event.coins)}`;
+    }
   }
   return '';
 }
@@ -362,6 +386,8 @@ const FIZZLES: Partial<Record<keyof typeof BOSS_CARDS, string>> = {
 
 /** How far through its time each stop of the Trickster's wheel is: the only one, or the first and second. */
 export const WHEEL_STOPS = { once: 0.6, again: 0.4, second: 0.8 };
+/** The same for a Lucky or Unlucky wheel, which takes longer over something that can't happen. */
+export const fortuneStop = ({ why }: { why: unknown }): number => (why ? 0.43 : 0.6);
 
 /** What an event says while it is still being shown, so that a wheel or a toss is not given away before it stops. */
 export function liveText(s: MatchPublicState, event: TurnEvent, progress: number): string {
@@ -369,6 +395,11 @@ export function liveText(s: MatchPublicState, event: TurnEvent, progress: number
     const again = event.got !== null && event.got !== event.spun;
     if (progress < (again ? WHEEL_STOPS.again : WHEEL_STOPS.once)) return 'The Trickster spins the wheel…';
     if (again && progress < WHEEL_STOPS.second) return `${TRICKS[event.spun].name}? Impossible! Once more…`;
+  }
+  if (event.type === 'fortune' && progress < fortuneStop(event)) return `${s.teams[s.turn!.team].name} spins the ${event.luck === 'lucky' ? 'Lucky' : 'Unlucky'} wheel…`;
+  if (event.type === 'region' && !eventSettled(event, progress)) {
+    if (event.got === event.spun || progress < EVENT_STOPS.again) return `Event! What happens at ${REGION_NAMES[event.region]}?`;
+    return `${EVENTS[event.spun].name}? That would change nothing now…`;
   }
   if (event.type === 'tosses' && progress < 0.75) return `Tied for the lowest bid: ${teamsText(s, event.tosses[0].tied.map((team) => ({ team })))}`;
   return eventText(s, event);
@@ -410,6 +441,20 @@ export function detailText(s: MatchPublicState, event: TurnEvent, progress = 1):
       return 'It picks the other team.';
     case 'exchange':
       return event.got === null ? 'Both teams look at each other’s empty pockets, and leave.' : exchangeText(s, event.got, event.deal.from, event.deal.to);
+    case 'fortune':
+      if (progress < fortuneStop(event)) return null;
+      if (!event.why) return FORTUNES[event.spun][event.luck].text;
+      return `${WHY_NOT[event.why]}. ${event.luck === 'lucky' ? `So it is ${coinsText(FORTUNE_RULES.instead)} instead!` : `So it costs up to ${coinsText(FORTUNE_RULES.instead)} instead.`}`;
+    case 'shopChange':
+      return event.coins ? 'Any shop or the market counts. It is used up there, even if they buy nothing.' : 'The sale and the higher prices cancel each other out.';
+    case 'region': {
+      if (!eventSettled(event, progress)) return null;
+      const { got, effect, dropped } = event;
+      if (!got) return 'With so few turns left, none of the three could make a difference to anyone.';
+      return `${effect ? effectText(s, effect) : EVENTS[got].text}${effect ? ` It lasts ${EVENTS[got].rounds} rounds.` : ''}${dropped ? ` Only two fit here, so ${EVENTS[dropped].name} is over.` : ''}`;
+    }
+    case 'charge':
+      return event.kind === 'trap' ? 'The trap is used up.' : null;
     default:
       return null;
   }
@@ -425,6 +470,14 @@ export function exchangeText(s: MatchPublicState, exchange: number, from: number
   return [`${a} gives ${b} up to 10 coins.`, `${a} gives ${b} half of its coins.`, `${both} swap their coins. A debt stays where it is.`, `${a} gives ${b} one random item.`, `${both} swap everything they carry.`, `${a} gives ${b} a star.`, `${both} swap all of their stars!`][exchange];
 }
 
+/** What an Event that is running does, with the name of the team it belongs to. */
+export function effectText(s: MatchPublicState, { kind, team }: RegionEffect): string {
+  const by = s.teams[team].name;
+  if (kind === 'toll') return `Rivals pay ${by} up to ${coinsText(REGION_RULES.toll)} each time they take the road straight on west.`;
+  if (kind === 'trap') return `The first rival of ${by} to step on it, before the west shop, loses up to ${coinsText(REGION_RULES.trap)}.`;
+  return EVENTS[kind].text;
+}
+
 /** How long an effect still lasts: through turn `until`, counted from the end of the turn that is on. */
 export function leftText(s: MatchPublicState, until: number): string {
   const width = s.teams.length;
@@ -435,12 +488,12 @@ export function leftText(s: MatchPublicState, until: number): string {
 }
 
 /** What is waiting for a pawn, in a few words each. Everyone may see these. */
-export function pawnEffects(s: MatchPublicState, pawn: number): string[] {
-  const { bonus, tripwire, detour, drain, slowed, backwards } = s.teams[pawn >> 1].pawns[pawn & 1];
+export function pawnEffects(s: MatchPublicState, pawn: number, now = s.teams[pawn >> 1].pawns[pawn & 1]): string[] {
+  const { bonus, tripwire, detour, drain, slowed, backwards } = now;
   return [
     ...(bonus ? [`${bonus > 0 ? '+' : '−'}${Math.abs(bonus)} next roll`] : []),
     ...(tripwire ? ['Tripwire: next roll 3 at most'] : []),
-    ...(slowed ? [`Boss Auction: next roll ${AUCTION_RULES.cap} at most`] : []),
+    ...(slowed ? [`Slowed down: next roll ${AUCTION_RULES.cap} at most`] : []),
     ...(backwards ? ['Trickster: next roll goes backwards'] : []),
     ...(drain !== null ? [`${drain >> 1 === pawn >> 1 ? 'Borrowed Time' : 'Lost in a Duel'}: up to 3 steps of the next roll go to ${pawnName(s, drain)}`] : []),
     ...(detour !== null ? [`Detour: ${s.teams[detour].name} picks the next road`] : []),

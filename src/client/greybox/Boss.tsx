@@ -307,6 +307,10 @@ export function ownPart(s: MatchPublicState, me: MatchPrivateState, event: TurnE
       const named = event.named.filter((x) => x.pawn >> 1 === own).map((x) => itemName(x.item));
       return event.pawns.flat().some((p) => p >> 1 === own) ? `Look at your items below.${named.length ? ` You got ${joinNames(named)}.` : ''}` : null;
     }
+    case 'charge':
+      return event.to === own ? `Your team gets ${coinsText(event.coins)}.` : null;
+    case 'boosted':
+      return event.pawns.some((p) => p >> 1 === own) ? 'Your team is on it!' : null;
     case 'purge':
       return event.pawns.some((p) => p >> 1 === own) ? 'Look at your items below.' : 'Your team lost nothing.';
     default:

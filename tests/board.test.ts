@@ -38,7 +38,7 @@ const require = createRequire(import.meta.url);
 const study = require('../docs/round-39/historical.cjs')(40);
 const { run } = require('../docs/round-39/match.cjs');
 
-const boards: BoardState[] = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed) => ({ quarter, bridgeReversed, locked: [] })));
+const boards: BoardState[] = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed) => ({ quarter, bridgeReversed, locked: [], effects: [] })));
 const maskOf = (b: BoardState) => (b.quarter % 2) | (b.bridgeReversed ? 2 : 0);
 
 /**

@@ -1,14 +1,14 @@
 import { memo, type ReactNode, type Ref } from 'react';
 import {
   exitsFrom,
-  kindOf,
+  kindNow,
   LEVERS,
   onPlatform,
   PLATFORM,
   SPACES,
   START,
-  STOPS,
   STOP_NAMES,
+  stopsNow,
   type BoardState,
   type LeverId,
   type LookAhead,
@@ -17,10 +17,11 @@ import {
 } from '../../../shared/board';
 import { FULL_CAMERA } from '../../../shared/camera';
 import type { MatchPublicTeam } from '../../../shared/match';
+import { GATE, LUCKY_STRETCH, REGION_RULES, TRAP_AT, type LastingEvent, type RegionEffect } from '../../../shared/regions';
 import type { TurnEvent } from '../../../shared/turnEvents';
 import { Mark } from '../parts';
-import { along, curvePath, LEVER_SPOTS, PLATFORM_CENTRE, PLATFORM_RADIUS, road, roads, SIGNS, SPACE_R, spot, type Curve, type Point, type Road } from './layout';
-import { applyEvent, type Scene } from './playback';
+import { along, curvePath, EFFECT_SPOTS, LEVER_SPOTS, PLATFORM_CENTRE, PLATFORM_RADIUS, road, roads, SIGNS, SPACE_R, spot, type Curve, type Point, type Road } from './layout';
+import { applyEvent, sceneDuring, type Scene } from './playback';
 
 const STAR = 'M 0 -50 L 14 -18 L 48 -15 L 22 8 L 30 41 L 0 23 L -30 41 L -22 8 L -48 -15 L -14 -18 Z';
 
@@ -37,12 +38,14 @@ const ICONS: Partial<Record<SpaceKind, ReactNode>> = {
 };
 const LETTERS: Partial<Record<SpaceKind, string>> = { event: '!', chance: '?' };
 
-function Space({ id, at, doubled }: { id: SpaceId; at: Point; doubled: boolean }) {
-  const kind = kindOf(id);
+function Space({ id, at, doubled, board }: { id: SpaceId; at: Point; doubled: boolean; board: BoardState }) {
+  const kind = kindNow(board, id);
+  const changed = LUCKY_STRETCH.includes(id) && kind === 'lucky';
   const coins = doubled ? 6 : 3;
   const text = kind === 'blue' ? `+${coins}` : kind === 'red' ? `−${coins}` : LETTERS[kind];
   return (
-    <g transform={`translate(${at.x} ${at.y})`} className={`gbb-space ${kind}`} data-space={id}>
+    <g transform={`translate(${at.x} ${at.y})`} className={`gbb-space ${kind}`} data-space={id} data-kind={kind}>
+      {changed && <circle r={SPACE_R + 8} className="changed" />}
       <circle r={SPACE_R} />
       {text ? (
         <text y={kind === 'blue' || kind === 'red' ? 8 : 12} className={kind === 'blue' || kind === 'red' ? 'coins' : ''}>
@@ -78,39 +81,84 @@ function Roads({ list, quarters, className }: { list: Road[]; quarters: number; 
 function Sign({ id }: { id: keyof typeof SIGNS }) {
   const { at, sign } = SIGNS[id];
   const casino = id === 'casino';
+  const market = id === 'market';
   return (
-    <g className={`gbb-sign${casino ? ' casino' : ''}`} data-stop={id}>
+    <g className={`gbb-sign${casino ? ' casino' : market ? ' now' : ''}`} data-stop={id}>
       <path d={`M ${at.x} ${at.y} L ${sign.x} ${sign.y}`} />
       <circle cx={at.x} cy={at.y} r={8} />
       <rect x={sign.x - 50} y={sign.y - 17} width={100} height={34} rx={8} />
       <text x={sign.x} y={sign.y + 7}>
-        {casino ? 'CASINO' : 'SHOP'}
+        {casino ? 'CASINO' : market ? 'MARKET' : 'SHOP'}
       </text>
       <title>{STOP_NAMES[id]}</title>
     </g>
   );
 }
 
-/** Everything that only changes when a lever is pulled. Kept apart so moving pawns don't redraw it. */
-const Ground = memo(function Ground({ quarter, bridgeReversed, turning, doubled, glow }: { quarter: number; bridgeReversed: boolean; turning: number; doubled: boolean; glow: string }) {
-  const board: BoardState = { quarter, bridgeReversed, locked: [] };
-  const { ground, platform, bridge } = roads(board);
+/** What regional Events have put on the board for a while. A gate and a trap show whose they are. */
+function Effects({ effects, teams, quarters }: { effects: readonly RegionEffect[]; teams: BoardProps['teams']; quarters: number }) {
+  const on = (kind: LastingEvent) => effects.find((e) => e.kind === kind);
+  const [closed, toll, trap, express] = [on('closed'), on('toll'), on('trap'), on('express')];
+  const sign = (kind: LastingEvent, { x, y }: Point, text: string, owner?: number) => (
+    <g className={`gbb-sign now ${kind}`} transform={`translate(${x} ${y})`} data-testid={`on-board-${kind}`} data-team={owner}>
+      <rect x={owner === undefined ? -52 : -64} y={-17} width={owner === undefined ? 104 : 128} height={34} rx={8} />
+      <text x={owner === undefined ? 0 : 17} y={7}>
+        {text}
+      </text>
+      {owner !== undefined && (
+        <g transform="translate(-44 0)">
+          <circle r={19} className="plate" />
+          <Mark team={teams[owner]} />
+        </g>
+      )}
+    </g>
+  );
+  const at = spot(TRAP_AT, quarters);
+  return (
+    <>
+      {closed && (
+        <g className="gbb-shut" data-testid="gate-shut">
+          <path d={curvePath([road(GATE.from, GATE.to, 0)])} />
+        </g>
+      )}
+      {express && sign('express', EFFECT_SPOTS.express, 'EXPRESS')}
+      {closed && sign('closed', EFFECT_SPOTS.closed, 'CLOSED')}
+      {toll && sign('toll', EFFECT_SPOTS.toll, `TOLL ${REGION_RULES.toll}`, toll.team)}
+      {trap && (
+        <g className="gbb-trap" transform={`translate(${at.x} ${at.y})`} data-testid="on-board-trap" data-team={trap.team}>
+          <circle r={SPACE_R + 9} />
+          <g transform="translate(-40 34)">
+            <circle r={19} className="plate" />
+            <Mark team={teams[trap.team]} />
+          </g>
+        </g>
+      )}
+    </>
+  );
+}
+
+/** Everything that only changes when a lever is pulled or an Event changes the roads. Kept apart so moving pawns don't redraw it. */
+const Ground = memo(function Ground({ quarter, bridgeReversed, turning, doubled, glow, running }: { quarter: number; bridgeReversed: boolean; turning: number; doubled: boolean; glow: string; running: string }) {
+  // Only which Events run matters here, and never whose they are.
+  const board: BoardState = { quarter, bridgeReversed, locked: [], effects: running ? running.split(' ').map((kind) => ({ kind: kind as LastingEvent, team: 0, until: 0 })) : [] };
+  const { ground, express, platform, bridge } = roads(board);
   const quarters = quarter + turning;
   const onBridge = bridge.flatMap((r) => [r.from, r.to]);
-  const spaces = (list: readonly SpaceId[]) => list.map((id) => <Space key={id} id={id} at={spot(id, quarters)} doubled={doubled} />);
+  const spaces = (list: readonly SpaceId[]) => list.map((id) => <Space key={id} id={id} at={spot(id, quarters)} doubled={doubled} board={board} />);
   return (
     <>
       <circle cx={PLATFORM_CENTRE.x} cy={PLATFORM_CENTRE.y} r={PLATFORM_RADIUS} className="gbb-platform" />
       <circle cx={PLATFORM_CENTRE.x} cy={PLATFORM_CENTRE.y} r={PLATFORM_RADIUS - 13} className="gbb-platform-teeth" transform={`rotate(${quarters * 90} ${PLATFORM_CENTRE.x} ${PLATFORM_CENTRE.y})`} />
       {glow && <path d={glow} className="gbb-glow" data-testid="glow" />}
       <Roads list={ground} quarters={quarter} className="ground" />
+      <Roads list={express} quarters={quarter} className="express" />
       <Roads list={platform} quarters={quarters} className="platform" />
       {spaces(SPACES.filter((s) => !onPlatform(s) && !onBridge.includes(s)))}
       {spaces(PLATFORM)}
       <Roads list={bridge} quarters={0} className="bridge" />
       {spaces([...new Set(onBridge)])}
-      {STOPS.map((stop) => (
-        <Sign key={stop.id} id={stop.id} />
+      {[...new Set(stopsNow(board).map((stop) => stop.id))].map((id) => (
+        <Sign key={id} id={id} />
       ))}
     </>
   );
@@ -212,7 +260,7 @@ interface BoardProps {
 }
 
 export function Board({ scene, teams, doubled, active, event = null, progress = 0, routes, lever, svgRef, viewBox, children }: BoardProps) {
-  const { board, star } = scene;
+  const { board, star } = sceneDuring(scene, event, progress, active);
   const pulling = event?.type === 'lever' && event.pulled ? event.lever : null;
   const ease = progress * progress * (3 - 2 * progress);
   // The lever moves first, and then the platform turns.
@@ -236,7 +284,8 @@ export function Board({ scene, teams, doubled, active, event = null, progress = 
   const sold = event?.type === 'star' && event.result === 'bought';
   return (
     <svg ref={svgRef} className="gbb" viewBox={viewBox ?? `0 0 ${FULL_CAMERA.w} ${FULL_CAMERA.h}`} role="img" aria-label="Game board" data-testid="board" data-quarter={board.quarter} data-bridge={board.bridgeReversed ? 'reversed' : 'forward'}>
-      <Ground quarter={board.quarter} bridgeReversed={board.bridgeReversed !== flipped} turning={turning} doubled={doubled} glow={glow} />
+      <Ground quarter={board.quarter} bridgeReversed={board.bridgeReversed !== flipped} turning={turning} doubled={doubled} glow={glow} running={board.effects.map((e) => e.kind).join(' ')} />
+      <Effects effects={board.effects} teams={teams} quarters={quarters} />
       {(Object.keys(LEVERS) as LeverId[]).map((id) => (
         <Lever key={id} id={id} scene={scene} pull={pulling === id ? smoothstep(progress / 0.3) : 0} />
       ))}

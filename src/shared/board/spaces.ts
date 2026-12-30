@@ -27,6 +27,7 @@ const SPECIAL: Record<Exclude<SpaceKind, 'blue'>, SpaceId[]> = {
 const kinds = new Map<SpaceId, SpaceKind>();
 for (const [kind, ids] of Object.entries(SPECIAL)) for (const id of ids) kinds.set(id, kind as SpaceKind);
 
+/** What a space is on the approved board. A Lucky stretch changes two for a while: see `kindNow` in `topology.ts`. */
 export const kindOf = (space: SpaceId): SpaceKind => kinds.get(space) ?? 'blue';
 
 export const START: SpaceId = 'start';
@@ -43,7 +44,7 @@ export const leverAt = (space: SpaceId): LeverId | null =>
 
 /** Shops and the casino sit between two spaces, so passing them costs no step. */
 export interface Stop {
-  id: 'westShop' | 'eastShop' | 'southShop' | 'casino';
+  id: 'westShop' | 'eastShop' | 'southShop' | 'casino' | 'market';
   from: SpaceId;
   to: SpaceId;
 }

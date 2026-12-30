@@ -4,7 +4,7 @@ import { toUpset } from '../src/engine/upsets';
 import { worthHaving } from '../src/engine/worth';
 import { exitsFrom, SPACES, START, type SpaceId } from '../src/shared/board';
 import { ITEM } from '../src/shared/items';
-import { anything, setUp, Table, valueFor } from './table';
+import { anything, oftenAgain, setUp, Table, valueFor } from './table';
 
 /** Which items shops, boxes and prizes may offer now that Duels put coins and stars at risk. */
 
@@ -155,6 +155,7 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
   const calm = near.filter((space) => toUpset(space) > 6);
   const teams = Math.ceil(players / 2);
   const bases = [18, 19, 20].flatMap((round) => Array.from({ length: teams }, (_, i) => setUp({ at: 'p43', face: 1, star: 't7', round, players, turn: (round - 1) * teams + 1 + i })));
+  oftenAgain();
   const tested = { heldBack: 0, debt: 0, starDuels: 0, bets: 0 };
   for (let i = 0; i < 900; i++) {
     const base = bases[int(bases.length)];
@@ -166,7 +167,8 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
       play.ledger.cash = play.ledger.cash.map(() => int(int(2) ? 8 : 30));
       play.stars = play.stars.map(() => int(3));
       play.inv.bags.forEach((bag) => {
-        if (!int(4)) bag.push({ uid: ++play.inv.made, id: 1 + int(24), since: 1 });
+        // Policies more often than the rest, or hardly any Duel for a star would ask about one.
+        if (!int(4)) bag.push({ uid: ++play.inv.made, id: int(4) ? 1 + int(24) : ITEM.insurance, since: 1 });
       });
       s.streams = { dice: { value: int(1e6), draws: 0 } };
     });
@@ -190,7 +192,7 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
       // Bets can bring coins to pay with, and lose the ones a Duel would have needed.
       given.keepBetting = true;
       for (let k = 0; k < 3; k++) {
-        const run = given.with((_, s) => void (s.streams = { dice: { value: int(1e6), draws: 0 }, duelStakes: { value: int(1e6), draws: 0 }, duelContests: { value: int(1e6), draws: 0 } }));
+        const run = given.with((_, s) => void (s.streams = { dice: { value: int(1e6), draws: 0 }, duelStakes: { value: int(1e6), draws: 0 }, duelContests: { value: int(1e6), draws: 0 }, fortune: { value: int(1e6), draws: 0 } }));
         anything(run, int(1e6), (now) => {
           if (Object.keys(now.play.ledger.holds).length) tested.bets++;
           if (now.pub.choice?.kind === 'credit') tested.debt++;
