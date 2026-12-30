@@ -1569,6 +1569,8 @@ Steve authorised a stage of its own for the last 11 spaces. The nine Events, how
 - Losing half of 0 or 1 coins costs nothing and counts as possible.
 - A free item from Lucky is drawn without the boost for teams that are behind, as in the study.
 - What an impossible result says never tells what is in a bag.
+- A press on **Roll** says which roll it is for, the ordinary one or the extra one. A late press for the first never uses up the second.
+- Whether a shop or an Event can still matter is worked out from every way the next roll can go, as long as nothing before it can interfere. Otherwise the answer is rather yes.
 
 The [reference](greybox-stage-5e/wheels-and-events.md) has the rest.
 

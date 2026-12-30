@@ -42,8 +42,8 @@ No product question is open. The next one is Q399. Smaller choices [settled as e
 
 | Kind | Result |
 | --- | --- |
-| **Automated** | 1,705 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
-| **Browser** | 110 of 110 pass on commit `1b6ad9d`, in one run, one test at a time with nothing else running (39.0 minutes). Only documents changed after it. |
+| **Automated** | 1,716 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | 110 of 111 pass on commit `6c0786c`, in one run, one test at a time with nothing else running (39.3 minutes). The one that failed is the original game's Tap Frenzy test, which fails as often on `main`. Only documents changed after it. |
 | **Screens** | Checked in Chromium only, at 720p, 1080p and on a small phone, with ten long names. [Screenshots](greybox-stage-5e/wheels-and-events.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
@@ -55,13 +55,26 @@ What the new tests compare with something independent:
 - **Whole matches** for every kind of roster, with random play, restarts and phones dropping out. No coin, star or item goes missing, no Event outlives its time, and no region has more than two.
 - **What the screens hold back.** Before the wheel or Event stops, nothing on the TV or phones gives it away.
 
-**The browser run before that.** 109 of 110 passed. The one that failed was right about the test setup, not the game: in `event-trap` the rival stood two steps before the trap, and the die always shows 1 in round 1. It stands one step before it now. A new test checks for every lasting Event that the next team really meets it in its scenario.
+**After Astra's review of `ee43146`.** Every new test failed before its fix.
+
+- **A late press took the extra roll.** A first press for **Roll** that was refused while the move was being shown could be sent again afterwards, and then used up the extra roll from Lucky. Each press now says which of the two rolls it is for, on phones and for the host. This also holds after a restart.
+- **The Boss penalty for missing a shop** was wrong both ways. It counted an extra roll from the space where the pawn already stood, and forgot the one after a walk backwards.
+- **Drawing an Event again** used distances as if any lever could still be pulled, and also forgot walks backwards.
+- **The new rule for both** tries every number, road and lever, as long as nothing before that turn can interfere. Otherwise it still errs on the side of yes. A test compares it with playing out the last turn in every possible way, for 120 random positions. A one-off run did the same for 2,500 others.
+- **The same rule** settles price changes on the wheels, capped rolls and extra steps.
+- **Two neighbours** turned up while checking. Steps that a rival's next roll already owes a pawn didn't count for how far it can get. And a team with 0 coins and its casino credit used counted as able to bet.
+
+The saved match looks the same as before, so the rules version stays `greybox-18`. Pages that were open during the update need a reload before they can roll.
+
+**The Tap Frenzy failure.** Blue got 0 coins for second place instead of 4. The test taps ten times for Red before its one tap for Blue, in a window of 1.5 seconds, and that tap sometimes comes too late. In alternating repeats it failed 10 of 27 times on this branch and 10 of 27 on `main`. This stage changes neither the test nor that game, so both were left as they are.
+
+**The first browser run of this stage.** 109 of 110 passed. The one that failed was right about the test setup, not the game: in `event-trap` the rival stood two steps before the trap, and the die always shows 1 in round 1. It stands one step before it now. A new test checks for every lasting Event that the next team really meets it in its scenario.
 
 **Two test suites at once.** While several unit test groups ran side by side, three slow tests ran past their time limits. They pass in the normal run, and on their own they take about as long as on `main`.
 
 **Older tests that changed.** None was relaxed to hide a fault.
 
-- **Test tools** know about running Events, extra rolls and the market.
+- **Test tools** know about running Events, extra rolls and the market. Everything that presses **Roll** also says which roll it means, including the foundation demo.
 - **Tests of older rules near the end of a match** switch the new spaces off or allow for one more roll. New tests cover the same moments with everything on.
 - **The comparison with the study's board** skips the wheels and Events, because that study walked past them.
 - **A check that some spaces "do nothing yet"** became a landing on each of the 84.

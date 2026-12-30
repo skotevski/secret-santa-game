@@ -100,7 +100,7 @@ Each region has three, equally likely (Q393 A).
 - **The same one again** starts afresh, belongs to the team that landed, and counts as the newest.
 - **Owners.** Only the toll gate and the trap have one. Its colour and shape are on the board. The team itself never pays, with either pawn.
 - **Closed and toll together.** While the gate is shut nobody can pass, so nobody pays. The toll's time runs on.
-- **One that can't matter is drawn again** from the region's others (Q395 A). If none can, the TV says so and nothing happens. There are no coins instead.
+- **One that can't matter is drawn again** from the region's others (Q395 A). If none can, the TV says so and nothing happens. There are no coins instead. The game tries every way the coming turns can go, with the roads and levers as they stand, walks backwards and the one extra roll. Where something could still interfere, such as an item in a bag, the Event stays possible.
 
 ## The market
 

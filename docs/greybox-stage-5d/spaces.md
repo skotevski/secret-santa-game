@@ -67,7 +67,7 @@ The penalty is drawn when the auction opens. The screens only say that it is hid
 
 - **A capped roll** is counted after bonuses. The die itself doesn't change. Only pawns that can lose a step are capped, and one is enough. A roll that a Tripwire holds at 3 can't, whatever is added to it. Neither can one that enough steps were taken off, unless something could still add to it.
 - **The missed shop** is the next one a pawn of that team reaches, whatever it sells. It walks past, and the penalty is over.
-- **Can it still reach one?** That goes by the turns left, where the pawns stand, how the levers are set and what waits for the next roll. It counts everything that could still change this, such as a rival near a lever.
+- **Can it still reach one?** That goes by the turns left, where the pawns stand, how the levers are set and what waits for the next roll. While nothing before that turn can interfere, every number, road and lever is tried, with walks backwards and the extra roll from a landing on Lucky. Otherwise it counts everything that could still change this, such as a rival near a lever, and rather says yes.
 - **Coins instead give nothing away.** Everyone sees them, so both checks use only what everyone can see. Any item in a bag could be the one that helps.
 - **It never ends early,** even if everyone has bid, because that would show it.
 
