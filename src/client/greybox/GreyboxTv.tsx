@@ -807,16 +807,18 @@ function headline(s: MatchPublicState, { event, progress }: Playback): string {
   return choice ? (chanceHeadline(s, choice) ?? encounterHeadline(s, choice) ?? casinoHeadline(s, choice)) : '';
 }
 
-/** The game that ended the round. Its result is made up until minigames exist, and says so. */
+/** The game that ended the round. A made-up result says so. The real result screen comes with PR 2B. */
 function GameResult({ s }: { s: MatchPublicState }) {
   const game = s.game!;
   return (
     <section className="gb-card gb-game" data-testid="game-result">
-      <p className="gb-simulated">Simulated result. No minigame was played.</p>
+      {game.simulated && <p className="gb-simulated">Simulated result. No minigame was played.</p>}
       <h2>{game.finale ? 'Final game' : `Round ${game.round} game`}</h2>
       <p>
         {game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`} {skillText(game)}.
       </p>
+      {game.ended === 'none' && <p>Nobody won this game.</p>}
+      {game.ended === 'void' && <p>This game broke, so the round doesn’t count.</p>}
       <ul>
         {game.teams.map((t) => (
           <li key={t}>
@@ -834,7 +836,8 @@ function GameResult({ s }: { s: MatchPublicState }) {
  * would refuse, or tell the room what a team is deciding in private.
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
-  if (!s.recovery.length || s.paused) return null;
+  // What the host can do while a minigame waits comes with its screens, in PR 2B.
+  if (!s.recovery.length || s.paused || s.phase === 'contest') return null;
   if (s.betting || s.auction) {
     const { auction } = s;
     const missing = s.recovery.map((r) => r.playerId);
@@ -903,6 +906,7 @@ function PausedCard({ s, run, disabled }: View) {
       <div className="gb-card">
         <h2>{recovered ? 'The game server restarted' : 'Paused'}</h2>
         {recovered && <p>Everything was saved. Nothing continues until you say so.</p>}
+        {s.pauseReason === 'saveFailed' && <p>The game couldn't be saved for a moment, so it stopped. It is saved again now.</p>}
         <p>
           <b>{where}.</b>
         </p>

@@ -1,6 +1,9 @@
 import { stream } from '../engine/foundation/streams';
+import { checkOutcome, FORMAT_SIZES, GameProblem, isPlain, must } from './checks';
 import type { Bot, Format, GameCard, GameRules, Outcome } from './contract';
 import { computerPlayer } from './players';
+
+export { checkOutcome, FORMAT_SIZES, GameProblem, isPlain };
 
 /**
  * Plays a game with computer players and checks what every game has to get right. It follows the order of messages
@@ -14,8 +17,6 @@ export interface TestGame {
 
 /** Team sizes for 3 to 10 people, with a trio as well at 7 and 9. */
 export const TEAMS = [[2, 1], [2, 2], [2, 2, 1], [2, 2, 2], [2, 2, 2, 1], [3, 2, 2], [2, 2, 2, 2], [2, 2, 2, 2, 1], [3, 2, 2, 2], [2, 2, 2, 2, 2]];
-/** How many people each format can have. */
-export const FORMAT_SIZES: Record<Format, [min: number, max: number]> = { individual: [3, 10], team: [3, 10], alliance: [3, 10], asymmetric: [3, 10], onePerTeam: [2, 5] };
 
 const TICK_MS = 100;
 /** Messages may arrive this long after the end. */
@@ -23,11 +24,6 @@ const LATE_MS = 1_000;
 /** Nobody moved for this long before the time was up, so nobody was going to. */
 const STALL_MS = 3_000;
 const JUNK = [undefined, null, 0, -1, 1e9, '', 'x', true, [], [null], {}, { nonsense: true }];
-
-export class GameProblem extends Error {}
-function must(ok: unknown, problem: string): asserts ok {
-  if (!ok) throw new GameProblem(problem);
-}
 
 /** The same generator as in a match. Another name or seed starts somewhere else, so no player's luck follows the game's. */
 export function draws(seed: number, name = 'test'): () => number {
@@ -38,16 +34,6 @@ export function draws(seed: number, name = 'test'): () => number {
   return stream({}, name, start ^ (start >>> 16));
 }
 
-/** True if nothing is lost when it is saved and read again. */
-export function isPlain(value: unknown): boolean {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (typeof value !== 'object') return false;
-  if (Array.isArray(value)) return Object.keys(value).length === value.length && value.every(isPlain);
-  // Looks at the shape and not at the class itself, because a card is read in a context of its own.
-  const parent = Object.getPrototypeOf(value);
-  return (parent === null || Object.getPrototypeOf(parent) === null) && Object.getOwnPropertySymbols(value).length === 0 && Object.values(value).every(isPlain);
-}
 const reload = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
 
 /** Who is on which side, as a match would set it up. */
@@ -64,19 +50,6 @@ export function sidesFor(format: Format, teams: readonly number[], draw: () => n
   }
   const cut = format === 'asymmetric' ? 1 : Math.floor(all.length / 2);
   return [all.slice(0, cut), all.slice(cut)];
-}
-
-export function checkOutcome(outcome: Outcome, sides: readonly string[][]): void {
-  const players = sides.flat();
-  must(isPlain(outcome) || isPlain({ ...outcome, stats: outcome?.stats ?? null }), 'the outcome must be plain data');
-  const { winners, scores, stats = {} } = outcome;
-  must(scores && JSON.stringify(Object.keys(scores).sort()) === JSON.stringify([...players].sort()), 'the outcome needs one score for each player, and null for someone who didn’t take part');
-  for (const p of players) must(scores[p] === null || typeof scores[p] === 'number', `the score of ${p} must be a number or null`);
-  for (const [p, values] of Object.entries(stats)) must(players.includes(p) && Object.values(values).every((v) => typeof v === 'number'), 'statistics are numbers, by player');
-  if (winners === 'none') return;
-  must(Array.isArray(winners) && winners.length > 0, "winners is empty. Say 'none' if nobody won");
-  must(new Set(winners).size === winners.length && winners.every((w) => Number.isInteger(w) && w >= 0 && w < sides.length), 'winners must be places in `sides`, each once');
-  must(winners.every((w) => sides[w].some((p) => scores[p] !== null)), 'a side won although none of its players took part');
 }
 
 /** What happens to some of the players. */
@@ -324,6 +297,14 @@ export function checkGame(game: TestGame, seeds = 3): Report {
         const one = [players[seed % players.length]];
         play(sides, seed, { absence: { players, from: 0 } }, `${format}, nobody moves`);
         play(sides, seed, { absence: { players, from: 0, gone: 500 } }, `${format}, everyone leaves`);
+        const without = play(sides, seed, { absence: { players: one, from: 0, gone: 0 } }, `${format}, the host starts without ${one}`);
+// The match takes away whatever score the game gives them, so a side of theirs alone can't have won.
+        const { outcome } = without;
+        try {
+          checkOutcome({ ...outcome, scores: { ...outcome.scores, [one[0]]: null } }, sides);
+        } catch (err) {
+          throw new GameProblem(`${one} was left out before GO, but the outcome counts on them: ${(err as Error).message}\n  (${format}, seed ${seed})`);
+        }
         play(sides, seed, { absence: { players: one, from: 0, gone: 1_000 } }, `${format}, ${one} leaves`);
         play(sides, seed, { absence: { players: one, from: 500, gone: 1_000, back: 2_500 } }, `${format}, ${one} leaves and comes back`);
         if (seed === 1) play(sides, seed, { practice: true }, `${format}, practice`);

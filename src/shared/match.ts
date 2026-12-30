@@ -5,6 +5,8 @@ import type { CasinoDoor, CasinoGame } from './casino';
 import type { ChanceDecision } from './chance';
 import type { EncounterDecision } from './encounters';
 import type { Counter, ItemId, ShopId } from './items';
+import type { Outcome as GameOutcome } from '../minigame-kit/contract';
+import type { MatchPublicMinigame, MinigamePhone, MinigameTv } from './minigame';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
 
@@ -14,7 +16,7 @@ import type { HostInfo, PlayerId } from './types';
  */
 export const MATCH_RULES = {
   /** Change this when an update would make a saved match replay differently. */
-  version: 'greybox-18',
+  version: 'greybox-19',
   minPlayers: 3,
   maxPlayers: 10,
   trioPlayers: [7, 9] as number[],
@@ -114,10 +116,12 @@ export type MatchPhase =
   /** Every team bids in a Boss Auction. */
   | 'auction'
   | 'handoff'
+  /** The real minigame that ends a round, from getting ready to the reveal. */
+  | 'contest'
   /** The result of the game that ends a round. */
   | 'scheduledGame'
   | 'finished';
-export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered';
+export type MatchPauseReason = 'host' | 'hostDisconnected' | 'recovered' | 'saveFailed';
 
 /**
  * A decision the match is waiting for, as everyone may see it. What it offers can depend on a private bag, so only
@@ -235,12 +239,13 @@ export type MatchQuestion = { options: string[] } & (
  * - team: something between teammates. What it is stays on the team's own phones.
  * - contest: they are about to play one, and time to bet stands still. The host may go on without them (Q330 A).
  * - auction: nobody on their team is connected, and time to bid stands still. The host may go on without them (Q388 A).
+ * - minigame: they play the round's minigame, and it stands still. The host may go on without them (Q401 A).
  *
  * For a decision, or something in a team, the host may let one of the `helpers` answer (Q368, Q371, Q372). `allowed` says they have.
  */
 export interface MatchRecovery {
   playerId: PlayerId;
-  what: 'openingRoll' | 'roll' | 'decision' | 'team' | 'contest' | 'auction';
+  what: 'openingRoll' | 'roll' | 'decision' | 'team' | 'contest' | 'auction' | 'minigame';
   /** Teammates who are connected. */
   helpers: PlayerId[];
   allowed: boolean;
@@ -269,6 +274,8 @@ export type MatchPlayerCommand =
   | { type: 'bid'; auctionId: string; amount: number }
   /** Stops a reel. `at` is when it was pressed, on the match's clock, so the entry is the one the player saw. It never says which entry. */
   | { type: 'stopReel'; reelId: string; at: number }
+  /** The round's minigame has loaded on this phone, and its player is ready. */
+  | { type: 'minigameReady'; round: number; attempt: number }
   | { type: 'endTurn'; turnId: number };
 
 export type MatchHostCommand =
@@ -301,6 +308,17 @@ export type MatchHostCommand =
   | { type: 'pause' }
   /** Also the confirmation that a match recovered after a restart may continue. */
   | { type: 'resume' }
+  /**
+   * Goes on without these players, who aren't ready or are disconnected (Q401 A). Left out before GO they haven't played.
+   * After GO they keep what they have, and may play on once they are back.
+   */
+  | { type: 'minigameWithout'; round: number; attempt: number; playerIds: PlayerId[] }
+  /** Q336 D: begins the same minigame again, for the same players and prize. Only until its result is decided. */
+  | { type: 'restartMinigame'; round: number; attempt: number }
+  /** Ends the reveal early. */
+  | { type: 'skipReveal'; round: number; attempt: number }
+  /** Q403 A: ends the round without a result, once the game itself broke in two attempts. */
+  | { type: 'voidMinigame'; round: number; attempt: number }
   /** Moves on from the result of the round's scheduled game without waiting. */
   | { type: 'finishRound'; round: number };
 
@@ -372,8 +390,13 @@ export interface MatchPublicGame {
   /** Teams that were paid, and how much each. A team is paid once however many of its players won. */
   teams: number[];
   coins: number;
-  /** The result was made up because no minigame exists yet. */
+  /** The result was made up because no real minigame fits this round. */
   simulated: boolean;
+  /** `none`: nobody won, and nobody was paid. `void`: the game broke, so the round doesn't count (Q403 A). */
+  ended: 'won' | 'none' | 'void';
+  /** Which minigame it was, and what it came to. Null for a made-up result, and `outcome` for a round that doesn't count. */
+  game: string | null;
+  outcome: GameOutcome | null;
 }
 
 export interface MatchPublicState {
@@ -462,6 +485,8 @@ export interface MatchPublicState {
   newStock: number | null;
   /** Set when the match was opened as a test scenario, which ordinary play never is. */
   scenario: string | null;
+  /** The real minigame of this round, until it is paid. */
+  minigame: MatchPublicMinigame | null;
   /** The scheduled game that ended this round, while its result is up. */
   game: MatchPublicGame | null;
   /** Everyone the match can't continue without right now. */
@@ -493,6 +518,8 @@ export interface MatchPrivateState {
   bet: MatchPrivateBetting | null;
   /** The team's bid, while a Boss Auction is open. */
   auction: MatchPrivateAuction | null;
+  /** What the round's minigame shows on this phone. */
+  minigame: MinigamePhone | null;
   /** What only this team knows. */
   secrets: {
     /** Where the next star will be, from a Star Compass. */
@@ -506,8 +533,8 @@ export interface MatchPrivateState {
 }
 
 export type MatchSnapshot =
-  /** `decisionId` names the pending decision, so the host can hand over that one only. It can't be used to answer. */
-  | { kind: 'host'; public: MatchPublicState; host: HostInfo & { decisionId: string | null } }
+  /** `decisionId` names the pending decision, so the host can hand over that one only. It can't be used to answer. `minigame` is only for the TV. */
+  | { kind: 'host'; public: MatchPublicState; host: HostInfo & { decisionId: string | null; minigame: MinigameTv | null } }
   | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState }
   | { kind: 'guest'; public: MatchPublicState };
 

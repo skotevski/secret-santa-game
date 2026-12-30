@@ -2,6 +2,7 @@ import { expect, onTestFinished } from 'vitest';
 import { towardsStar } from '../scripts/steer';
 import { stream } from '../src/engine/foundation/streams';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
+import type { MatchGame } from '../src/engine/minigames';
 import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import type { Outcome } from '../src/shared/betting';
 import { cellAt, CHANCE_RULES } from '../src/shared/chance';
@@ -32,11 +33,11 @@ export class Table {
    */
   keepBetting = false;
   saved: { input: MatchInput; after: MatchState }[] = [];
-  constructor(readonly m: MatchEngine) {
+  constructor(readonly m: MatchEngine, readonly games: MatchGame[] = []) {
     m.onSave = (input, after) => void this.saved.push(structuredClone({ input, after }));
   }
-  static open(players = 4, { trio = false, rounds = 40, seed = 1, scenario }: { trio?: boolean; rounds?: number; seed?: number; scenario?: string } = {}): Table {
-    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed, scenario }));
+  static open(players = 4, { trio = false, rounds = 40, seed = 1, scenario, games }: { trio?: boolean; rounds?: number; seed?: number; scenario?: string; games?: MatchGame[] } = {}): Table {
+    const t = new Table(new MatchEngine({ roomCode: 'TEST', seed, scenario, games }), games);
     t.m.setHostConnected(true, 1);
     for (let i = 1; i <= players; i++) t.m.addPlayer(`P${i}`, 1, `t${i}`);
     t.host({ type: 'setMatch', settings: { trio, length: 'custom', customRounds: rounds } });
@@ -56,11 +57,11 @@ export class Table {
   with(change: (play: NonNullable<MatchState['play']>, s: MatchState) => void): Table {
     const state = this.m.checkpoint();
     change(state.play!, state);
-    return Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state })), { keepBetting: this.keepBetting });
+    return Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: state.seed, state, games: this.games }), this.games), { keepBetting: this.keepBetting });
   }
   /** As after a crash: reloaded from text, everyone back, and the host has confirmed. */
   restarted(): Table {
-    const t = Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())) })), { keepBetting: this.keepBetting });
+    const t = Object.assign(new Table(new MatchEngine({ roomCode: 'TEST', seed: 1, state: JSON.parse(JSON.stringify(this.m.checkpoint())), games: this.games }), this.games), { keepBetting: this.keepBetting });
     t.m.apply({ kind: 'recovered', now: t.m.clock });
     t.m.setHostConnected(true, t.m.clock);
     for (const p of t.pub.players) t.m.setPlayerConnected(p.id, true, t.m.clock);

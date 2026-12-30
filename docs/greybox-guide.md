@@ -68,7 +68,7 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
 | Standings by stars, then coins | Awards and sudden death |
 
-This version can't open older greybox saves. Finish or drop that match first, and reload every open page.
+This version can't open older greybox saves. Finish or drop that match first, and reload every open page. The old save isn't deleted. It moves to `.data-greybox/journals/kept/`, and the terminal says which version can open it. [How to open it again](handoff.md#stage-6a--round-engine--built-awaiting-review).
 
 ## Reach a situation on purpose
 

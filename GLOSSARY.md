@@ -40,6 +40,12 @@ One **turn** per **team**, followed by a minigame whose participants depend on i
 **Scheduled minigame**
 The minigame that closes a **round**. Each winning **team** earns one full prize and one victory even if several of its players win.
 
+**Attempt**
+One try at a **scheduled minigame**, from getting ready to a decided result. If the host restarts it, nothing from the old attempt counts. The game, the players and the prize stay the same.
+
+**No winner** and **void**
+A round has no winner if nobody scored: no prize, but it counts as played. A round is void if its game broke twice and the host ended it: no prize, and it counts for nobody.
+
 **Final minigame**
 The minigame at the end of the last **round**. Everyone participates before the awards ceremony. The trial prize is 50% higher than an ordinary minigame prize.
 

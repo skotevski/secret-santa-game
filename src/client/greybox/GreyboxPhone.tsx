@@ -409,7 +409,7 @@ function Player({
       {!online && <div className="banner">Reconnecting… your seat is safe.</div>}
       {online && s.paused && (
         <div className="banner" data-testid="paused">
-          {s.pauseReason === 'hostDisconnected' ? 'Waiting for the TV to reconnect…' : s.pauseReason === 'recovered' ? 'The game was restored. Waiting for the host to continue.' : 'Paused by the host'}
+          {s.pauseReason === 'hostDisconnected' ? 'Waiting for the TV to reconnect…' : s.pauseReason === 'recovered' ? 'The game was restored. Waiting for the host to continue.' : s.pauseReason === 'saveFailed' ? 'The game couldn’t be saved for a moment. Waiting for the host to continue.' : 'Paused by the host'}
         </div>
       )}
       <main className="phone-body center">{body()}</main>
@@ -444,8 +444,9 @@ const spaceName = (space: SpaceId, board: BoardState) => {
 
 function gameText(s: MatchPublicState, me: MatchPrivateState): string {
   const game = s.game!;
+  if (!game.teams.length) return game.ended === 'void' ? 'This game broke, so the round doesn’t count.' : 'Nobody won this game.';
   const won = game.teams.includes(me.team!);
-  return won ? `Your team won ${game.coins} coins! (Simulated game)` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the simulated game.`;
+  return won ? `Your team won ${game.coins} coins!${game.simulated ? ' (Simulated game)' : ''}` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the ${game.simulated ? 'simulated ' : ''}game.`;
 }
 
 function Waiting({ s, me, text, more = [] }: { s: MatchPublicState; me: MatchPrivateState; text: string; more?: (string | null)[] }) {

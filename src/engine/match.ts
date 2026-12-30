@@ -2,6 +2,7 @@ import { exitsFrom, kindNow, LEVER_NAMES, leverAt, routeName, STAR_SITES, START,
 import { teamDef } from '../shared/config';
 import { ITEM, ITEM_RULES, SHOPS, type Counter } from '../shared/items';
 import { isEncounterStep } from '../shared/encounters';
+import { MINIGAME_RULES, type MinigameMove, type MinigameTv, type MoveAnswer } from '../shared/minigame';
 import type { Luck } from '../shared/fortune';
 import { checkName } from '../shared/lobby';
 import {
@@ -26,11 +27,38 @@ import { answerBoss, startBoss } from './boss';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
 import { carryOnChance, nominate, sameReel, startChance, stopReel } from './chance';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
+import { GameFault, type SavedMove } from './attempt';
+import { Desk } from './desk';
 import { spinFortune } from './fortune';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
 import { available, closeRound, openLedger, post } from './foundation/ledger';
 import { gameStream, planGames, settleGame } from './foundation/games';
+import {
+  answerNow,
+  backInMinigame,
+  choiceStream,
+  chooseGames,
+  closeGame,
+  describeFault,
+  getReady,
+  goOnWithout,
+  holdMinigame,
+  isLive,
+  minigameDue,
+  minigameFailed,
+  minigameTimeUp,
+  missingFromMinigame,
+  openMinigame,
+  phoneMinigame,
+  playBatch,
+  publicMinigame,
+  restartMinigame,
+  skipReveal,
+  tvMinigame,
+  voidMinigame,
+  type MatchGame,
+} from './minigames';
 import { atStar, canPull, openRace, sellStar, setEffects, step, stepBack, stepInto, takeEarlyArrival, unlockLevers, waysBack } from './foundation/race';
 import { moveAt, pawnControllers, rollOpening } from './foundation/schedule';
 import { stream } from './foundation/streams';
@@ -78,13 +106,33 @@ export type MatchInput =
   | { kind: 'playerCommand'; now: number; playerId: PlayerId; commandId: string; command: MatchPlayerCommand }
   | { kind: 'tick'; now: number }
   /** The server restarted: nobody is connected and the match waits for the host. */
-  | { kind: 'recovered'; now: number };
+  | { kind: 'recovered'; now: number }
+  /** A live minigame up to and including `now`: the moves that arrived, and what happened last in that millisecond. */
+  | { kind: 'batch'; now: number; moves: SavedMove[]; then: (Queued | { kind: 'savesFailed'; now: number })[] }
+  /** Saving failed for so long that a minigame stopped. Written by the first save that works again. */
+  | { kind: 'savesFailed'; now: number }
+  /** The rules of a minigame broke. What they were doing is not saved, so a replay never runs into it again. */
+  | { kind: 'gameFailed'; now: number; round: number; attempt: number; where: string };
+
+/** What has to wait its turn while a minigame is live. */
+type Queued = Extract<MatchInput, { kind: 'hostConnected' | 'playerConnected' | 'hostCommand' | 'playerCommand' }>;
+const isQueued = (input: MatchInput): input is Queued => ['hostConnected', 'playerConnected', 'hostCommand', 'playerCommand'].includes(input.kind);
+/** A phone or the TV came or went. That is a fact, so it can't be refused, only saved later. */
+const isPresence = (input: MatchInput): input is Extract<MatchInput, { kind: 'hostConnected' | 'playerConnected' }> => input.kind === 'hostConnected' || input.kind === 'playerConnected';
+const isCommand = (input: MatchInput) => input.kind === 'hostCommand' || input.kind === 'playerCommand';
 
 /** Bets and bids. They change nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
 const isPrivate = (input: MatchInput): input is Extract<MatchInput, { kind: 'playerCommand' }> =>
   input.kind === 'playerCommand' && ['bet', 'cancelBet', 'bid'].includes(input.command?.type);
 
-type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
+type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean; batch?: Batch };
+/** What a batch came to: the answers to its moves, the results of what came last, and whether any screen could change. */
+interface Batch {
+  answers: MoveAnswer[];
+  results: CommandResult[];
+  heard: boolean;
+}
+type Committed = CommandResult & { batch?: Batch; fault?: GameFault };
 
 /** Older ids can be forgotten: a draw, turn or choice command that old names one that is over, so it is stale. */
 const REMEMBERED_COMMANDS = 64;
@@ -92,6 +140,8 @@ const MAX_COMMAND_ID = 64;
 const MAX_COMMAND_LENGTH = 500;
 /** How often the clock is saved while a timer runs. A crash can give back at most this much of the timer. */
 const CLOCK_SAVE_MS = 1000;
+/** In a live minigame, so that a clock that looks ten times a second saves at least once in any second. */
+const LIVE_SAVE_MS = 900;
 
 export interface MatchOptions {
   roomCode: string;
@@ -100,6 +150,8 @@ export interface MatchOptions {
   scenario?: string;
   /** Continue from a checkpoint instead of an empty lobby. */
   state?: MatchState;
+  /** The minigames this match may use, all of them ready. Without any, every round's result is made up. */
+  games?: readonly MatchGame[];
 }
 
 /**
@@ -113,8 +165,16 @@ export class MatchEngine {
   private state: MatchState;
   private now: number;
   private onlyFor: number | null = null;
+  private readonly games: readonly MatchGame[];
+  private readonly desk = new Desk<Queued>();
+  /** A view that broke, and in which attempt. The next tick notes it, because looking at a match never changes it. */
+  private brokenView: { fault: GameFault; round: number; attempt: number } | null = null;
+  /** Something happened between two ticks that the room hasn't heard of. */
+  private unheard = false;
+  private lastFault = '';
 
-  constructor({ roomCode, seed, scenario, state }: MatchOptions) {
+  constructor({ roomCode, seed, scenario, state, games = [] }: MatchOptions) {
+    this.games = games;
     this.state = state ?? {
       roomCode,
       seed,
@@ -126,6 +186,7 @@ export class MatchEngine {
       hostConnected: false,
       pausedByHost: false,
       recovered: false,
+      saveFailed: false,
       pausedAt: null,
       joined: 0,
       players: [],
@@ -173,27 +234,103 @@ export class MatchEngine {
    *
    * Bets and bids are the exception. They check the deadlines themselves and leave the timeline and the clock as they are, because
    * everyone can see those.
+   *
+   * While a minigame is live, only its batches move the match on. Everything else waits there for the end of its
+   * millisecond, so that it can't overtake a move. Then the result is `queued`, and `reply` gets the real one.
+   *
+   * A phone or TV that comes or goes is never forgotten if it can't be saved. It happens later, before anything else does.
    */
-  apply(input: MatchInput): CommandResult {
+  apply(input: MatchInput, reply?: (result: CommandResult) => void): CommandResult {
     const seen = this.now;
     this.now = Math.max(this.now, input.now);
-    if (input.kind !== 'tick' && input.kind !== 'recovered' && !isPrivate(input) && timerDue(this.state, this.now)) {
-      const settled = this.commit({ kind: 'tick', now: this.now });
-      if (!settled.ok) return settled;
+    const keep = (result: CommandResult): CommandResult => {
+      if (!result.ok && result.error === 'save_failed' && isPresence(input)) this.desk.late.push({ ...input, now: this.now });
+      return result;
+    };
+    if ((isQueued(input) || input.kind === 'join') && !isPrivate(input)) {
+      if (!this.catchUp()) return keep({ ok: false, error: 'save_failed' });
+      if (timerDue(this.state, this.now)) {
+        const settled = this.run({ kind: 'tick', now: this.now });
+        if (!settled.ok) return keep(settled);
+      }
+      if (isLive(this.state) && isQueued(input)) {
+        this.desk.watch(this.now);
+        if (this.notSaving && isCommand(input)) return { ok: false, error: 'save_failed' };
+        this.desk.actions.push({ input: { ...input, now: this.now }, reply });
+        return { ok: true, queued: true };
+      }
     }
-    const result = this.commit(input);
+    const { batch: _, fault: __, ...result } = this.run(input, input.kind === 'batch' ? input.now : this.now);
     if (isPrivate(input)) this.now = seen;
-    return result;
+    return keep(result);
   }
 
-  private commit(input: MatchInput): CommandResult {
+  /**
+   * Outside a live minigame: saves what couldn't be saved when it happened, before anything else can. Returns false if that
+   * still doesn't work.
+   */
+  private catchUp(): boolean {
+    this.desk.watch(this.now);
+    if (isLive(this.state)) return true;
+    const { version } = this;
+    const done = this.saveLate();
+    if (this.version !== version) this.unheard = true;
+    return done;
+  }
+
+  private saveLate(): boolean {
+    const { desk } = this;
+    if (desk.frozenAt !== null) {
+      // First of all, so that no countdown or reveal runs out that nobody could save.
+      const at = Math.min(desk.frozenAt, desk.late[0]?.now ?? Infinity);
+      if (this.state.phase === 'contest' && !this.commit({ kind: 'savesFailed', now: at }, at).ok) return false;
+      desk.thaw();
+    }
+    while (desk.late.length) {
+      const [input] = desk.late;
+      if (timerDue(this.state, input.now) && !this.run({ kind: 'tick', now: input.now }, input.now).ok) return false;
+      if (isLive(this.state)) {
+        desk.actions.unshift(...desk.late.splice(0).map((late) => ({ input: late })));
+        return true;
+      }
+      const result = this.run(input, input.now);
+      if (!result.ok && result.error === 'save_failed') return false;
+      desk.late.shift();
+    }
+    return true;
+  }
+
+  /** Commits an input. If a minigame's rules broke in it, that is saved instead. */
+  private run(input: MatchInput, at = this.now): Committed {
+    const result = this.commit(input, at);
+    if (!result.fault) return result;
+    const noted = this.noteFault(result.fault);
+    if (!noted.ok) return noted;
+    // Somebody dropped out or came back all the same.
+    return isCommand(input) || input.kind === 'batch' ? { ok: false, error: 'game_failed' } : this.commit(input, at);
+  }
+
+  private describe(fault: GameFault): void {
+    const text = describeFault(this.state.play!.minigame!, fault);
+    if (text !== this.lastFault) console.error(text);
+    this.lastFault = text;
+  }
+
+  private noteFault(fault: GameFault): CommandResult {
+    const mg = this.state.play!.minigame!;
+    this.describe(fault);
+    return this.commit({ kind: 'gameFailed', now: this.now, round: mg.round, attempt: mg.attempt, where: fault.where });
+  }
+
+  private commit(input: MatchInput, at = this.now): Committed {
     const next = structuredClone(this.state);
-    next.now = this.now;
+    next.now = Math.max(next.now, at);
     let result: Applied;
     try {
-      result = reduce(next, input);
+      result = reduce(next, input, this.games);
     } catch (err) {
       if (err instanceof RuleError) return { ok: false, error: err.code };
+      if (err instanceof GameFault) return { ok: false, error: 'game_failed', fault: err };
       console.error(`Match input "${input.kind}" failed and was not applied:`, err);
       return { ok: false, error: 'internal_error' };
     }
@@ -203,14 +340,101 @@ export class MatchEngine {
     // Otherwise the next save of the clock would come later, and the public version with it.
     if (isPrivate(input)) next.now = this.state.now;
     try {
-      this.onSave?.({ ...input, now: this.now }, next);
+      this.onSave?.({ ...input, now: at }, next);
     } catch (err) {
       console.error(`Match input "${input.kind}" could not be saved and was not applied:`, err);
+      // While a countdown or reveal runs, too long without saves has to stop it.
+      if (this.state.phase === 'contest' && clockRunning(this.state)) this.desk.failed(this.now);
       return { ok: false, error: 'save_failed' };
     }
+    this.desk.saved();
     this.onlyFor = isPrivate(input) ? teamOf(next, input.playerId) : null;
     this.state = next;
-    return { ok: true };
+    return result.batch ? { ok: true, batch: result.batch } : { ok: true };
+  }
+
+  /**
+   * A move in the live minigame. The time it arrived is noted at once. `reply` hears nothing until the move is saved, which
+   * takes until its millisecond is over: see `waitsUntil`.
+   */
+  receive(player: PlayerId, message: unknown, now: number, reply: (answer: MoveAnswer) => void): void {
+    this.now = Math.max(this.now, now);
+    if (this.catchUp() && timerDue(this.state, this.now) && this.run({ kind: 'tick', now: this.now }).ok) this.unheard = true;
+    const { round, attempt, stretch, n, at, data = null } = (message ?? {}) as MinigameMove;
+    const no = (error: string) => reply({ ok: false, n: Number.isInteger(n) ? n : 0, error });
+    if (![round, attempt, stretch, n].every((x) => Number.isInteger(x) && x > 0) || typeof at !== 'number' || !Number.isFinite(at)) return no('malformed');
+    if (JSON.stringify(data).length > MINIGAME_RULES.maxLength) return no('too_long');
+    if (!this.desk.mayTake(player, this.now)) return no('slow_down');
+    const move: SavedMove = { player, round, attempt, stretch, n, at, got: this.now, data };
+    const answer = answerNow(this.state, move);
+    if (answer) return reply(answer);
+    if (this.notSaving) return no('save_failed');
+    this.desk.moves.push({ move, reply });
+  }
+
+  /** When the next `tick` could save something that waits in a live minigame, or null if nothing does. */
+  get waitsUntil(): number | null {
+    return this.desk.closesAt;
+  }
+
+  /** Saving has failed for so long that the minigame stands still. */
+  get notSaving(): boolean {
+    return this.desk.frozenAt !== null;
+  }
+
+  /** Saves what has happened in a live minigame, up to the last millisecond that is over. Returns whether any screen could change. */
+  private settleLive(): boolean {
+    const { desk } = this;
+    let heard = false;
+    desk.watch(this.now);
+    const seen = this.brokenView;
+    const mg = this.state.play?.minigame;
+    if (seen && isLive(this.state) && mg?.round === seen.round && mg.attempt === seen.attempt) {
+      heard = this.noteFault(seen.fault).ok;
+      // The game doesn't go on until it is written down.
+      if (!heard) {
+        desk.failed(this.now);
+        return false;
+      }
+    }
+    this.brokenView = null;
+    while (isLive(this.state)) {
+      const cut = desk.cut();
+      const upTo = Math.min(this.now - 1, cut?.at ?? Infinity);
+      const ends = cut?.at === upTo;
+      const due = desk.moves.filter(({ move }) => move.got <= upTo);
+      if (!ends && !due.length && !minigameDue(this.state, this.games, upTo, LIVE_SAVE_MS)) return heard;
+      const actions = ends ? cut.actions : [];
+      const then: Extract<MatchInput, { kind: 'batch' }>['then'] = [...actions.map((a) => a.input), ...(ends && cut.frozen ? [{ kind: 'savesFailed' as const, now: upTo }] : [])];
+      const result = this.run({ kind: 'batch', now: upTo, moves: due.map((d) => d.move), then }, upTo);
+      if (!result.ok && result.error !== 'game_failed') {
+        desk.failed(this.now);
+        return heard;
+      }
+      desk.moves = desk.moves.filter((d) => !due.includes(d));
+      const { batch } = result as Committed;
+      due.forEach(({ move, reply }, i) => reply(batch?.answers[i] ?? { ok: false, n: move.n, error: 'game_failed' }));
+      heard ||= !batch || batch.heard;
+      // After a fault they still have to happen, and nothing is live any more.
+      if (!batch) break;
+      desk.actions = desk.actions.filter((a) => !actions.includes(a));
+      actions.forEach(({ reply }, i) => reply?.(batch.results[i]));
+      if (ends && cut.frozen) desk.thaw();
+    }
+    return this.clearDesk() || heard;
+  }
+
+  /** The minigame stands still, so nothing has to wait for it any longer. */
+  private clearDesk(): boolean {
+    const { desk, version } = this;
+    if (!this.catchUp()) return false;
+    if (isLive(this.state)) return this.version !== version;
+    for (const { move, reply } of desk.moves.splice(0)) reply(answerNow(this.state, move) ?? { ok: false, n: move.n, error: 'stale' });
+    for (const { input, reply } of desk.actions.splice(0)) {
+      const result = this.apply(input, reply);
+      if (!(result.ok && result.queued)) reply?.(result);
+    }
+    return this.version !== version;
   }
 
   addPlayer(name: string, now: number, token: string): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
@@ -230,22 +454,27 @@ export class MatchEngine {
     this.apply({ kind: 'playerConnected', now, playerId, connected });
   }
 
-  hostCommand(env: unknown, now: number): CommandResult {
+  hostCommand(env: unknown, now: number, reply?: (result: CommandResult) => void): CommandResult {
     const { commandId, command } = (env ?? {}) as { commandId: string; command: MatchHostCommand };
-    return this.apply({ kind: 'hostCommand', now, commandId, command });
+    return this.apply({ kind: 'hostCommand', now, commandId, command }, reply);
   }
 
-  playerCommand(playerId: PlayerId, env: unknown, now: number): CommandResult {
+  playerCommand(playerId: PlayerId, env: unknown, now: number, reply?: (result: CommandResult) => void): CommandResult {
     const { commandId, command } = (env ?? {}) as { commandId: string; command: MatchPlayerCommand };
-    return this.apply({ kind: 'playerCommand', now, playerId, commandId, command });
+    return this.apply({ kind: 'playerCommand', now, playerId, commandId, command }, reply);
   }
 
   /** Advances the clock. Returns true when a timer fired and the room should hear about it. */
   tick(now: number): boolean {
     this.now = Math.max(this.now, now);
-    if (timerDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok;
-    if (clockRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
-    return false;
+    const caughtUp = this.catchUp();
+    const heard = this.unheard;
+    this.unheard = false;
+    if (!caughtUp) return heard;
+    if (isLive(this.state) || this.desk.waiting) return this.settleLive() || heard;
+    if (timerDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok || heard;
+    if (clockRunning(this.state) && (this.desk.failing || this.now - this.state.now >= CLOCK_SAVE_MS)) this.apply({ kind: 'tick', now });
+    return heard;
   }
 
   publicState(): MatchPublicState {
@@ -344,11 +573,31 @@ export class MatchEngine {
       shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
       newStock: play && known ? newStock(play) : null,
       scenario: s.scenario,
+      minigame: publicMinigame(s, this.games),
       game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
       recovery: recovery(s),
       log: [...s.log],
     };
+  }
+
+  /** What the round's minigame shows on the TV. For nobody else: during the reveal it holds the result. */
+  tvMinigame(): MinigameTv | null {
+    return this.look(() => tvMinigame(this.state, this.games, this.now, this.notSaving));
+  }
+
+  /** A view that breaks shows nothing, and the attempt ends with the next tick. */
+  private look<T>(view: () => T): T | null {
+    try {
+      return view();
+    } catch (err) {
+      if (!(err instanceof GameFault)) throw err;
+      const { round, attempt } = this.state.play!.minigame!;
+      // Once the result is decided, a picture that breaks can't take it back.
+      if (isLive(this.state)) this.brokenView ??= { fault: err, round, attempt };
+      else this.describe(err);
+      return null;
+    }
   }
 
   /** Names the pending decision for the host. Unlike the choice's own id, it can't be used to answer. */
@@ -362,7 +611,7 @@ export class MatchEngine {
     const player = s.players.find((p) => p.id === playerId);
     if (!player) return null;
     const team = teamOf(s, playerId);
-    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, auction: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
+    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, auction: null, minigame: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
     const running = !pauseReason(s);
     if (phase === 'lobby') me.actions = ['rename'];
     if (running && canRenameTeam(s) && team !== null) me.actions.push('renameTeam');
@@ -384,6 +633,7 @@ export class MatchEngine {
     }
     me.bet = privateBetting(play, seat);
     me.auction = privateAuction(play, seat);
+    me.minigame = this.look(() => phoneMinigame(s, this.games, this.now, this.notSaving, playerId));
     const { offer } = play;
     if (offer) {
       const receiver = play.seats[offer.receiver - 1];
@@ -398,6 +648,8 @@ export class MatchEngine {
     if (!running || play.turn.readyAt !== null) return me;
     const mine = currentMove(play).seat === seat;
     if (phase === 'intro' && !player.ready) me.actions.push('ready');
+    const { minigame } = play;
+    if (minigame?.stage === 'brief' && minigame.sides.flat().includes(playerId) && !minigame.ready.includes(playerId)) me.actions.push('minigameReady');
     if (me.openingDie) me.actions = ['openingRoll'];
     if (phase === 'awaitRoll' && mine) me.actions = ['roll'];
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
@@ -417,7 +669,13 @@ export class MatchEngine {
 
 // ---------- applying one input to a draft ----------
 
-function reduce(s: MatchState, input: MatchInput): Applied {
+function reduce(s: MatchState, input: MatchInput, games: readonly MatchGame[]): Applied {
+  const result = change(s, input, games);
+  holdMinigame(s, pauseReason(s) !== null);
+  return result;
+}
+
+function change(s: MatchState, input: MatchInput, games: readonly MatchGame[]): Applied {
   switch (input.kind) {
     case 'join': {
       lobbyOnly(s);
@@ -445,6 +703,7 @@ function reduce(s: MatchState, input: MatchInput): Applied {
         if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
         backInContest(s.play, player.id);
         backInAuction(s.play, player.id);
+        backInMinigame(s, games, player.id);
       }
       holdClock(s);
       holdAuction(s);
@@ -466,16 +725,48 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       if (s.endsAt !== null && s.now >= s.endsAt) {
         if (s.phase === 'order') beginTurn(s, s.play!, 1);
         else if (s.phase === 'scheduledGame') finishRound(s, s.play!);
+        else if (s.phase === 'contest') minigameTimeUp(s, games);
         else if (s.phase === 'handoff') nextTurn(s, s.play!);
         else timeUp(s, s.play!);
       }
       return { ok: true };
     case 'hostCommand':
-      return once(s, 'host', input, () => hostCommand(s, input.command));
+      return once(s, 'host', input, () => hostCommand(s, input.command, games));
+    case 'batch':
+      return { ok: true, batch: reduceBatch(s, input, games) };
+    case 'savesFailed':
+      s.saveFailed = isActive(s);
+      syncPause(s);
+      return { ok: true };
+    case 'gameFailed':
+      minigameFailed(s, input.round, input.attempt, input.where);
+      return { ok: true };
     case 'playerCommand':
       rule(s.players.some((p) => p.id === input.playerId), 'unknown_player');
       return once(s, input.playerId, input, () => playerCommand(s, input.playerId, input.command));
   }
+}
+
+/** A live minigame up to `now`, and then whatever happened last in that millisecond. */
+function reduceBatch(s: MatchState, { now, moves, then }: Extract<MatchInput, { kind: 'batch' }>, games: readonly MatchGame[]): Batch {
+  const { answers, moved } = playBatch(s, games, now, moves);
+  const results = then.map((input): CommandResult => {
+    // The reveal can be over already, if nobody looked at the clock for that long.
+    if (timerDue(s, s.now)) reduce(s, { kind: 'tick', now: s.now }, games);
+    // On a copy, because a command that is refused must change nothing, and the rest of the batch stands.
+    const next = structuredClone(s);
+    try {
+      const { duplicate } = reduce(next, input, games);
+      Object.assign(s, next);
+      return duplicate ? { ok: true, duplicate } : { ok: true };
+    } catch (err) {
+      if (err instanceof RuleError) return { ok: false, error: err.code };
+      throw err;
+    }
+  });
+  // Nobody else learns from the count that somebody made a move.
+  if (!then.length && isLive(s)) s.quiet++;
+  return { answers, results, heard: moved || moves.length > 0 || then.length > 0 };
 }
 
 /** Runs a command unless this sender's id was already accepted. Refused commands may be tried again. */
@@ -501,7 +792,7 @@ function once(
   return { ok: true };
 }
 
-function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
+function hostCommand(s: MatchState, cmd: MatchHostCommand, games: readonly MatchGame[]): void {
   // Checked here for every command, so a new one can't forget it. The lobby is never paused.
   if (cmd.type !== 'pause' && cmd.type !== 'resume') rule(!pauseReason(s), 'paused');
   switch (cmd.type) {
@@ -538,7 +829,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       rule(s.phase === 'draw' && s.draw, 'wrong_phase');
       rule(cmd.drawId === drawId(s), 'stale');
       rule(nextDrawTeam(s.draw.sizes, s.draw.picks) === null, 'draw_unfinished');
-      return startIntro(s, s.draw);
+      return startIntro(s, s.draw, games);
     case 'startOpening':
       rule(s.phase === 'intro', 'wrong_phase');
       s.phase = 'opening';
@@ -586,14 +877,26 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     }
     case 'pause':
       rule(isActive(s), 'wrong_phase');
-      rule(!s.pausedByHost && !s.recovered, 'already_paused');
+      rule(!s.pausedByHost && !s.recovered && !s.saveFailed, 'already_paused');
       s.pausedByHost = true;
       return syncPause(s);
     case 'resume':
-      rule(s.pausedByHost || s.recovered, 'not_paused');
+      rule(s.pausedByHost || s.recovered || s.saveFailed, 'not_paused');
       s.pausedByHost = false;
       s.recovered = false;
+      s.saveFailed = false;
       return syncPause(s);
+    case 'minigameWithout': {
+      const missing = goOnWithout(s, games, cmd.round, cmd.attempt, cmd.playerIds);
+      note(s, `The host goes on without ${missing.map((id) => nameOf(s, id)).join(' and ')}`);
+      return;
+    }
+    case 'restartMinigame':
+      return restartMinigame(s, cmd.round, cmd.attempt);
+    case 'skipReveal':
+      return skipReveal(s, games, cmd.round, cmd.attempt);
+    case 'voidMinigame':
+      return voidMinigame(s, games, cmd.round, cmd.attempt);
     case 'finishRound': {
       const { play } = s;
       rule(play && s.phase === 'scheduledGame', 'wrong_phase');
@@ -629,6 +932,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
     return;
   }
   if (cmd.type === 'openingRoll') return openingRoll(s, playerId, cmd.die);
+  if (cmd.type === 'minigameReady') return getReady(s, playerId, cmd.round, cmd.attempt);
   const seat = play.seats.indexOf(playerId) + 1;
   if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
   switch (cmd.type) {
@@ -735,7 +1039,7 @@ function spin(s: MatchState, draw: Draw): void {
   draw.picks.push({ playerId: candidates[Math.floor(next() * candidates.length)], team, candidates });
 }
 
-function startIntro(s: MatchState, draw: Draw): void {
+function startIntro(s: MatchState, draw: Draw, games: readonly MatchGame[]): void {
   const { trio } = s.settings;
   const opening = rollOpening({ players: s.players.length, trio, seed: s.seed }, s.streams);
   const members = opening.teams.map((t) => [...t.controllers]);
@@ -746,6 +1050,7 @@ function startIntro(s: MatchState, draw: Draw): void {
   const race = openRace(pawns, s.seed, s.streams);
   const price = MATCH_RULES.starPrice;
   const [surge, bounty] = [null, null];
+  const slots = planGames(totalRounds, gameStream(s.streams, s.seed, members, 0));
   s.play = {
     totalRounds,
     opening,
@@ -760,7 +1065,10 @@ function startIntro(s: MatchState, draw: Draw): void {
     bounty,
     inv: openInventory(pawns),
     turn: newTurn(1, sceneNow({ race, price, surge, bounty, ledger, stars })),
-    games: planGames(totalRounds, gameStream(s.streams, s.seed, members, 0)),
+    games: slots,
+    picks: chooseGames(slots, draw.sizes, games.map((g) => g.card), choiceStream(s)),
+    minigame: null,
+    records: [],
     attendance: s.players.map(() => ({ games: 0, last: 0 })),
     game: null,
     choice: null,
@@ -1212,10 +1520,12 @@ function nextTurn(s: MatchState, play: Play): void {
   else beginTurn(s, play, turnId + 1);
 }
 
-/** Ends the round with its scheduled game. The result is made up until minigames exist, but the prize is real. */
+/** Ends the round with its scheduled game. Where no real one fits, the result is made up, but the prize is real. */
 function playScheduledGame(s: MatchState, play: Play): void {
   const { ledger, attendance, seats } = play;
   const { round, members } = ledger;
+  const picked = play.picks[round - 1];
+  if (picked) return openMinigame(s, play, picked);
   const slot = play.games[round - 1];
   const finale = round === play.totalRounds;
   const result = simulateGame(slot, { round, members, attendance, seed: s.seed, streams: s.streams });
@@ -1232,11 +1542,13 @@ function playScheduledGame(s: MatchState, play: Play): void {
     teams,
     coins,
     simulated: true,
+    ended: 'won',
+    game: null,
+    outcome: null,
   };
-  play.results.push({ round, skill: result.skill, sides: result.sides.map(names), won: result.won });
+  play.results.push({ round, skill: result.skill, sides: result.sides.map(names), won: [result.won] });
   note(s, `Round ${round} game (simulated): ${teams.map((t) => s.draw!.names[t]).join(' and ')} won ${coins} coins`);
-  s.phase = 'scheduledGame';
-  s.endsAt = s.now + MATCH_RULES.gameResultMs;
+  closeGame(s, play, 'won', true);
 }
 
 function finishRound(s: MatchState, play: Play): void {
@@ -1353,6 +1665,7 @@ function waitingFor(s: MatchState): PlayerId[] {
   if (s.phase === 'intro') return s.players.filter((p) => !p.ready).map((p) => p.id);
   if (s.phase === 'betting') return missingFromContest(s);
   if (s.phase === 'auction') return missingFromAuction(s);
+  if (s.phase === 'contest') return missingFromMinigame(s);
   if (s.phase === 'opening') return play.seats.filter((_, i) => play.rolled[i] < openingDice(play, i + 1).length);
   const { choice, offer } = play;
   // Anyone on the team may name who stops the last reel, so whoever is here will do.
@@ -1375,6 +1688,8 @@ function recovery(s: MatchState): MatchRecovery[] {
   const open = openDecision(play);
   if (phase === 'betting') return waitingFor(s).map((playerId) => ({ playerId, what: 'contest', helpers: [], allowed: false }));
   if (phase === 'auction') return waitingFor(s).map((playerId) => ({ playerId, what: 'auction', helpers: [], allowed: false }));
+  // Whoever isn't ready may be left out as well, for instance if the game doesn't load on their phone.
+  if (phase === 'contest') return waitingFor(s).map((playerId) => ({ playerId, what: 'minigame', helpers: [], allowed: false }));
   const what = phase === 'opening' ? 'openingRoll' : play.offer ? 'team' : open ? 'decision' : 'roll';
   return waitingFor(s)
     .filter((id) => !isConnected(s, id))
@@ -1431,6 +1746,7 @@ function pauseReason(s: MatchState): MatchPauseReason | null {
   if (!isActive(s)) return null;
   if (s.recovered) return 'recovered';
   if (!s.hostConnected) return 'hostDisconnected';
+  if (s.saveFailed) return 'saveFailed';
   return s.pausedByHost ? 'host' : null;
 }
 

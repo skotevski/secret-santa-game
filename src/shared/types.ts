@@ -243,7 +243,8 @@ export interface CommandEnvelope<C = PlayerCommand | HostCommand> {
   command: C;
 }
 
-export type CommandResult = { ok: true; duplicate?: boolean } | { ok: false; error: string };
+/** `queued`: it takes its turn in a live minigame, and the real answer follows. Never sent to a device. */
+export type CommandResult = { ok: true; duplicate?: boolean; queued?: boolean } | { ok: false; error: string };
 
 export type JoinResult =
   | { ok: true; playerId: PlayerId; token: string }

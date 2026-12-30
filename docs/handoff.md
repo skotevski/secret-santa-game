@@ -1,14 +1,112 @@
 # Party board handoff · Q1–403
 
-**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--built-awaiting-review) is built and awaits independent review. It doesn't change matches yet. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) is merged. The [round engine](#stage-6a--round-engine--built-awaiting-review) is built and awaits independent review. No real minigame exists yet, so nothing changes in play. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 6A · Minigame kit · Built, awaiting review
+## Stage 6A · Round engine · Built, awaiting review
+
+A real minigame can now end a round. The match picks it, runs it, saves it, recovers it after a crash and pays it once. **Nothing changes in play yet,** because no game exists and there are no screens for one. Every round result is still made up, and the TV says so.
+
+This is PR 2A of the [plan](plans/stage-6a-minigame-architecture.md#the-pull-requests), built to [this assignment](plans/stage-6a-round-engine.md). Steve authorised it after merging the kit.
+
+| Part | Where |
+| --- | --- |
+| Picking games, one attempt from getting ready to paying | [`minigames.ts`](../src/engine/minigames.ts) |
+| The order of moves and deadlines, and every refusal | [`attempt.ts`](../src/engine/attempt.ts) |
+| Moves that wait to be saved | [`desk.ts`](../src/engine/desk.ts) |
+| The `contest` phase, batches and pauses in the match | [`match.ts`](../src/engine/match.ts) |
+| Which games a room may use | [`catalogue.ts`](../src/server/catalogue.ts) |
+| Old saves that are kept | [`journal.ts`](../src/server/journal.ts), [`room.ts`](../src/server/room.ts) |
+| Timings and messages | [`shared/minigame.ts`](../src/shared/minigame.ts) |
+
+**One round**
+
+1. Everyone who plays presses **Ready**. There is no time limit. The host can go on without someone, who then gets no score, and the round doesn't count as played for them.
+2. Three seconds of countdown, then the game.
+3. It ends when everyone is done, or one second after its time is up. The result is saved, and then shown on the TV for five seconds. No phone, wallet or log gives it away before that.
+4. The prize is paid once. The result stays for 12 seconds or until the host goes on.
+
+All of these times are trial values. They are together in `MINIGAME_RULES`.
+
+**See what a match would play**
+
+```sh
+npm run --silent game:list -- --seed 4242 --players 4 --rounds 10
+```
+
+It uses the same code as the match. Add `--trio` for the layout with a team of three, at 7 or 9 players. Today it says `simulated` ten times.
+
+**Decisions**
+
+- **Q402 A** is Steve's: [tied winners share one win in the odds](board-design.md#stage-6a--q399-to-q403). Made-up results have one winner, so their odds are the same as before.
+- **Q400 A, Q401 A and Q403 A** are now in use. They are Astra's, under Steve's delegation, and Steve can overrule each one.
+- No new question came up. The next unused number is Q404.
+
+**Settled as engineering**
+
+- **All games of a match are picked when it starts,** and stay hidden. So a match never changes its mind.
+- **The host may leave everyone out.** The game's own rules then decide, which usually means no winner.
+- **Someone who was left out can still press Ready** until the countdown begins.
+- **Somebody whom the host went on without** can't make a move until they are back, and after that can't claim one from before. What they had stays (Q401 A).
+- **After a player comes back** to a game that waited for them, the countdown runs again before the game goes on. Nobody can see the game while it stands still.
+- **Attempt 2 needs everyone ready again.**
+- **People who only watch without a seat** hear that a game is on, and get no view of it.
+- **A failed save at GO or at the end of the reveal** also pauses the match after a second, so nothing starts minutes late.
+- **A phone or TV that comes or goes while saving fails** is remembered with its time, and saved before anything else happens. This now holds for the whole match, not only for minigames.
+
+**If the laptop crashes in the middle of a game,** it comes back paused, at the last saved moment. Every confirmed move is there. A move that wasn't confirmed can be lost, and the game clock can go back by up to one second. Nothing is drawn again.
+
+**Saves and open pages.** The rules version is now `greybox-19`. Older greybox saves won't load. Finish or drop any match first, then reload every TV and phone page.
+
+- **Saves that can't be opened are no longer deleted.** Until now, one disappeared after five newer rooms. They move to `.data-greybox/journals/kept/`, and nothing there is ever deleted by the game. The terminal says which game and version it needs.
+- **The first line of a save** names every game the room may use, with its fingerprint, and the code version. A changed or missing game closes old matches. A new one never enters a running match.
+- **Going back to an older version:** the older code deletes all but the five newest files in `journals/`, but doesn't look in `journals/kept/`. So first move the `.jsonl` files you want to keep in there. To open one again, stop the server and set `.data-greybox/current.json` to `{"file":"kept/<name>.jsonl"}`.
+- **The original game's saves** aren't touched.
+
+**Limits**
+
+- **Keep every game on `draft` until PR 2B.** A `ready` game would be picked, and the match would wait for a Ready button that doesn't exist yet.
+- Only single answers. Dragging and other fast moves come in PR 4.
+- Phones can't send moves yet. The tests hand them to the room directly.
+
+### Evidence for the round engine
+
+| Kind | Result |
+| --- | --- |
+| **All unit and network tests** | 2,016 of 2,016, of which 150 are new. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 110 of 111 on `2d72fb7`, in one run, one test at a time with nothing else running (39.6 minutes). The one that failed is the original game's Tap Frenzy test, as in the run before the review. Only documents changed after it. |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+- **Any order of saving gives the same game.** 40 made-up streams of moves, each cut into saves in 50 random ways: between moves of one millisecond, with 16,691 failed saves, repeats, and pauses in 30 of the streams. In 10 of those, a player drops out, the host goes on, and the player comes back. All 2,000 gave the same state, answers, result and prize as one ordered run. So did replaying what was written down.
+- **A mistake that this found, now fixed.** A move that was sent again could get another answer, depending on whether the first one was saved yet.
+- **Crashes.** The files of a running room were copied while people got ready, in the countdown, during the game, in the reveal and after paying. Each copy opened, went on and paid once.
+- **Whole matches** with every team layout from 3 to 10 people. Who plays, prizes and attendance add up.
+- **An outage of five minutes** ends in the same state as one of two seconds.
+- **Secrets.** Changing a hidden value changes nothing that any other screen is sent.
+- **Going back.** The previous version and this one ran in turn on one folder, with real files. Its save survived 18 newer rooms, 9 opened by each version, and then opened again in the previous version.
+- **Speed.** Ten players at the full 20 moves a second cost about 0.7 ms a move on this laptop, or 15% of one core. That is about 3 MB of save file for a game of 15 seconds. Real games with single answers send far less.
+- **Tap Frenzy** failed 4 of 9 times on `main` and 4 of 9 here, in turns. Blue gets 0 coins instead of 4, as before.
+- **One run was wasted.** Two halves of the unit tests side by side overloaded the laptop, and 21 tests ran past their time limits. They pass in the normal run.
+
+**After Astra's review of `9836037`.** Every case was reproduced first. 15 of the 19 new tests in [`roundReview.test.ts`](../tests/roundReview.test.ts) failed before the fix, and the other 4 are controls.
+
+- **An absent player could still score,** and could claim moves from the time away after coming back.
+- **A lost connection was forgotten if it couldn't be saved,** so a game could begin without that player.
+- **A second without saves at GO didn't pause the match** if saving worked again before the clock looked.
+- **A screen error in the reveal broke the next round's game,** and one during play was forgotten if it couldn't be saved.
+
+**Who tests what.** Astra passed on that Claude now runs the full browser suite and publishes the evidence. Astra reviews that and runs targeted checks.
+
+**Older tests that changed.** `odds.test.ts` hands over a list of winners instead of one. `table.ts` can open a match with games. The test that `game:list --seed` was refused now tests what it lists. No expected result was relaxed.
+
+**Next.** Astra reviews this, and Steve merges. PR 2B, the screens and `game:play`, needs its own go-ahead.
+
+## Stage 6A · Minigame kit · Merged
 
 Anyone can now make a minigame in a folder of its own, without editing a shared file. The [guide](game-kit.md) is all an author needs. The [plan](plans/stage-6a-minigame-architecture.md) has the design, the reasons and the next parts.
 
-**This is PR 1 of that plan, the kit.** Matches, saves and the original game work as before, and the rules version stays `greybox-18`. No real game exists yet.
+**This is PR 1 of that plan, the kit.** Steve merged it in [PR 21](https://github.com/skotevski/secret-santa-game/pull/21). It changed no match and no save.
 
 | Part | Where |
 | --- | --- |
@@ -28,8 +126,7 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 **Decisions**
 
 - **Q399 A** is Steve's: [touch first, motion tested separately](board-design.md#stage-6a--q399-to-q403).
-- **Q400 A, Q401 A and Q403 A** are Astra's, under Steve's delegation. Steve hasn't confirmed them and can overrule each one. The contract already allows for Q400 and Q401.
-- **Q402 is open for Steve:** how a tie counts in the spectator odds. It is needed before the first real game. The next unused number is Q404.
+- **Q400 to Q403** came into use with the [round engine](#stage-6a--round-engine--built-awaiting-review).
 
 **Also changed**
 
@@ -64,8 +161,6 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 - **Found while fixing:** a game counted as stuck when one player only passed. Now everyone has to have moved or left first.
 
 The built app is still exactly the same, so the browser tests weren't run again.
-
-**Next.** Astra reviews the kit, and Steve merges. PR 2A, rounds with real games on the laptop, needs its own go-ahead.
 
 ## Stage 5E · Lucky, Unlucky and Regional Events · Merged, physical test outstanding
 

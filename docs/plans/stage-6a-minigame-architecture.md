@@ -88,6 +88,12 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 > - Dragging, as in Ribbon Run, needs PR 4. Until then `game:play` can only run games with single answers.
 > - Computer players can't talk. Games that need it still need a second person.
 
+> **Update: PR 2A, the round engine, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/22), to [this assignment](stage-6a-round-engine.md). Steve approved Q402 A with it. The [handoff](../handoff.md#stage-6a--round-engine--built-awaiting-review) has the outcome. Built differently from the plan:
+>
+> - **A move that is sent again** also waits for the end of its millisecond. Otherwise its answer could depend on when the first one was saved.
+> - **Left-out players stay in `sides`,** and the game hears of them through `away` at GO. The match removes their score.
+> - **Saves that can't be opened** move to a folder of their own, so older versions of the game leave them alone too.
+
 ## The short version
 
 **Recommendation.** Each game is one folder. A small script finds the folders every time anything is built or tested, so nobody keeps a list. The game decides what happens and who won. The match does everything else: choosing players, time, pauses, saving and paying.
@@ -693,7 +699,7 @@ None of these blocks PR 1. Q400, Q401 and Q403 are needed for PR 2A, and Q402 be
 | Question | Status |
 | --- | --- |
 | **Q400, Q401, Q403** | **Decided by Astra for this design: A.** Astra did so under your delegation of ordinary product questions, [here](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214003432) and [here](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214333800). You haven't confirmed them yourself, and you can overrule each one. |
-| **Q402** | **Open, for you.** It would change the approved odds rule. |
+| **Q402** | **You approved A** with [PR 2A](https://github.com/skotevski/secret-santa-game/pull/22). |
 
 **Q400 · What if nobody scores?** Example: all four get every parcel wrong.
 

@@ -730,7 +730,7 @@ class Kit {
     for (let i = 0; i < this.teams; i += 2) {
       const [winners, losers] = [people(i), people(i + 1 < this.teams ? i + 1 : 1)];
       winners.forEach((id, n) => {
-        for (let skill = 0; skill < LUCK; skill++) for (let k = 0; k < games; k++) results.push({ round: 0, skill, sides: [[id], [losers[n % losers.length]]], won: 0 });
+        for (let skill = 0; skill < LUCK; skill++) for (let k = 0; k < games; k++) results.push({ round: 0, skill, sides: [[id], [losers[n % losers.length]]], won: [0] });
       });
     }
   }
