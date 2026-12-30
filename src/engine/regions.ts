@@ -33,9 +33,9 @@ export function eventMatters(play: Play, event: RegionEvent): boolean {
   // One that runs already only gains the turns that are added, unless it changes hands.
   const from = running && (!owned || running.team === team) ? running.until : turn.turnId;
   const shut = event === 'toll' ? effectOn({ effects: withEffect(race.board.effects, { kind: event, team, until }) }, 'closed') : undefined;
-  const { moves, meets } = eventReach(play);
+  const { moves, meets } = eventReach(play, { kind: event, team, until });
   // While the gate is shut there is no toll.
-  return moves.some((m) => m.turn > from && m.turn <= until && (!owned || m.team !== team) && m.turn > (shut?.until ?? 0) && meets(m, event));
+  return moves.some((m) => m.turn > from && m.turn <= until && (!owned || m.team !== team) && m.turn > (shut?.until ?? 0) && meets(m));
 }
 
 /** A pawn landed on an Event space. One of the region's Events happens, and nothing about it is a choice. */

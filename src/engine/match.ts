@@ -552,7 +552,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     case 'rollFor': {
       const { play } = s;
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
-      rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireThisRoll(play, cmd);
       requireShown(play);
       rule(!play.offer, 'item_waiting');
       const playerId = play.seats[currentMove(play).seat - 1];
@@ -633,7 +633,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
   switch (cmd.type) {
     case 'roll': {
-      rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireThisRoll(play, cmd);
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'awaitRoll', 'wrong_phase');
       requireShown(play);
@@ -821,6 +821,11 @@ function beginTurn(s: MatchState, play: Play, turnId: number): void {
   play.turn.todo = ['arrival', ...play.prepared.filter((p) => p.turn === turnId).map((p) => p.what)];
   openCapsules(s, play);
   proceed(s, play);
+}
+
+/** A press belongs to one roll. The extra one from Lucky is another, in the same turn and the same phase. */
+function requireThisRoll({ turn }: Play, { turnId, extra }: { turnId: number; extra: boolean }): void {
+  rule(turnId === turn.turnId && extra === (turn.again === 'due'), 'stale');
 }
 
 /** Rolls the die. Effects that were waiting for this pawn's next roll are used up by it. */

@@ -1,4 +1,4 @@
-import { initialBoard, kindNow, kindOf, LEVERS, onPlatform, SPACES, STAR_SITES, STOPS, type BoardState, type SpaceId } from '../shared/board';
+import { exitsFrom, initialBoard, kindNow, kindOf, LEVERS, onPlatform, SPACES, STAR_SITES, STOPS, type BoardState, type SpaceId } from '../shared/board';
 import { CASINO_RULES, creditRoom, netReturns, stakesFor } from '../shared/casino';
 import { BET_RULES, unitFor } from '../shared/betting';
 import { AUCTION_RULES } from '../shared/boss';
@@ -7,7 +7,7 @@ import { FORTUNE_RULES } from '../shared/fortune';
 import { COMMON_ITEMS, ITEM, ITEM_RULES, ITEMS, shelfOf, type Counter, type ItemId } from '../shared/items';
 import { MATCH_RULES } from '../shared/match';
 import { costOf } from '../shared/prices';
-import { effectOn, GATE, LUCKY_STRETCH, MARKET_AT, REGION_RULES, TRAP_AT, type LastingEvent, type Region } from '../shared/regions';
+import { effectOn, GATE, LUCKY_STRETCH, MARKET_AT, REGION_RULES, TRAP_AT, withEffect, type LastingEvent, type Region, type RegionEffect } from '../shared/regions';
 import { TRICK_RULES } from '../shared/trickster';
 import { itemsAtStake, starsAtStake } from './foundation/duels';
 import { GAME_PRIZE } from './foundation/games';
@@ -17,6 +17,7 @@ import { fewestSteps, stepsFrom, stepsToAny } from './foundation/reach';
 import { moveAt, nextMove, rolesOf, type Move } from './foundation/schedule';
 import { CASINO } from './casino';
 import { askingPrice, currentMove, doubled, otherPawn, type Play } from './play';
+import { drainOf, nextDice, stepsFor } from './powers';
 import { eventAt, isLucky, isUnlucky, isUpset, REGIONS, toEvent, toLucky, toStretch, toUnlucky, toUpset } from './upsets';
 
 export const halfPrice = (price: number): number => Math.ceil(price / 2);
@@ -78,8 +79,6 @@ const BEST_VISIT = BEST_WAGER ** CASINO_RULES.wagers;
 const GUST_STEPS = 6;
 
 const toCasino = fewestSteps(CASINO.from);
-/** Whether a roll from here can take the casino road. It takes one more step than reaching the fork. */
-const nearCasino = (space: SpaceId): boolean => toCasino[space] < MATCH_RULES.dieSides;
 
 // ---------- Duels still to come ----------
 
@@ -198,6 +197,8 @@ function lookFurther(play: Play, brings: Brings, openly = false): Ahead {
     const fought = duels.some((m) => m.turn < at.turn);
     // Steps won in a Duel come off the loser's next roll, so that has to come first.
     const won = before.some((m) => m.team !== at.team && (onDuel || duels.some((d) => d.turn < m.turn))) ? DUEL_RULES.diceSteps : 0;
+    // So do those that a rival's next roll already owes this pawn.
+    const owed = DUEL_RULES.diceSteps * before.filter((m) => inv.drains[m.pawn] === pawn).length;
     // Whoever is on the platform can be moved on by an Event there, or get a longer roll.
     const hubs = eventsBefore(at, 'hub');
     // Landing on Lucky can bring one more roll.
@@ -205,7 +206,7 @@ function lookFurther(play: Play, brings: Brings, openly = false): Ahead {
     const lucky = luckyFrom.filter((x) => isLucky(stretch ? STRETCHED : PLAIN, x.space));
     const near = (space: SpaceId, extra = 0) => {
       const ride = onPlatform(space) ? hubs : 0;
-      const most = ride + mostSteps(inv.tripped[pawn], inv.bonus[pawn] + won + extra + REGION_RULES.boost * ride, inv.drains[pawn] !== null, inv.slowed[pawn]);
+      const most = ride + mostSteps(inv.tripped[pawn], inv.bonus[pawn] + won + owed + extra + REGION_RULES.boost * ride, inv.drains[pawn] !== null, inv.slowed[pawn]);
       return steps(space) <= most || lucky.some((x) => x.to[space] <= most && steps(x.space) <= MATCH_RULES.dieSides);
     };
 
@@ -439,14 +440,14 @@ function casinoLater(play: Play, own: Move | undefined, cost: number, shop: Coun
   return mayBetBy(play, own, further) && further.mayReach(own, (space) => toCasino[space] + 1);
 }
 
-/** Whether a team could have something to bet by this turn. Only a debt with its credit used can rule it out. */
+/** Whether a team could have something to bet by this turn. Only a team with nothing, and its credit used, can be ruled out. */
 function mayBetBy(play: Play, at: Move, { duels, upsetBefore, givenBefore }: Ahead): boolean {
   const { ledger, inv, turn } = play;
   const cash = ledger.cash[at.team];
   // Winning a Duel can pay off any debt, and so can the Boss or Chance.
   if (upsetBefore(at)) return true;
   if (duels.some((m) => m.turn < at.turn)) return true;
-  if (cash >= 0 || !ledger.creditUsed[at.team] || turn.stepsLeft > 0) return true;
+  if (cash > 0 || !ledger.creditUsed[at.team] || turn.stepsLeft > 0) return true;
   const heist = [2 * at.team, 2 * at.team + 1].some((p) => holds(inv, p, ITEM.heist));
   const capsules = inv.capsules.filter((c) => c.team === at.team && c.due <= at.turn).length;
   return cash + GAME_PRIZE * (at.round - currentMove(play).round) + ITEM_RULES.capsulePays * capsules + (heist ? ITEM_RULES.heistCoins : 0) + givenBefore(at, at.team) > 0;
@@ -495,62 +496,167 @@ const SHOP_STOPS = STOPS.filter((stop) => stop !== CASINO);
 const shopSteps = SHOP_STOPS.map(({ from }) => fewestSteps(from));
 const toShop = (space: SpaceId): number => 1 + Math.min(...shopSteps.map((steps) => steps[space]));
 const toLever = stepsToAny(Object.values(LEVERS));
-const toGift = stepsToAny(SPACES.filter((space) => ['item', 'solo', 'lucky'].includes(kindOf(space)) || LUCKY_STRETCH.includes(space)));
+
+/** Everything that one roll could do: along every road, with every lever, for every number, and after an extra roll from Lucky. */
+interface Walks {
+  /** The most shops and markets that one of these walks passes. */
+  shops: number;
+  /** Steps along the arrows, as `from>to`. */
+  steps: Set<string>;
+  market: boolean;
+  levers: boolean;
+  /** Where the roll could end, or the extra one after it. */
+  lands: Set<SpaceId>;
+  /** Where a walk backwards could have to pick a way against the arrows, because the pawn's own path ends there. */
+  astray: Set<SpaceId>;
+}
+
+/** Tries everything the next roll of this pawn could come to, from where it stands and with what waits for it now. */
+function walksOf(play: Play, { pawn, team }: Move, board: BoardState, mayBet: boolean): Walks {
+  const { race, inv } = play;
+  const all: Walks = { shops: 0, steps: new Set(), market: false, levers: false, lands: new Set(), astray: new Set() };
+  const known = new Map<string, number>();
+  const most = (counts: number[]) => Math.max(0, ...counts);
+  /** The most shops from here on. */
+  const forward = (on: BoardState, at: SpaceId, left: number, again: boolean): number => {
+    if (!left) return land(on, at, again);
+    const key = JSON.stringify([on, at, left, again]);
+    let found = known.get(key);
+    if (found === undefined) {
+      const roads = stepsFrom(on, at, team).filter(({ to }) => mayBet || at !== CASINO.from || to !== CASINO.to);
+      found = most(
+        roads.map(({ to, shop, lever, boards }): number => {
+          all.steps.add(`${at}>${to}`);
+          all.market ||= shop === 'market';
+          all.levers ||= !!lever;
+          return Number(!!shop) + most(boards.map((next) => forward(next, to, left - 1, again)));
+        }),
+      );
+      known.set(key, found);
+    }
+    return found;
+  };
+  const land = (on: BoardState, at: SpaceId, again: boolean): number => {
+    all.lands.add(at);
+    return again && isLucky(on, at) ? most(FACES.map((steps) => forward(on, at, steps, false))) : 0;
+  };
+  /** Back along the pawn's own path, and then along any arrow. It meets nothing on the way, but it lands. */
+  const back = (trail: readonly SpaceId[], left: number): number => {
+    const at = trail.at(-1)!;
+    if (!left) return land(board, at, true);
+    if (trail.length > 1) return back(trail.slice(0, -1), left - 1);
+    all.astray.add(at);
+    const ways = SPACES.filter((from) => exitsFrom(board, from).includes(at));
+    return ways.length ? most(ways.map((from) => back([from], left - 1))) : land(board, at, true);
+  };
+  const rolls = [...new Set(nextDice(play, pawn).map(stepsFor))];
+  all.shops = most(rolls.map((steps) => (inv.backwards[pawn] ? back(race.trails[pawn], steps) : forward(board, race.pawns[pawn], steps, true))));
+  return all;
+}
+
+/**
+ * What a later turn could do, exactly, or null if anything before it could still change where its pawn stands, how far it
+ * goes, or the roads. Then only `mayReach` is left, which rather says yes. It goes by what the whole room can see: an
+ * item in a bag could be any. `effects` are the Events on the board from now on.
+ */
+function exactly(play: Play, { moves, duels, upsetBefore, eventsBefore, mayReach }: Ahead, effects: RegionEffect[], bets: (at: Move) => boolean): (at: Move) => Walks | null {
+  const { race, turn } = play;
+  const { round } = currentMove(play);
+  const known = new Map<number, Walks | null>();
+  const walks = (at: Move): Walks | null => {
+    if (!known.has(at.turn)) known.set(at.turn, isSettled(at) ? walksOf(play, at, { ...race.board, effects: effects.filter((e) => e.until >= at.turn), ...(at.round > round ? { locked: [] } : {}) }, bets(at)) : null);
+    return known.get(at.turn)!;
+  };
+  const endsOn = (m: Move, fits: (space: SpaceId) => boolean, otherwise: () => boolean): boolean => {
+    const w = walks(m);
+    return w ? [...w.lands].some(fits) : otherwise();
+  };
+  /** Whether this turn could bring its team an item. */
+  const gains = (m: Move): boolean => (walks(m)?.shops ?? 1) > 0 || endsOn(m, isGift, () => true);
+  const isSettled = (at: Move): boolean => {
+    if (turn.stepsLeft > 0 || turn.again === 'due' || carried(play, at.team)) return false;
+    const before = moves.filter((m) => m.turn < at.turn);
+    return before.every(
+      (m, i) =>
+        m.pawn !== at.pawn &&
+        !lends(play, m.pawn, at.pawn) &&
+        // A rival with an item can move this pawn, or slow it down.
+        !carried(play, m.team) &&
+        !before.slice(0, i).some((x) => x.team === m.team && gains(x)) &&
+        !endsOn(m, (space) => isUpset(space) || kindOf(space) === 'duel' || eventAt(space) !== null, () => upsetBefore(at) || duels.includes(m) || REGIONS.some((region) => eventsBefore(at, region))) &&
+        !(walks(m)?.levers ?? mayReach(m, toLever)) &&
+        // Items, steps and slower rolls from the team's other pawn.
+        (m.team !== at.team || !(gains(m) || endsOn(m, isUnlucky, () => mayReach(m, toUnlucky)))),
+    );
+  };
+  return walks;
+}
+/** Whether part of what this pawn rolls next will go to the other one. */
+const lends = (play: Play, from: number, to: number): boolean => play.inv.drains[from] === to && nextDice(play, from).some((dice) => drainOf(dice) > 0);
+const isGift = (space: SpaceId): boolean => ['item', 'solo', 'lucky'].includes(kindOf(space)) || LUCKY_STRETCH.includes(space);
+
+/** What can be said about the turns ahead from what everyone can see. */
+function openly(play: Play, effects = play.race.board.effects) {
+  const further = lookFurther(play, () => false, true);
+  // An earlier turn of its own could bring it something to bet.
+  const bets = (at: Move) => further.moves.some((m) => m.turn < at.turn && m.team === at.team) || mayBetBy(play, at, further);
+  return { ...further, walks: exactly(play, further, effects, bets) };
+}
 
 /**
  * Whether a team could still walk past a shop after this turn. Everyone sees what comes of this, so it only goes by what
- * everyone can see: an item in a bag could be any. A shop counts whatever it sells, as it does for the penalty itself.
- * So does the market (Q398 A). If the team has to miss one first, it takes a second.
+ * everyone can see. A shop counts whatever it sells, as it does for the penalty itself. So does the market (Q398 A). If
+ * the team has to miss one first, it takes a second.
  */
 export function shopAhead(play: Play, team: number): boolean {
-  const { race, inv } = play;
-  const further = lookFurther(play, () => false, true);
-  const { moves, duels, mayReach, upsetBefore, eventsBefore, mayHave } = further;
-  const now = currentMove(play);
-  const own = moves.filter((m) => m.team === team);
-  const needed = inv.missShop[team] ? 2 : 1;
-  /** How many this turn could pass, up to as many as it takes. */
-  const most = (at: Move): number => {
-    const { pawn } = at;
-    const before = moves.filter((m) => m.turn < at.turn);
-    const moved = before.some((m) => m.pawn === pawn);
-    // A roll that goes backwards passes no shop.
-    if (inv.backwards[pawn] && !moved) return 0;
-    /** Whether nothing before then can change where this pawn stands, how far it goes or how the levers are set. */
-    const calm =
-      !moved && !carried(play, team) && !upsetBefore(at) && before.every((m) => !carried(play, m.team) && !duels.includes(m) && !mayReach(m, toLever) && (m.team !== team || !mayReach(m, toGift))) && REGIONS.every((region) => !eventsBefore(at, region));
-    // Once anything can change, nobody can count them any more.
-    if (!calm) return mayReach(at, toShop) || (mayHave(at, 'market') && mayReach(at, toMarket)) ? needed : 0;
-    const effects = race.board.effects.filter((e) => e.until >= at.turn);
-    const board = { ...race.board, effects, ...(at.round > now.round ? { locked: [] } : {}) };
-    const steps = mostSteps(inv.tripped[pawn], inv.bonus[pawn], inv.drains[pawn] !== null, inv.slowed[pawn]);
-    return FACES.slice(0, needed).filter((shops) => passesShops(board, race.pawns[pawn], steps, shops)).length;
-  };
-  return own.reduce((sum, at) => sum + most(at), 0) >= needed;
+  const { moves, walks, mayReach, mayHave } = openly(play);
+  const needed = play.inv.missShop[team] ? 2 : 1;
+  // Once anything can change, nobody can count them any more.
+  const most = (at: Move): number => walks(at)?.shops ?? (mayReach(at, toShop) || (mayHave(at, 'market') && mayReach(at, toMarket)) ? needed : 0);
+  return moves.filter((m) => m.team === team).reduce((sum, at) => sum + most(at), 0) >= needed;
 }
 
-/** Whether a walk of up to this many steps could pass so many shops, whatever is pulled on the way. An extra roll from Lucky adds to it. */
-const passesShops = (board: BoardState, at: SpaceId, steps: number, shops: number, again = true): boolean =>
-  shops <= 0 ||
-  (steps > 0 && stepsFrom(board, at, NOBODY).some(({ to, shop, boards }) => boards.some((b) => passesShops(b, to, steps - 1, shops - Number(!!shop), again)))) ||
-  (again && isLucky(board, at) && passesShops(board, at, MATCH_RULES.dieSides, shops, false));
-
-/** Whether anything could still add to this pawn's next roll. Again only by what everyone can see. */
-export function mayGainSteps(play: Play, at: Move): boolean {
-  const { moves, duels, upsetBefore, eventsBefore } = lookFurther(play, () => false, true);
-  return carried(play, at.team) > 0 || upsetBefore(at) || (onPlatform(play.race.pawns[at.pawn]) && eventsBefore(at, 'hub') > 0) || [...moves.filter((m) => m.team === at.team), ...duels].some((m) => m.turn < at.turn);
+/** Whether anything could still add to this pawn's next roll, or take something off it. Again only by what everyone can see. */
+export function mayChangeRoll(play: Play, at: Move): { more: boolean; less: boolean } {
+  const { moves, duels, upsetBefore, eventsBefore, walks } = openly(play);
+  if (walks(at)) return { more: false, less: false };
+  const before = moves.filter((m) => m.turn < at.turn);
+  const either = upsetBefore(at) || before.some((m) => m.team === at.team || duels.includes(m));
+  const lent = before.some((m) => lends(play, m.pawn, at.pawn));
+  return {
+    more: either || lent || carried(play, at.team) > 0 || (onPlatform(play.race.pawns[at.pawn]) && eventsBefore(at, 'hub') > 0),
+    less: either || play.inv.bags.some((bag) => bag.length > 0) || before.some((m, i) => before.slice(0, i).some((x) => x.team === m.team)),
+  };
 }
 
 /**
- * For the regional Events: the turns ahead, and whether one of them could meet what an Event leaves on the board. Again only
- * by what everyone can see.
+ * For the regional Events: the turns ahead, and whether one of them could meet what this Event leaves on the board. Again
+ * only by what everyone can see.
  */
-export function eventReach(play: Play): { moves: Move[]; meets: (at: Move, event: LastingEvent) => boolean } {
-  const { moves, mayReach } = lookFurther(play, () => false, true);
-  const steps = { express: toGate, closed: toGate, toll: toGate, market: toMarket, lucky: toStretch, trap: toTrap };
-  // A roll that goes backwards takes no road and passes nothing, but it can end on a Lucky space.
-  const walks = (at: Move) => !play.inv.backwards[at.pawn] || moves.some((m) => m.turn < at.turn && m.pawn === at.pawn);
-  return { moves, meets: (at, event) => (event === 'lucky' || walks(at)) && mayReach(at, steps[event]) };
+export function eventReach(play: Play, effect: RegionEffect): { moves: Move[]; meets: (at: Move) => boolean } {
+  const { kind } = effect;
+  const { moves, mayReach, walks } = openly(play, withEffect(play.race.board.effects, effect));
+  const steps = { express: toGate, closed: toGate, toll: toGate, market: toMarket, lucky: toStretch, trap: toTrap }[kind];
+  const meets = (at: Move): boolean => {
+    const w = walks(at);
+    if (!w) return mayReach(at, steps);
+    const all = [...w.steps];
+    switch (kind) {
+      case 'market':
+        return w.market;
+      case 'lucky':
+        return LUCKY_STRETCH.some((space) => w.lands.has(space));
+      case 'trap':
+        return all.some((step) => step.endsWith(`>${TRAP_AT}`));
+      case 'toll':
+        return w.steps.has(`${GATE.from}>${GATE.to}`);
+      // These change the ways at the fork, and from the other end the ways back to it.
+      case 'express':
+      case 'closed':
+        return all.some((step) => step.startsWith(`${GATE.from}>`)) || w.astray.has(kind === 'express' ? GATE.express : GATE.to);
+    }
+  };
+  return { moves, meets };
 }
 
 // ---------- attacks still to come ----------
@@ -631,7 +737,7 @@ function starAttacks(play: Play, walk: OnThisWalk, brings: Brings): Move[] {
     // Winning bets on the contests of others can multiply what there is.
     const plain = betsBefore(play, further, team, at.turn).reduce((coins, stake) => coins + Math.max(0, Math.min(coins, stake)) * (BET_RULES.mostTimes - 1), coinsWithout(at, team, walks));
     if (!(plain > 0 || (creditRoom(ledger.cash[team]) && !ledger.creditUsed[team]))) return plain;
-    const reach = (m: Move) => nearCasino(race.pawns[m.pawn]) || ahead.some((t) => t.turn <= m.turn && carried(play, t.team) > 0);
+    const reach = (m: Move) => mayReach(m, (space) => toCasino[space] + 1) || ahead.some((t) => t.turn <= m.turn && carried(play, t.team) > 0);
     return walks.length > 1 || walks.some(reach) ? Infinity : plain;
   };
 

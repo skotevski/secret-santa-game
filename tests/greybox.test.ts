@@ -148,7 +148,7 @@ async function step({ host, phones }: Table, option = 'pass'): Promise<CommandRe
   const mine = phone.me.choice;
   if (mine?.kind === 'reel') return phone.send({ type: 'stopReel', reelId: mine.id, at: Date.now() });
   if (mine) return phone.send({ type: 'answer', choiceId: mine.id, option: mine.kind === 'star' ? option : towardsStar(host.pub) });
-  return phone.send({ type: phone.me.actions[0], turnId: turn!.turnId });
+  return phone.send({ type: phone.me.actions[0], turnId: turn!.turnId, ...(phone.me.actions[0] === 'roll' ? { extra: turn!.again } : {}) });
 }
 
 async function untilStar(t: Table): Promise<void> {
@@ -257,7 +257,7 @@ describe('greybox match over the network', () => {
     const phone = t.phones.get(activePlayerId)!;
     const said: { ready: boolean; actions: string[]; at: number }[] = [];
     phone.socket.on(EV.snapshot, (s: PlayerView) => s.public.turn && said.push({ ready: s.public.turn.readyAt === null, actions: s.me.actions, at: s.public.serverNow }));
-    expect(await phone.send({ type: 'roll', turnId })).toEqual({ ok: true });
+    expect(await phone.send({ type: 'roll', turnId, extra: false })).toEqual({ ok: true });
     await phone.sync();
     const { readyAt, events } = phone.pub.turn!;
     expect(events.length).toBeGreaterThan(1);
@@ -453,7 +453,7 @@ it.each([true, false])('a slow restart does not use up the turn timer (greybox: 
     expect(await host.send({ type: 'startRound' })).toEqual({ ok: true });
   }
   const { turnId } = (await host.sync()).pub.turn!;
-  for (const c of phones) await c.send({ type: 'roll', turnId });
+  for (const c of phones) await c.send({ type: 'roll', turnId, extra: false });
   for (let i = 0; greybox && i < 20; i++)
     for (const c of phones) {
       const { choice } = (await c.view()).me;
@@ -522,7 +522,7 @@ describe('Stage 4 review, over the network', () => {
     expect(await helper.send(send)).toEqual({ ok: true });
     phones.get(ana)!.socket.close();
     await vi.waitFor(async () => expect((await host.sync()).pub.recovery).toEqual([{ playerId: ana, what: 'team', helpers: [ben], allowed: false }]));
-    expect(await host.send({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'item_waiting' });
+    expect(await host.send({ type: 'rollFor', turnId, extra: false })).toEqual({ ok: false, error: 'item_waiting' });
     expect(await host.send({ type: 'letTeammateAnswer', decisionId: decision(await host.sync()) })).toEqual({ ok: true });
 
     // A crash keeps the permission. Ana stays away, and comes back only at the very end.

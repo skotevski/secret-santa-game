@@ -1141,7 +1141,7 @@ describe('every decision at the casino', () => {
     t.show();
     for (const p of t.pub.players) if (p.id !== mover) expect(t.try(p.id, { type: 'answer', choiceId: id, option })).toEqual(no('not_your_choice'));
     expect(t.try(mover, { type: 'answer', choiceId: `${id}0`, option })).toEqual(no('stale'));
-    expect(t.try(mover, { type: 'roll', turnId: t.pub.turn!.turnId })).toEqual(no('wrong_phase'));
+    expect(t.try(mover, { type: 'roll', turnId: t.pub.turn!.turnId, extra: false })).toEqual(no('wrong_phase'));
     expect(t.try(mover, { type: 'endTurn', turnId: t.pub.turn!.turnId })).toEqual(no('wrong_phase'));
     expect(money(t)).toEqual(before);
     const press = { commandId: 'once', command: { type: 'answer', choiceId: id, option } };

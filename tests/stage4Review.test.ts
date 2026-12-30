@@ -1265,7 +1265,7 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
     const [mate] = matesOf(t, missing);
     const { turnId, pawn } = t.pub.turn!;
     drop(t, missing);
-    t.host({ type: 'rollFor', turnId });
+    t.host({ type: 'rollFor', turnId, extra: false });
     t.show();
     const use = { type: 'useItem', turnId, uid: t.play.inv.bags[pawn][0].uid, target: '' };
     expect(t.try(mate, use)).toEqual(no('not_now'));
@@ -1382,13 +1382,13 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
     const mate = t.owner(pawn ^ 1);
     expect(t.try(mate, sendOf(t, pawn ^ 1, ITEM.stride))).toEqual(ok);
     drop(t, ana);
-    expect(tryHost(t, { type: 'rollFor', turnId })).toEqual(no('item_waiting'));
+    expect(tryHost(t, { type: 'rollFor', turnId, extra: false })).toEqual(no('item_waiting'));
     expect(t.pub.recovery).toEqual([{ playerId: ana, what: 'team', helpers: [mate], allowed: false }]);
     // Once it is settled, the roll is what is left.
     t.host(allow(t));
     expect(answerAs(t, mate, 'decline')).toEqual(ok);
     expect(t.pub.recovery).toEqual([{ playerId: ana, what: 'roll', helpers: [mate], allowed: false }]);
-    expect(tryHost(t, { type: 'rollFor', turnId })).toEqual(ok);
+    expect(tryHost(t, { type: 'rollFor', turnId, extra: false })).toEqual(ok);
   });
 
   it('B: a missing sender leaves the answer to the receiver, and the host nothing to press', () => {
@@ -1397,7 +1397,7 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
       drop(t, sender);
       expect(t.pub.waitingFor).toEqual([receiver]);
       expect(t.pub.recovery).toEqual([]);
-      expect(tryHost(t, { type: 'rollFor', turnId: t.pub.turn!.turnId })).toMatchObject({ ok: false });
+      expect(tryHost(t, { type: 'rollFor', turnId: t.pub.turn!.turnId, extra: false })).toMatchObject({ ok: false });
       expect(tryHost(t, allow(t))).toEqual(no('player_is_back'));
       expect(answerAs(t, receiver, 'decline')).toEqual(ok);
       expect(t.pub.recovery).toEqual([{ playerId: sender, what: at === 'roll' ? 'roll' : 'decision', helpers: [receiver], allowed: false }]);

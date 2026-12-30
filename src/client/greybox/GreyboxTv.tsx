@@ -876,7 +876,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
               {!rolling && ` ${allowed && helpers.length ? `${names} can answer this one for them now.` : help}`}
             </p>
             {rolling && (
-              <button className="btn" disabled={disabled} onClick={() => run(what === 'roll' ? { type: 'rollFor', turnId: s.turn!.turnId } : { type: 'openingRollFor', playerId, die })} data-testid={`roll-for-${name}`}>
+              <button className="btn" disabled={disabled} onClick={() => run(what === 'roll' ? { type: 'rollFor', turnId: s.turn!.turnId, extra: s.turn!.again } : { type: 'openingRollFor', playerId, die })} data-testid={`roll-for-${name}`}>
                 Roll for {name}
               </button>
             )}

@@ -122,15 +122,15 @@ describe('whole matches', () => {
       const { turnId } = s.turn ?? {};
       if (!stuck) {
         // Nothing the host could press for a missing player is right now.
-        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId })).toMatchObject({ ok: false });
+        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId, extra: s.turn!.again })).toMatchObject({ ok: false });
         if (t.m.decisionId) expect(host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId })).toMatchObject({ ok: false });
       } else if (stuck.what === 'roll') {
         if (t.m.decisionId) throw new Error('something comes before the roll');
-        expect(host({ type: 'rollFor', turnId })).toEqual(ok);
+        expect(host({ type: 'rollFor', turnId, extra: s.turn!.again })).toEqual(ok);
         helped.roll = (helped.roll ?? 0) + 1;
         continue;
       } else {
-        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'item_waiting' });
+        if (s.phase === 'awaitRoll') expect(host({ type: 'rollFor', turnId, extra: s.turn!.again })).toEqual({ ok: false, error: 'item_waiting' });
         const allowed = host({ type: 'letTeammateAnswer', decisionId: t.m.decisionId });
         expect(allowed).toEqual(stuck.helpers.length ? ok : { ok: false, error: s.choice?.kind === 'nominate' && !t.play.offer ? 'must_wait' : 'no_teammate' });
         if (!allowed.ok) {

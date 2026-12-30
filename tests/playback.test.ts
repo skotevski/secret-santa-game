@@ -41,7 +41,7 @@ const move = (m: MatchEngine, option?: string) => {
   if (phase === 'scheduledGame') return host(m, { type: 'finishRound', round });
   if (choice?.kind === 'reel') return phone(m, choice.playerId, { type: 'stopReel', reelId: choiceId(m.checkpoint().play!), at: m.clock });
   if (choice) return phone(m, choice.playerId, { type: 'answer', choiceId: choiceId(m.checkpoint().play!), option: option ?? (choice.kind === 'star' ? 'buy' : choice.kind === 'lever' ? 'pull' : towardsStar(s)) });
-  return phone(m, turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+  return phone(m, turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId, extra: turn!.again });
 };
 const show = (m: MatchEngine) => {
   const readyAt = m.publicState().turn?.readyAt;
@@ -137,9 +137,9 @@ describe('nothing can be done until the move has been shown', () => {
     state.play!.turn.readyAt = state.now + 1650;
     const held = new MatchEngine({ roomCode: 'TEST', seed: 1, state });
     held.setPlayerConnected(activePlayerId, false, held.clock);
-    expect(host(held, { type: 'rollFor', turnId })).toEqual({ ok: false, error: 'still_moving' });
+    expect(host(held, { type: 'rollFor', turnId, extra: false })).toEqual({ ok: false, error: 'still_moving' });
     held.tick(held.clock + 1650);
-    expect(host(held, { type: 'rollFor', turnId })).toEqual({ ok: true });
+    expect(host(held, { type: 'rollFor', turnId, extra: false })).toEqual({ ok: true });
   });
 });
 

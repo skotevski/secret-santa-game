@@ -98,7 +98,7 @@ describe('the comparison on the deciding phone', () => {
           if (choice.kind === 'lever' && choice.lever === lever && s.teams[turn!.team].size === size) return m;
           const option = towardsStar({ ...s, star: { ...s.star!, site: LEVERS[lever] } });
           phone(choice.playerId, { type: 'answer', choiceId: m.privateState(choice.playerId)!.choice!.id, option });
-        } else phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+        } else phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId, extra: turn!.again });
       }
     }
     throw new Error(`no team of ${size} reached the ${lever} lever`);

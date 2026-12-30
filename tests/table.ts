@@ -162,7 +162,7 @@ export class Table {
   }
   roll() {
     this.show();
-    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId });
+    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId, extra: this.pub.turn!.again });
   }
   answer(option: string) {
     this.show();

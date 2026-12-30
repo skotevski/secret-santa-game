@@ -8,7 +8,7 @@ import { nextMove } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import { holdWindow, note, showFirst, teamName, teamOfPawn, type MatchState, type Play } from './play';
 import { drainOf, moveStars, nextDice, stepsFor } from './powers';
-import { mayGainSteps, shopAhead } from './worth';
+import { mayChangeRoll, shopAhead } from './worth';
 
 /**
  * The Boss Auction. Every team has one secret bid, and nothing that anybody outside the team can see may show that one
@@ -120,7 +120,7 @@ export function capMatters(play: Play, pawn: number): boolean {
   const next = nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === pawn);
   if (!next) return false;
   const costs = (more: number) => rollsWith(play, pawn, more).some((dice) => worthOf(pawn, { ...dice, slowed: true }) < worthOf(pawn, dice));
-  return costs(0) || (costs(Infinity) && mayGainSteps(play, next));
+  return costs(0) || (costs(Infinity) && mayChangeRoll(play, next).more);
 }
 
 /**
@@ -128,12 +128,14 @@ export function capMatters(play: Play, pawn: number): boolean {
  * a cap or at the least of one step it may not, unless something else can still change that roll.
  */
 export function stepsMatter(play: Play, pawn: number, steps: number): boolean {
-  const { opening, totalRounds, turn, inv } = play;
+  const { opening, totalRounds, turn } = play;
   const next = nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === pawn);
   if (!next) return false;
   const differs = (more: number) => rollsWith(play, pawn, more).some((dice) => worthOf(pawn, { ...dice, bonus: dice.bonus + steps }) !== worthOf(pawn, dice));
   const others = Array.from({ length: 12 }, (_, i) => i + 1);
-  return differs(0) || (mayGainSteps(play, next) && others.some(differs)) || (inv.bags.some((bag) => bag.length) && others.some((n) => differs(-n)));
+  if (differs(0)) return true;
+  const { more, less } = mayChangeRoll(play, next);
+  return (more && others.some(differs)) || (less && others.some((n) => differs(-n)));
 }
 
 /** Every way that the pawn's next roll could come out, with this much more on it. */

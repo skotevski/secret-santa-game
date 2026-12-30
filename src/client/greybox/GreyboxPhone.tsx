@@ -197,7 +197,7 @@ function Player({
   const open = me.usable.some((u) => u.uid === using) ? using : null;
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
+  const needed = can('roll') ? `roll${turn!.turnId}${turn!.again ? '/extra' : ''}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -317,7 +317,7 @@ function Player({
               <p className="muted" data-testid="roll-note">
                 {turn!.again && 'The Lucky wheel gives you one more roll. It is a plain one: no item can change it. '}Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space, s.board!)}.
               </p>
-              {big('Roll', { type: 'roll', turnId: turn!.turnId }, 'roll')}
+              {big('Roll', { type: 'roll', turnId: turn!.turnId, extra: turn!.again }, 'roll')}
               <UsableItems me={me} disabled={disabled} onPick={setUsing} />
             </div>
           );

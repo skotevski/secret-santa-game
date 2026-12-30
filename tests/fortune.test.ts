@@ -73,7 +73,7 @@ describe('the wheel', () => {
     t.m.onSave = () => {
       throw new Error('disk full');
     };
-    const roll = { type: 'roll', turnId: t.pub.turn!.turnId };
+    const roll = { type: 'roll', turnId: t.pub.turn!.turnId, extra: false };
     expect(t.try(t.mover, roll).ok).toBe(false);
     expect(t.m.checkpoint()).toEqual(state);
     t.m.onSave = save;
@@ -237,7 +237,7 @@ describe('Roll again', () => {
     const { activePlayerId, turnId } = t.pub.turn!;
     t.show();
     t.m.setPlayerConnected(activePlayerId, false, t.m.clock);
-    t.host({ type: 'rollFor', turnId });
+    t.host({ type: 'rollFor', turnId, extra: true });
     while (t.pub.choice) {
       const { kind, playerId } = t.pub.choice;
       t.m.setPlayerConnected(playerId, true, t.m.clock);

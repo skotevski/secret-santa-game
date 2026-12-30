@@ -424,7 +424,7 @@ describe('missing players at a road or lever (Q371)', () => {
       roll: (x) => {
         const { turnId, activePlayerId } = x.pub.turn!;
         x.m.setPlayerConnected(activePlayerId, false, x.m.clock);
-        x.host({ type: 'rollFor', turnId });
+        x.host({ type: 'rollFor', turnId, extra: x.pub.turn!.again });
       },
     });
     const road = allow(t);

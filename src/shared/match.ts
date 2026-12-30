@@ -253,7 +253,8 @@ export type MatchPlayerCommand =
   | { type: 'ready' }
   /** `die` counts this player's own opening dice from 1. Solo players have two. */
   | { type: 'openingRoll'; die: number }
-  | { type: 'roll'; turnId: number }
+  /** `extra` says which roll of the turn is meant: the ordinary one, or the one that the Lucky wheel gave. A late press never takes the other. */
+  | { type: 'roll'; turnId: number; extra: boolean }
   | { type: 'answer'; choiceId: string; option: string }
   /** `target` is one of the targets in `MatchPrivateState.usable`. */
   | { type: 'useItem'; turnId: number; uid: number; target: string }
@@ -287,7 +288,7 @@ export type MatchHostCommand =
   /** Ends the look at the turn order early. */
   | { type: 'startRounds' }
   /** Q367: rolls for a disconnected player. */
-  | { type: 'rollFor'; turnId: number }
+  | { type: 'rollFor'; turnId: number; extra: boolean }
   /** Q368, Q371 and Q372: lets a teammate answer this one decision while the player is disconnected. */
   | { type: 'letTeammateAnswer'; decisionId: string }
   /**

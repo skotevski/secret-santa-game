@@ -85,6 +85,17 @@ test('Roll again is a second, plain roll, a crash does not lose it, and it comes
   await endTurn(game, name);
 });
 
+test('the host can press the second roll too, for a phone that dropped out after the first', async ({ game }) => {
+  const tv = await open(game, 'lucky-twice');
+  const name = await roll(game);
+  const page = game.phone(name);
+  await expect(page.getByTestId('your-turn')).toContainText('Roll again!', LONG);
+  await page.goto('about:blank');
+  await expect(tv.getByTestId('missing')).toContainText(`${name}'s phone is disconnected.`);
+  await tv.getByTestId(`roll-for-${name}`).click();
+  await expect(tv.getByTestId('headline')).toHaveText(`${name} rolls again: 5`);
+});
+
 test('the wheel does not give its result away while it turns, on the TV or on a phone', async ({ game }, info) => {
   const tv = await open(game, 'unlucky-shop');
   for (const page of [tv, ...game.phones.map((p) => p.page)]) await page.emulateMedia({ reducedMotion: 'no-preference' });
