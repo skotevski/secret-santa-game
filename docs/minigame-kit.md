@@ -1,4 +1,6 @@
-# Make a minigame
+# Make a minigame for the original game
+
+**For the new party board, use the [newer kit](game-kit.md).**
 
 This is the first, small version of the minigame kit (Q355). It gives you a working game to copy and a tester that needs no board, server or phones.
 

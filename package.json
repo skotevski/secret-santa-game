@@ -13,7 +13,10 @@
     "demo:foundation": "tsx scripts/foundation-demo.ts",
     "minigame": "tsx scripts/minigame.ts",
     "minigame:new": "tsx scripts/new-minigame.ts",
-    "typecheck": "tsc",
+    "game:new": "tsx scripts/game-new.ts",
+    "game:check": "tsx scripts/game-check.ts",
+    "game:list": "tsx scripts/game-list.ts",
+    "typecheck": "tsx scripts/games.ts && tsc",
     "test": "vitest run",
     "test:e2e": "playwright test"
   },

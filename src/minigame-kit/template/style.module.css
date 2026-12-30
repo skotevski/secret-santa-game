@@ -1,0 +1,14 @@
+.big {
+  font-size: 2rem;
+  text-align: center;
+}
+
+.doors {
+  display: grid;
+  gap: 1rem;
+}
+
+.door {
+  min-height: 4.5rem;
+  font-size: 1.5rem;
+}
