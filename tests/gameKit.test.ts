@@ -93,6 +93,8 @@ describe('finding games', () => {
     ['a function in game.ts', (r) => edit(r, 'game-a/game.ts', "title: 'Blank'", "title: () => 'Blank'"), 'one object with plain values'],
     ['a syntax error', (r) => add(r, 'game-a/server.ts', '}'), "can't be read"],
     ['a file without a place', (r) => add(r, 'game-a/helpers.ts', ''), 'src/minigames/game-a/helpers.ts: the kit has no place for this file'],
+    ['a test that would never run', (r) => add(r, 'game-a/screen.test.tsx', "import { expect, it } from 'vitest';\nit('fails', () => expect(1).toBe(2));"), 'src/minigames/game-a/screen.test.tsx: this test would never run. Test files must end in .test.ts'],
+    ['such a test in another folder', (r) => add(r, 'game-a/ui/card.spec.ts', ''), 'src/minigames/game-a/ui/card.spec.ts: this test would never run'],
     ['a link to somewhere else', (r) => symlinkSync(path.join(repo, 'package.json'), at(r, 'game-a/shared-link.ts')), 'only ordinary files, no links'],
     ['a missing picture', (r) => add(r, 'game-a/Tv.tsx', "import art from './assets/art.svg';"), "src/minigames/game-a/Tv.tsx: Could not resolve './assets/art.svg'"],
   ];
@@ -147,6 +149,38 @@ describe('keeping answers on the laptop', () => {
     const root = project('game-a', 'game-b');
     add(root, `game-a/${file}`, `\n${code}\n`);
     expect(problem(() => findGames(root))).toContain(`- src/minigames/game-a/${file}: ${message}`);
+  });
+
+  it.each([
+    ['a type', "import type { State } from './server'; export type X = State;"],
+    ['a type in the middle', "export type X = import('./server').State;"],
+    ['passing it on', "export { default as rules } from './server';"],
+    ['passing everything on', "export * from './server';"],
+    ['only running it', "import './server';"],
+    ['later on', 'void import(`./server`);'],
+    ['the old way', "import rules = require('./server'); console.log(rules);"],
+  ])('finds an import by %s, and leaves text and comments alone', (_, code) => {
+    const root = project('game-a');
+    const prose = '\n// import x from "./server"\n/* export * from "./server" */\nexport const Prose = () => <p title=\'import "./server"\'>Choose from "A" and "B", or import("./server") {`from "./server"`} {/from "B"/.source}</p>;\n';
+    add(root, 'game-a/Phone.tsx', prose);
+    expect(findGames(root)).toHaveLength(1);
+    add(root, 'game-a/Phone.tsx', `${code}\n`);
+    expect(problem(() => findGames(root)).split('\n')).toEqual(["Minigames can't be loaded:", '- src/minigames/game-a/Phone.tsx: may not import src/minigames/game-a/server.ts']);
+  });
+
+  it('leaves text in the rules and styles alone', () => {
+    const root = project('game-a');
+    add(root, 'game-a/server.ts', "\nexport const words = ['Math.random()', `Date.now() and fetch(x)`, 'from \"A\"'];\nexport const when = (process: { Date: number }) => process.Date;\n");
+    add(root, 'game-a/style.module.css', '\n.note::after { content: "from \'A\' url(./server.ts) @import \'x\'"; }\n');
+    expect(findGames(root)).toHaveLength(1);
+    add(root, 'game-a/style.module.css', '.other { composes: secret from "./server.ts"; }');
+    expect(problem(() => findGames(root))).toContain('style.module.css: may not import src/minigames/game-a/server.ts');
+  });
+
+  it.each(['new Date', "Math['random']()", 'Object.values(Math)', '[1].map(fetch as never)', '{ Date }'])('finds %s in the rules', (code) => {
+    const root = project('game-a');
+    add(root, 'game-a/server.ts', `\nexport const x = () => (${code});\n`);
+    expect(problem(() => findGames(root))).toContain('server.ts: may not use ');
   });
 
   it('allows everything the guide allows', () => {
@@ -282,6 +316,48 @@ describe('the shared tester', () => {
     ['fresh content that is always the same', () => broken({ setup: ({ sides }) => ({ sides, prize: 1, step: 'wait', picks: {}, gone: [] }) }), 'setup never uses draw'],
   ])('catches %s', (_, result, message) => expect(result()).toContain(message));
 
+  it('notices a computer player that sits out one kind of game', () => {
+    const quiet = (sitsOut: (tv: { count: number }, me: string) => boolean) => {
+      const real: TestGame['bot'] = (seat) => {
+        const play = bot(seat);
+        return (now) => (sitsOut(now.tv, seat.me) ? null : play(now));
+      };
+      return broken({ tvView: (s) => ({ ...rules.tvView(s), count: s.sides.length }) }, { bot: real });
+    };
+    expect(quiet(() => false)).toBe('nothing was wrong');
+    expect(quiet((tv) => tv.count === 2)).toMatch(/never made a move that counted in 20 games[\s\S]*onePerTeam, side 1 of 2, sides of 1, 1/);
+    expect(quiet((tv, me) => tv.count === 7 && me === 'p3')).toMatch(/never made a move[\s\S]*side 3 of 7/);
+  });
+
+  it('lets a computer player pass now and then, and still tests people who leave', () => {
+    const sometimes: TestGame['bot'] = (seat) => {
+      const passes = seat.draw() < 0.5;
+      const play = bot(seat);
+      return (now) => (passes ? null : play(now));
+    };
+    const report = checkGame({ ...starter, bot: sometimes });
+    expect(report).toMatchObject({ ordinary: 60, sizes: [2, 3, 4, 5, 6, 7, 8, 9, 10] });
+    expect(report.games).toBeGreaterThanOrEqual(380);
+    // Nobody moved in some of these games, and leaving is still tried in them.
+    expect(broken({ away: () => { throw new Error('left'); } }, { bot: sometimes })).toContain('left');
+  });
+
+  it('plays one scripted person against one computer player that tries to win', () => {
+    const picks = (right: boolean): TestGame['bot'] => () => {
+      let shown = 1;
+      return ({ t, tv }) => ((shown = tv.shown ?? shown), t === 2_500 ? { door: right ? shown : (shown % 3) + 1 } : null);
+    };
+    const wins = (right: boolean) => {
+      const played = Array.from({ length: 50 }, (_, seed) => playGame(starter, [['person'], ['computer']], seed, { bots: { person: picks(right) } }));
+      expect(played.every(({ moved }) => moved.includes('person') && moved.includes('computer'))).toBe(true);
+      return [0, 1].map((side) => played.filter(({ outcome }) => outcome.winners !== 'none' && outcome.winners.includes(side)).length);
+    };
+    expect(wins(true)[0]).toBe(50);
+    const [person, computer] = wins(false);
+    expect(person).toBe(0);
+    expect(computer).toBeGreaterThan(35);
+  });
+
   it('follows deadlines in the order a match will use', () => {
     // A light goes on at 1 s and off at 2 s. Pressing counts only in between.
     interface Light { on: boolean; step: number; hits: string[]; seen: number[]; people: string[] }
@@ -366,6 +442,12 @@ describe('the commands', () => {
     expect(run(root, 'game-new.ts', 'game-a', 'X')).toMatchObject({ status: 1, text: expect.stringContaining('already exists') });
   });
 
+  it.each(['Choose from "A" and "B"', 'import "./server"', 'Date.now() // Math.random()', '</p> {x} `$1 ${y}`', 'Où est l’Éléphant?'])('makes a game called %s', (title) => {
+    const root = project();
+    expect(run(root, 'game-new.ts', 'game-a', title).status).toBe(0);
+    expect(findGames(root).map(({ card }) => card.title)).toEqual([title]);
+  });
+
   it('shows the same games in every tool, runs the tests of a game and notices when they fail', { timeout: 60_000 }, async () => {
     const root = project('game-a', 'game-b');
     for (const file of ['src', 'scripts', 'index.html', 'package.json', 'tsconfig.json', 'vite.config.ts']) cpSync(path.join(repo, file), path.join(root, file), { recursive: true, filter: (f) => !f.startsWith(path.join(repo, 'src/minigames')) });
@@ -396,6 +478,11 @@ describe('the commands', () => {
     expect(run(root, 'game-check.ts', 'game-a', '--since', 'HEAD').status).toBe(0);
     add(root, 'game-b/README.md', '\nMore.\n');
     expect(run(root, 'game-check.ts', 'game-a', '--since', 'HEAD')).toMatchObject({ status: 1, text: expect.stringContaining('src/minigames/game-b/README.md') });
+
+    add(root, 'game-a/more.test.ts', "import { expect, it } from 'vitest';\nit('adds up', () => expect(1 + 1).toBe(3));\n");
+    expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('adds up') });
+    edit(root, 'game-a/more.test.ts', 'toBe(3)', 'toBe(2)');
+    expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 0, text: expect.stringContaining('5 of your own') });
 
     edit(root, 'game-a/rules.test.ts', "toBe('none')", "toBe('somebody')");
     expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('has no winner if nobody finds the prize') });

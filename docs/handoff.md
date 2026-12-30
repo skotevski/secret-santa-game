@@ -45,8 +45,9 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 | Kind | Result |
 | --- | --- |
 | **Kit tests** | A new game passes unchanged. Every mistake in the plan's tables is refused, and so are planted answers, 29 forbidden imports or pieces of code, and 17 broken versions of the starter game. |
-| **All unit and network tests** | 1,843 of 1,843, in the last two full runs. The run before had one timeout, see below. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **All unit and network tests** | 1,866 of 1,866 after Astra's review. Two earlier full runs had one timeout each, see below. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
 | **Browser** | 110 of 111. The one that failed is the original game's Tap Frenzy test. |
+| **Astra's own run** | On `f0516cc`: 1,843 unit and network tests, and 111 of 111 browser tests one at a time, Tap Frenzy included. |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
 - **The browser tests ran in three parts at the same time,** each in its own copy with its own port, build and saves. Tap Frenzy and the pacing test ran alone afterwards. They ran on `40e0d2c`. Later changes to the kit left the built app exactly the same.
@@ -54,6 +55,15 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 - **The shared-wallet test timed out in 2 full runs of this branch,** once with other checks beside it and once alone. Its limit is 5 seconds. Astra saw the same in Stage 5E. In two runs each, in turn, it took 3.4 and 3.7 seconds on `main` and 3.5 and 3.3 here, and everything passed. So the kit doesn't seem to slow it, but it can still fail on a busy laptop. The limit is unchanged.
 - **A mistake in the shared tests, found and fixed.** All their random numbers were the same, so a player who guessed always found the prize. The new comparison with weak players showed it. Real matches start each sequence differently and were never affected.
 - **Both example games of the plan** were tried outside the project with the new computer players. In 100 games each, they beat weak ones by 151 wins to 2 in Parcel Recall and 128 to 0 in Ribbon Run.
+
+**After Astra's review of `f0516cc`.** Each problem was reproduced first and has a test now.
+
+- **A computer player could sit out every game with two sides** and still pass. Now every seat has to play in every format and group, and leaving and practice are tested even if someone passes.
+- **A failing `.test.tsx` file was ignored.** Test files with another ending than `.test.ts` are refused.
+- **A title such as `Choose from "A" and "B"`** was taken for an import and stopped every build. Imports are now read with the parser that comes with Vite.
+- **Found while fixing:** a game counted as stuck when one player only passed. Now everyone has to have moved or left first.
+
+The built app is still exactly the same, so the browser tests weren't run again.
 
 **Next.** Astra reviews the kit, and Steve merges. PR 2A, rounds with real games on the laptop, needs its own go-ahead.
 

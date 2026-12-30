@@ -42,7 +42,7 @@ If a development server is running, restart it after adding or deleting a game.
 | `*.module.css` | Styles, next to the screens or in `ui/` | Other styles and `assets/` |
 | `assets/` | Pictures, sounds and fonts | |
 | `bots.ts` | A computer player that tries to win | `game.ts`, `shared.ts`, the kit's `contract`. Never the rules. |
-| `rules.test.ts`, other `*.test.ts` | Your tests | Anything in the folder except screens, the kit, Vitest |
+| `rules.test.ts`, other `*.test.ts` | Your tests. Other endings, such as `.test.tsx`, are refused because they wouldn't run. | Anything in the folder except screens, the kit, Vitest |
 | `README.md` | The brief, the secrets, and what nobody has tested | |
 
 - **Phones can get everything except** `server.ts`, `server/`, `bots.ts`, tests and the README. Never put an answer anywhere else, not even in a file name.
@@ -150,6 +150,7 @@ Parcel Recall (src/minigames/parcel-recall)
 ```
 
 - **`rules`** plays every format with every allowed group from 3 to 10 people. It also sends nonsense, leaves players out, brings them back, and saves and reloads after every step.
+- **Every seat has to play.** Passing in one game is fine. A computer player that makes no accepted move in 20 games fails the check, for every format and every group.
 - **`screens`** builds your phone and TV files and looks at what is really in them.
 - **The first problem stops the check** and says which file, or which group and seed.
 - **Look at the numbers too.** Many games that end tied or without a winner, or a very short usual length, often mean that something is off. The starter ties on purpose, because everyone who remembers the door wins.

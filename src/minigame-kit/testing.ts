@@ -94,6 +94,8 @@ export interface Played {
   /** When it ended, at the latest when its time was up. */
   endedAt: number;
   accepted: number;
+  /** Players with at least one accepted move. */
+  moved: string[];
   /** The largest view sent, in bytes. */
   largestView: number;
   /** Everything any screen got, to compare two games. */
@@ -132,6 +134,7 @@ export function playGame(
   const trace: string[] = [];
   let largestView = 0;
   let accepted = 0;
+  const moved = new Set<string>();
   let refused = 0;
   let drawn = 0;
 
@@ -210,6 +213,7 @@ export function playGame(
       lastAt[player] = at;
       if (send(player, data, at)) {
         accepted++;
+        moved.add(player);
         movedAt = t;
       } else refused++;
     }
@@ -225,8 +229,9 @@ export function playGame(
       break;
     }
   }
-  // Someone put into a seat for one test may sit still on purpose.
-  const nobodyToWaitFor = absence ? absence.gone !== undefined && end >= absence.gone : accepted > 0 && !Object.keys(bots).length;
+  // Somebody who is still there and passes may be waited for until the time is up.
+  const leftForGood = absence?.gone !== undefined && absence.gone <= end && absence.back === undefined ? absence.players : [];
+  const nobodyToWaitFor = players.every((p) => moved.has(p) || leftForGood.includes(p));
   if (nobodyToWaitFor && !finished() && nextAt() === null && end - movedAt >= STALL_MS)
     throw new GameProblem(absence ? `the host went on without ${absence.players.join(', ')}, but the game still waited for them until its time was up` : 'everyone had made their moves and nothing more was due, but the game waited until its time was up');
   settle(end + LATE_MS, true);
@@ -240,7 +245,7 @@ export function playGame(
     const { scores } = rules.outcome(ask('away', () => rules.away(state, player, true, endedAt)));
     must(scores[player] === outcome.scores[player], `away took back what ${player} had already done: the score went from ${outcome.scores[player]} to ${scores[player]}`);
   }
-  return { outcome, endedAt, accepted, largestView, trace: trace.join('\n'), seats };
+  return { outcome, endedAt, accepted, moved: [...moved], largestView, trace: trace.join('\n'), seats };
 }
 
 /** Plays every seat again alone, with nothing but its own screens. It must do the same, or it knew something else. */
@@ -265,12 +270,14 @@ export interface Report {
   sizes: number[];
 }
 
+/** Sitting out one game is fine. Nobody may sit out this many in a row. */
+const SEAT_GAMES = 20;
+
 /** Every format and every allowed group: everyone there, nobody moving, and people leaving and coming back. */
 export function checkGame(game: TestGame, seeds = 3): Report {
   const { card } = game;
   const report: Report = { games: 0, ordinary: 0, ties: 0, withoutWinner: 0, usualSeconds: 0, largestView: 0, sizes: [] };
   const lengths: number[] = [];
-  let moves = 0;
   const play = (sides: string[][], seed: number, options: Parameters<typeof playGame>[3], what: string): Played => {
     try {
       const played = playGame(game, sides, seed, options);
@@ -289,11 +296,23 @@ export function checkGame(game: TestGame, seeds = 3): Report {
       return people >= min && people <= max;
     });
     must(groups.length, `no group from 3 to 10 people can play "${format}" with ${min} to ${max} players`);
-    for (const teams of groups)
-      for (let seed = 1; seed <= seeds; seed++) {
+    for (const teams of groups) {
+      const ordinary = (seed: number) => {
         const sides = sidesFor(format, teams, draws(seed, 'sides'));
-        const players = sides.flat();
         const usual = play(sides, seed, { junk: true }, format);
+        sides.forEach((side, i) => side.forEach((player, j) => usual.moved.includes(player) && active.add(`${i}/${j}`)));
+        return { seed, sides, usual };
+      };
+      // Seats are places here, because other people sit in them each time.
+      const active = new Set<string>();
+      const games = Array.from({ length: seeds }, (_, i) => ordinary(i + 1));
+      const seats = games[0].sides.flatMap((side, i) => side.map((_, j) => ({ side: i, key: `${i}/${j}` })));
+      for (let seed = seeds + 1; seed <= SEAT_GAMES && active.size < seats.length; seed++) ordinary(seed);
+      const idle = seats.find(({ key }) => !active.has(key));
+      must(!idle, `a computer player never made a move that counted in ${Math.max(seeds, SEAT_GAMES)} games. Every seat has to try to win in every group. Check bots.ts\n  (${format}, side ${(idle?.side ?? 0) + 1} of ${games[0].sides.length}, sides of ${games[0].sides.map((s) => s.length).join(', ')})`);
+
+      for (const { seed, sides, usual } of games) {
+        const players = sides.flat();
         try {
           checkSeats(game.bot, usual, seed);
         } catch (err) {
@@ -302,8 +321,6 @@ export function checkGame(game: TestGame, seeds = 3): Report {
         // The same game again, without nonsense in between and with a restart after every step.
         const again = play(sides, seed, { saved: true }, `${format}, restored after every step`);
         must(usual.trace === again.trace, `the same seed gave a different game. Use draw and the times you are given, never Math.random or Date\n  (${format}, seed ${seed})`);
-        moves += usual.accepted;
-        if (!usual.accepted) continue;
         const one = [players[seed % players.length]];
         play(sides, seed, { absence: { players, from: 0 } }, `${format}, nobody moves`);
         play(sides, seed, { absence: { players, from: 0, gone: 500 } }, `${format}, everyone leaves`);
@@ -316,8 +333,8 @@ export function checkGame(game: TestGame, seeds = 3): Report {
         if (usual.outcome.winners === 'none') report.withoutWinner++;
         else if (usual.outcome.winners.length > 1) report.ties++;
       }
+    }
   }
-  must(moves > 0, 'the computer players never made a move. Check bots.ts');
   report.usualSeconds = lengths.sort((a, b) => a - b)[lengths.length >> 1] / 1_000;
   report.sizes.sort((a, b) => a - b);
   return report;
