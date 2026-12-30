@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { kindOf, KINDS, LEVER_NAMES, START, type LeverId } from '../../shared/board';
+import { kindNow, KINDS, LEVER_NAMES, START, type LeverId } from '../../shared/board';
 import { CONTEST_CHANCE, isEncounterStep, SOLO_RULES, type Contest, type EncounterDecision, type Side, type Stake } from '../../shared/encounters';
 import { ITEMS } from '../../shared/items';
 import { pawnLetter, type MatchDecision, type MatchPrivateState, type MatchPublicState } from '../../shared/match';
@@ -354,7 +354,7 @@ export function EncounterAnswer({ s, me, choice, disabled, onAnswer }: { s: Matc
     }
     case 'places': {
       const [mine, theirs] = choice.pawns.map((p) => ({ p, space: s.teams[p >> 1].pawns[p & 1].space }));
-      const where = (space: string) => (space === START ? 'Start' : `${KINDS[kindOf(space)].name} space`);
+      const where = (space: string) => (space === START ? 'Start' : `${KINDS[kindNow(s.board!, space)].name} space`);
       return (
         <div data-testid="places-choice">
           {forMate}

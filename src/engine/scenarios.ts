@@ -2,12 +2,14 @@ import { exitsFrom, initialBoard, START, STOPS, type SpaceId } from '../shared/b
 import { LUCK } from '../shared/betting';
 import { BOSS_CARDS, PENALTIES, PUNISHMENTS, type BossCard, type Penalty } from '../shared/boss';
 import { CHANCE_RULES } from '../shared/chance';
-import { ITEM, type ItemId } from '../shared/items';
+import { FORTUNE_LIST, FORTUNES, type Fortune, type Luck } from '../shared/fortune';
+import { ITEM, type ItemId, type ShopId } from '../shared/items';
+import { EVENT_SPACES, EVENTS, eventsOf, REGION_NAMES, type RegionEffect, type RegionEvent } from '../shared/regions';
 import { TRICK_LIST, TRICKS, type Trick } from '../shared/trickster';
 import { byShare, tossFor } from './auction';
 import { dealBoss } from './boss';
 import { CASINO } from './casino';
-import { warp } from './foundation/race';
+import { setEffects, warp } from './foundation/race';
 import { stream, type StreamState } from './foundation/streams';
 import type { Consequence, Play } from './play';
 
@@ -281,12 +283,12 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
   },
   'solo-last': {
-    text: 'The match has one round. Every team is one step from a Solo space with 4 coins, too few for the hard version. The prizes would be steps, then an item. Nobody can use either any more, so they are paid in coins. Every team wins.',
+    text: 'The match has one round. Every team is one step from a Solo space with 4 coins, too few for the hard version. The prizes would be steps, and an item for the last team. Nobody can use those any more, so they are paid in coins. Every team wins.',
     coins: 4,
     each: (kit, { a }) => {
       kit.rounds(1);
       kit.oneStepFrom('p50', a);
-      kit.rig('solo', (next) => [stepPrize, itemPrize, stepPrize, itemPrize, stepPrize].every((prize, n) => prize(next[2 * n])));
+      kit.rig('solo', (next) => Array.from({ length: kit.teams }, (_, n) => (n === kit.teams - 1 ? itemPrize : stepPrize)).every((prize, n) => prize(next[2 * n])));
       kit.rig('soloContests', results(win, win, win, win, win));
     },
   },
@@ -443,6 +445,89 @@ export const SCENARIOS: Record<string, Scenario> = {
       kit.give(b, [ITEM.shield]);
     },
   },
+  wheels: {
+    text: 'One step from Lucky, Unlucky, the west Event, the Event at the fork before the centre and the one on the platform, in the turn order. Nothing is fixed.',
+    coins: 20,
+    each: (kit, { i, a, b }) => {
+      kit.oneStepFrom((['p20', 'p27', EVENT_SPACES.west, EVENT_SPACES.east, EVENT_SPACES.hub] as const)[i], a);
+      kit.put(b, (['p54', 'p60', 'p19', 'p57', 'p39'] as const)[i]);
+      kit.give(a, i % 2 ? [ITEM.rainBoots] : [ITEM.payday]);
+    },
+  },
+  ...record(FORTUNE_LIST.flatMap((fortune) => (['lucky', 'unlucky'] as const).map((luck): [string, Scenario] => [`${luck}-${fortune}`, wheelScenario(luck, fortune)]))),
+  'lucky-full': {
+    text: 'As lucky-item, but the bag is full. Leave something behind, or the new item.',
+    coins: 20,
+    each: (kit, at) => {
+      wheelScenario('lucky', 'item').each(kit, at);
+      kit.give(at.a, [ITEM.shield, ITEM.payday, ITEM.rainBoots]);
+    },
+  },
+  'lucky-twice': {
+    text: 'The first team rolls again on Lucky, and the 5 takes it past the West shop to another Lucky space if it goes left at the fork. Its wheel stops on Roll again once more, which pays 5 coins instead.',
+    coins: 20,
+    each: (kit, at) => {
+      wheelScenario('lucky', 'roll').each(kit, at);
+      kit.again('fortune', (next) => next.slice(0, 2).every((draw) => fortuneAt(draw) === 'roll'));
+      kit.rig('extraRoll', ([first]) => Math.floor(first * 6) === 4);
+    },
+  },
+  'lucky-last': {
+    text: 'The match has one round. Teams land on Lucky and Unlucky in turn, and nothing that the wheels stop on can still happen. Each pays or costs 5 coins.',
+    coins: 20,
+    each: (kit, { i, a }) => {
+      kit.lastRound([]);
+      kit.oneStepFrom(i % 2 ? 'p27' : 'p20', a);
+      kit.rig('fortune', (next) => (['own', 'roll', 'shop', 'partner', 'own'] as const).every((fortune, n) => fortuneAt(next[n]) === fortune));
+    },
+  },
+  ...record((Object.keys(EVENTS) as RegionEvent[]).map((event) => [`event-${event}`, eventScenario(event)])),
+  'event-push': {
+    text: 'A market and a path trap are open already. The first team’s Event is the Lucky stretch, so the market, the older of the two, has to go.',
+    coins: 20,
+    each: (kit, at) => {
+      eventScenario('lucky').each(kit, at);
+      if (at.i === 1) kit.effects([{ kind: 'market', team: at.team, until: 2 * kit.teams }, { kind: 'trap', team: at.team, until: 4 * kit.teams }]);
+    },
+  },
+  'event-all': {
+    text: 'Everything that can run side by side: the express route and a toll gate, the market and a path trap. They end after rounds 1, 2 and 3. Pawns stand just before each.',
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.put(a, (['p58', 'p20', 'p57', 'p80', 'p19'] as const)[i]);
+      kit.put(b, (['p20', 'p58', 'p19', 'p57', 'p80'] as const)[i]);
+      if (i !== kit.teams - 1) return;
+      kit.effects([{ kind: 'express', team, until: kit.teams }, { kind: 'toll', team, until: 3 * kit.teams }, { kind: 'market', team, until: 2 * kit.teams }, { kind: 'trap', team, until: 3 * kit.teams }]);
+    },
+  },
+  'event-closed-toll': {
+    text: 'The road straight on west is shut for the first round, and has a toll gate of the last team. While it is shut nobody pays, and afterwards rivals do.',
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      for (const pawn of [a, b]) kit.put(pawn, 'p58');
+      if (i === kit.teams - 1) kit.effects([{ kind: 'toll', team, until: 6 * kit.teams }, { kind: 'closed', team, until: kit.teams }]);
+    },
+  },
+  'event-nothing': {
+    text: 'The match has one round. The last team lands on the west Event, and nothing it could bring would make a difference any more.',
+    coins: 20,
+    each: (kit, { i, a }) => {
+      kit.lastRound([]);
+      if (i === kit.teams - 1) kit.oneStepFrom(EVENT_SPACES.west, a);
+      else kit.oneStepFrom('p43', a);
+    },
+  },
+  'market-prices': {
+    text: 'Every team is one step before the market. In the turn order: a Loyalty Card and a sale, a surcharge, a sale, a Loyalty Card, and a shop to miss. The market is as good as any shop for all of these.',
+    coins: 20,
+    each: (kit, { i, team, a }) => {
+      kit.put(a, i % 2 ? 'p80' : 'p20');
+      kit.give(a, i === 0 || i === 3 ? [ITEM.loyaltyCard] : []);
+      kit.prices(team, [-3, 3, -3, 0, 3][i], i === 4);
+      kit.stock('westShop', [ITEM.loadedDice, ITEM.stride, ITEM.shield, ITEM.payday, ITEM.insurance]);
+      if (!i) kit.effects([{ kind: 'market', team, until: 3 * kit.teams }]);
+    },
+  },
 };
 
 function record(entries: [string, Scenario][]): Record<string, Scenario> {
@@ -501,6 +586,39 @@ function trickScenario(trick: Trick): Scenario {
       if (i !== 0) kit.put(b, (['p31', 'p46', 'p61', 'p22'] as const)[i - 1]);
       kit.give(b, i ? [ITEM.rainBoots] : [ITEM.shield]);
       kit.rig('trickster', ([first]) => stopsOn(trick, first));
+    },
+  };
+}
+
+const fortuneAt = (draw: number): Fortune => byShare(FORTUNES, () => draw);
+function wheelScenario(luck: Luck, fortune: Fortune): Scenario {
+  const { name, text } = FORTUNES[fortune][luck];
+  return {
+    text: `The first team is one step from ${luck === 'lucky' ? 'Lucky' : 'Unlucky'}. Its wheel stops on ${name}: ${text}${fortune === 'shop' ? ' Its other pawn is beside the West shop.' : ''}`,
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.uneven(team, i);
+      if (!i) kit.oneStepFrom(luck === 'lucky' ? 'p20' : 'p27', a);
+      if (!i && fortune === 'shop') kit.put(b, 'p21');
+      kit.give(a, i ? [] : [ITEM.rainBoots, ITEM.payday]);
+      kit.rig('fortune', ([first]) => fortuneAt(first) === fortune);
+    },
+  };
+}
+
+/** The first team starts this Event, and the next ones stand where they meet it. */
+function eventScenario(event: RegionEvent): Scenario {
+  const { region, name, text } = EVENTS[event];
+  const near = { east: ['p58', 'p57', 'p58', 'p57'], west: [event === 'trap' ? 'b' : 'p20', 'p19', 'p80', 't2'], hub: ['p60', 'bendW', 'bendE', 'p60'] }[region] as SpaceId[];
+  return {
+    text: `The first team is one step from the Event of ${REGION_NAMES[region]}, which brings: ${name}. ${text} The next teams are about to meet it.`,
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.uneven(team, i);
+      if (i) kit.put(a, near[i - 1]);
+      else kit.oneStepFrom(EVENT_SPACES[region], a);
+      if (i === 1) kit.put(b, near[0]);
+      kit.rig('events', ([first]) => eventsOf(region)[Math.floor(first * eventsOf(region).length)] === event);
     },
   };
 }
@@ -577,6 +695,18 @@ class Kit {
   lasting(marked: number, surge: number, bounty: number): void {
     this.play.surge = { until: surge };
     this.play.bounty = { marked: [marked], until: bounty };
+  }
+  /** What regional Events left on the board earlier, oldest first. */
+  effects(effects: RegionEffect[]): void {
+    setEffects(this.play.race, effects);
+  }
+  /** What the wheel does to this team's prices at its next shop, and whether it has to miss one first. */
+  prices(team: number, change: number, miss = false): void {
+    this.play.inv.shopChange[team] = change;
+    this.play.inv.missShop[team] = miss;
+  }
+  stock(shop: ShopId, items: ItemId[]): void {
+    this.play.inv.shelves[shop] = items.map((id) => ({ id, left: this.teams }));
   }
   /** So that some team leads, and nobody is level with it. */
   uneven(team: number, place: number): void {

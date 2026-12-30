@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { capMatters } from '../src/engine/auction';
 import { exchangeWorks } from '../src/engine/chance';
 import { MatchEngine } from '../src/engine/match';
@@ -7,12 +7,17 @@ import { moveAt } from '../src/engine/foundation/schedule';
 import { stepsFor } from '../src/engine/powers';
 import { possibleTricks } from '../src/engine/trickster';
 import { shopAhead } from '../src/engine/worth';
-import { SPACES, type BoardState, type SpaceId } from '../src/shared/board';
+import { kindOf, SPACES, type BoardState, type SpaceId } from '../src/shared/board';
 import type { Penalty } from '../src/shared/boss';
 import { cellAt, type Reel, type ReelName } from '../src/shared/chance';
 import { ITEM, ITEMS } from '../src/shared/items';
 import { coinsOf, inAuction, landOn, nextDraws, type Place, player, QUIET, starsOf, teamsOf } from './newSpaces';
-import { anything, Table } from './table';
+import { anything, oftenAgain, Table } from './table';
+
+/** See tests/quiet.ts. */
+const quiet = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/engine/upsets', async (real) => (await import('./quiet')).quietly(quiet, await real()));
+afterEach(() => void (quiet.on = false));
 
 /** From the independent review of PR 18, at commit 10df200: its own cases first, and then the ones next to them. */
 
@@ -207,7 +212,9 @@ const stand = (play: Table['play'], pawn: number, at: SpaceId) => {
 };
 
 describe('finding 3: missing a shop that nobody could reach', () => {
-  const reachesShop = (at: SpaceId, board: BoardState, n: number): boolean => n > 0 && stepsFrom(board, at).some((x) => !!x.shop || x.boards.some((b) => reachesShop(x.to, b, n - 1)));
+  /** A roll of any number, and after a landing on Lucky one more (Stage 5E). */
+  const reachesShop = (at: SpaceId, board: BoardState, n: number, again = true): boolean =>
+    (n > 0 && stepsFrom(board, at, 0).some((x) => !!x.shop || x.boards.some((b) => reachesShop(x.to, b, n - 1, again)))) || (again && kindOf(at) === 'lucky' && n < 6 && reachesShop(at, board, 6, false));
   /** What is left of 20 coins: 20 if the next shop is shut, or 5 after the fine. */
   const left = (at: SpaceId, change: Change = () => {}, place: Parameters<typeof punished>[2] = {}) => {
     const { t, coins } = punished('shop', (play, about) => {
@@ -239,6 +246,7 @@ describe('finding 3: missing a shop that nobody could reach', () => {
   });
 
   it('counts what waits for that roll: steps, a Tripwire, an earlier cap and going backwards', () => {
+    quiet.on = true;
     // t4 is five steps away, and A eight.
     expect([left('t4'), left('A')]).toEqual([20, 5]);
     expect(left('A', (play) => void (play.inv.bonus[LAST] = 2))).toBe(20);
@@ -250,6 +258,7 @@ describe('finding 3: missing a shop that nobody could reach', () => {
   });
 
   it('leaves the penalty alone while an item, a rival or a second turn could still bring a shop', () => {
+    quiet.on = true;
     const [carries, rivals] = [{ 2: [ITEM.timeCapsule] }, { 0: [ITEM.stride] }];
     // Any item could be Double Dice, as far as the others know. Only the last pawn moves, so what rivals hold comes too late.
     expect([left('A', undefined, { bags: carries }), left('A', undefined, { bags: rivals })]).toEqual([20, 5]);
@@ -260,6 +269,7 @@ describe('finding 3: missing a shop that nobody could reach', () => {
   });
 
   it('never says too early that no shop can come: nobody who paid instead ever passes one', () => {
+    oftenAgain();
     let [early, visits] = [0, 0];
     for (let seed = 1; seed <= 60; seed++) {
       let x = seed * 7919;

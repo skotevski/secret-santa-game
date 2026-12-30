@@ -30,7 +30,7 @@ import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMa
 import { QUALITY_TEXT } from './PhoneCheck';
 import { stepsLeftIn, TvBoard, useTvBoard } from './board/TvBoard';
 import { Board } from './board/Board';
-import { sceneOf, shownItems, shownTotals, type Playback } from './board/playback';
+import { sceneOf, shownItems, shownPawn, shownPrices, shownTotals, type Playback } from './board/playback';
 import { casinoHeadline } from './Casino';
 import { encounterHeadline } from './Encounters';
 import { TvMoments } from './TvMoments';
@@ -722,6 +722,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
       {s.order.map((t) => {
         const x = s.teams[t];
         const { coins, stars } = shownTotals(play, t);
+        const prices = shownPrices(s, play, t);
         return (
           <li key={t} className={`gb-card${turn?.team === t ? ' active' : ''}`} style={{ borderColor: x.color }} data-testid={`score-${t}`}>
             <h3>
@@ -738,8 +739,9 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
               ))}
             </p>
             <p className="gb-carry">
-              {x.pawns.map((p) => {
-                const n = shownItems(s, play, p.id);
+              {x.pawns.map(({ id }) => {
+                const p = shownPawn(s, play, id);
+                const n = shownItems(s, play, id);
                 return (
                   <span key={p.id} data-testid={`carry-${p.id}`} data-items={n}>
                     <TeamMark team={x} pawn={p.id} />
@@ -759,6 +761,12 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
               })}
               {play.scene.bounty?.marked.includes(t) && <b className="gb-tag" data-testid={`marked-${t}`}>Bounty</b>}
               {x.missesShop && <b className="gb-tag">Misses a shop</b>}
+              {prices !== 0 && (
+                <b className="gb-tag" data-testid={`prices-${t}`}>
+                  Shop {prices > 0 ? '+' : '−'}
+                  {Math.abs(prices)}
+                </b>
+              )}
             </p>
           </li>
         );
@@ -771,7 +779,7 @@ function Scores({ s, play }: { s: MatchPublicState; play: Playback }) {
 function headline(s: MatchPublicState, { event, progress }: Playback): string {
   const who = nameOf(s, s.turn!.activePlayerId);
   if (event) return liveText(s, event, progress);
-  if (s.phase === 'awaitRoll') return `${who} to roll`;
+  if (s.phase === 'awaitRoll') return `${who} to roll${s.turn!.again ? ' once more' : ''}`;
   if (s.phase === 'handoff') return `${who} is done`;
   if (s.betting) return contestText(s, s.betting.contest);
   if (s.auction) return 'Every team bids in secret';
@@ -868,7 +876,7 @@ function MissingAlert({ s, run, disabled, decisionId }: View) {
               {!rolling && ` ${allowed && helpers.length ? `${names} can answer this one for them now.` : help}`}
             </p>
             {rolling && (
-              <button className="btn" disabled={disabled} onClick={() => run(what === 'roll' ? { type: 'rollFor', turnId: s.turn!.turnId } : { type: 'openingRollFor', playerId, die })} data-testid={`roll-for-${name}`}>
+              <button className="btn" disabled={disabled} onClick={() => run(what === 'roll' ? { type: 'rollFor', turnId: s.turn!.turnId, extra: s.turn!.again } : { type: 'openingRollFor', playerId, die })} data-testid={`roll-for-${name}`}>
                 Roll for {name}
               </button>
             )}

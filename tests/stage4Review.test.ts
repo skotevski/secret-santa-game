@@ -6,14 +6,11 @@ import { choiceId as idOf, currentMove, sceneNow } from '../src/engine/play';
 import { worthHaving } from '../src/engine/worth';
 import { LEVERS, START, type LeverId, type SpaceId } from '../src/shared/board';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
-import { atShop, draws, holding, into, setUp, sides, Table, valueFor } from './table';
+import { atShop, draws, holding, into, setUp, spinning, sides, Table, valueFor } from './table';
 
 /** The Boss, the Trickster and Chance can upset anything. A test that sets `quiet.on` asks what the older rules say when none of them is near. */
 const quiet = vi.hoisted(() => ({ on: false }));
-vi.mock('../src/engine/upsets', async (real) => {
-  const { isUpset, toUpset } = await real<typeof import('../src/engine/upsets')>();
-  return { isUpset: (space: string) => !quiet.on && isUpset(space), toUpset: (space: string) => (quiet.on ? Infinity : toUpset(space)) };
-});
+vi.mock('../src/engine/upsets', async (real) => (await import('./quiet')).quietly(quiet, await real()));
 afterEach(() => void (quiet.on = false));
 
 /** Regression tests for the independent review of Stage 4 (PR 14), finding by finding. */
@@ -279,7 +276,9 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
   it.each<[string, number, Place, boolean]>([
     ['Counterfeit Coin, star on the way', ITEM.counterfeit, { face: 6, star: 't0' }, true],
     ['Counterfeit Coin, star at the last step', ITEM.counterfeit, { face: 4, star: 't0' }, true],
-    ['Counterfeit Coin, star one step too far', ITEM.counterfeit, { face: 3, star: 't0' }, false],
+    // p23 is Lucky, which can bring one more roll (Stage 5E). Two steps end on the fork before it.
+    ['Counterfeit Coin, star one step too far, but on Lucky', ITEM.counterfeit, { face: 3, star: 't0' }, true],
+    ['Counterfeit Coin, star two steps too far', ITEM.counterfeit, { face: 2, star: 't0' }, false],
     ['Counterfeit Coin, not enough left for half a star', ITEM.counterfeit, { face: 6, star: 't0', cash: 17 }, false],
     ['Counterfeit Coin, just enough left', ITEM.counterfeit, { face: 6, star: 't0', cash: 18 }, true],
     ['Rain Boots, ending on Red', ITEM.rainBoots, { face: 1 }, true],
@@ -859,16 +858,25 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
       const { team } = t.pub.turn!;
       const mine = t.events.slice(t.events.map((e) => e.type === 'buy' && e.item === id).lastIndexOf(true));
       if (id === ITEM.insurance ? t.pub.teams[team].stars > 0 : mine.some((e) => e.type === 'land' && e.item === id && (id === ITEM.payday || t.pub.teams[team].coins > 0))) return true;
+      // Lucky can bring one more roll (Stage 5E), of any number.
+      if (t.pub.turn!.again) {
+        return [1, 2, 3, 4, 5, 6].some((steps) => {
+          const next = t.with((_, s) => void (s.streams.extraRoll = { value: valueFor(steps, 6), draws: 0 }));
+          next.roll();
+          return used(next, id, done);
+        });
+      }
       // The walk is over once a Duel or a Solo challenge begins.
       if (!t.pub.choice || t.play.encounter) return false;
       const options = t.me(t.mover).choice!.options;
       if (id === ITEM.counterfeit && options.includes('half')) return true;
       const { board } = t.pub;
-      const key = JSON.stringify([board, t.pub.teams[team], t.pub.turn!.stepsLeft, t.pub.choice.kind, options, t.play.inv.bags]);
+      const key = JSON.stringify([board, t.pub.teams[team], t.pub.turn!.stepsLeft, t.pub.choice.kind, options, t.play.inv.bags, t.play.turn.again]);
       if (done.has(key)) return false;
       done.add(key);
       return options.some((option) => {
-        const next = copy(t);
+        // Of everything the Lucky wheel can bring, only another roll could make a use for these.
+        const next = spinning(t, 'roll');
         next.answer(option);
         return used(next, id, done);
       });
@@ -1257,7 +1265,7 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
     const [mate] = matesOf(t, missing);
     const { turnId, pawn } = t.pub.turn!;
     drop(t, missing);
-    t.host({ type: 'rollFor', turnId });
+    t.host({ type: 'rollFor', turnId, extra: false });
     t.show();
     const use = { type: 'useItem', turnId, uid: t.play.inv.bags[pawn][0].uid, target: '' };
     expect(t.try(mate, use)).toEqual(no('not_now'));
@@ -1374,13 +1382,13 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
     const mate = t.owner(pawn ^ 1);
     expect(t.try(mate, sendOf(t, pawn ^ 1, ITEM.stride))).toEqual(ok);
     drop(t, ana);
-    expect(tryHost(t, { type: 'rollFor', turnId })).toEqual(no('item_waiting'));
+    expect(tryHost(t, { type: 'rollFor', turnId, extra: false })).toEqual(no('item_waiting'));
     expect(t.pub.recovery).toEqual([{ playerId: ana, what: 'team', helpers: [mate], allowed: false }]);
     // Once it is settled, the roll is what is left.
     t.host(allow(t));
     expect(answerAs(t, mate, 'decline')).toEqual(ok);
     expect(t.pub.recovery).toEqual([{ playerId: ana, what: 'roll', helpers: [mate], allowed: false }]);
-    expect(tryHost(t, { type: 'rollFor', turnId })).toEqual(ok);
+    expect(tryHost(t, { type: 'rollFor', turnId, extra: false })).toEqual(ok);
   });
 
   it('B: a missing sender leaves the answer to the receiver, and the host nothing to press', () => {
@@ -1389,7 +1397,7 @@ describe('4 · Q372 B: a teammate helps with one decision', () => {
       drop(t, sender);
       expect(t.pub.waitingFor).toEqual([receiver]);
       expect(t.pub.recovery).toEqual([]);
-      expect(tryHost(t, { type: 'rollFor', turnId: t.pub.turn!.turnId })).toMatchObject({ ok: false });
+      expect(tryHost(t, { type: 'rollFor', turnId: t.pub.turn!.turnId, extra: false })).toMatchObject({ ok: false });
       expect(tryHost(t, allow(t))).toEqual(no('player_is_back'));
       expect(answerAs(t, receiver, 'decline')).toEqual(ok);
       expect(t.pub.recovery).toEqual([{ playerId: sender, what: at === 'roll' ? 'roll' : 'decision', helpers: [receiver], allowed: false }]);

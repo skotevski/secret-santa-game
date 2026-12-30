@@ -10,7 +10,7 @@ function reach(from: BoardState, start: SpaceId, steps: number) {
     const key = JSON.stringify([board, at, left]);
     if (!left || seen.has(key)) return;
     seen.add(key);
-    for (const { to, shop, lever, boards } of stepsFrom(board, at)) {
+    for (const { to, shop, lever, boards } of stepsFrom(board, at, 0)) {
       if (shop) found.shops.add(shop);
       if (lever) found.levers.add(lever);
       (left > 1 ? found.passes : found.ends).add(to);

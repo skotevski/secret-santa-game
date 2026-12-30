@@ -75,7 +75,7 @@ function step(m: MatchEngine, buy: (choiceId: string) => boolean = () => true) {
     const option = choice.kind === 'star' ? (buy(choice.id) ? 'buy' : 'pass') : pull ? 'pull' : towardsStar(s);
     return play(m, me.playerId, { type: 'answer', choiceId: choice.id, option });
   }
-  return play(m, me.playerId, { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn!.turnId });
+  return play(m, me.playerId, { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn!.turnId, extra: s.turn!.again });
 }
 
 function untilStar(options: Parameters<typeof started>[0] = {}) {
@@ -93,7 +93,7 @@ describe('a team turn', () => {
     const { m } = started();
     const { team, pawn, turnId } = m.publicState().turn!;
     const mover = active(m);
-    expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: true });
+    expect(play(m, mover, { type: 'roll', turnId, extra: false })).toEqual({ ok: true });
     while (m.publicState().phase === 'choice') step(m);
     const s = m.publicState();
     const { roll, before, events } = s.turn!;
@@ -136,7 +136,7 @@ describe('a team turn', () => {
           expect(m.privateState(id)!.choice).toBeNull();
           const cmd = s.phase === 'choice'
             ? { type: 'answer', choiceId: m.privateState(mover)!.choice!.id, option: m.privateState(mover)!.choice!.options[0] }
-            : { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn.turnId };
+            : { type: s.phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: s.turn.turnId, extra: s.turn.again };
           expect(play(m, id, cmd)).toMatchObject({ ok: false, error: s.phase === 'choice' ? 'not_your_choice' : 'not_your_turn' });
         }
         expect(m.checkpoint()).toEqual(before);
@@ -218,16 +218,16 @@ describe('repeated and invalid actions', () => {
     const mover = active(m);
     const { turnId } = m.publicState().turn!;
     expect(play(m, mover, { type: 'endTurn', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
-    expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true });
+    expect(play(m, mover, { type: 'roll', turnId, extra: false }, 'r')).toEqual({ ok: true });
     while (m.publicState().phase === 'choice') step(m);
     const after = m.checkpoint();
     const writes = saved.length;
-    expect(play(m, mover, { type: 'roll', turnId }, 'r')).toEqual({ ok: true, duplicate: true });
-    expect(play(m, mover, { type: 'roll', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(play(m, mover, { type: 'roll', turnId, extra: false }, 'r')).toEqual({ ok: true, duplicate: true });
+    expect(play(m, mover, { type: 'roll', turnId, extra: false })).toEqual({ ok: false, error: 'wrong_phase' });
     expect(play(m, mover, { type: 'endTurn', turnId: turnId - 1 })).toEqual({ ok: false, error: 'stale' });
-    expect(play(m, 'p99', { type: 'roll', turnId })).toEqual({ ok: false, error: 'unknown_player' });
+    expect(play(m, 'p99', { type: 'roll', turnId, extra: false })).toEqual({ ok: false, error: 'unknown_player' });
     expect(play(m, mover, { type: 'pause' })).toEqual({ ok: false, error: 'unknown_command' });
-    expect(play(m, mover, { type: 'roll', turnId, junk: 'x'.repeat(1000) })).toEqual({ ok: false, error: 'malformed' });
+    expect(play(m, mover, { type: 'roll', turnId, extra: false, junk: 'x'.repeat(1000) })).toEqual({ ok: false, error: 'malformed' });
     for (const env of [undefined, null, 5, {}, { commandId: 'x' }, { commandId: '', command: {} }, { commandId: 'x', command: 'roll' }])
       expect(m.playerCommand(mover, env, m.clock)).toEqual({ ok: false, error: 'malformed' });
     expect(m.checkpoint()).toEqual(after);

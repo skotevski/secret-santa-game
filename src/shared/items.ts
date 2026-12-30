@@ -87,6 +87,10 @@ export const ITEM = {
 
 export type ShopId = 'westShop' | 'eastShop' | 'southShop';
 export const SHOPS: readonly ShopId[] = ['westShop', 'eastShop', 'southShop'];
+/** Where a team can buy: a shop, or the market that a regional Event opens for a while. */
+export type Counter = ShopId | 'market';
+/** The market sells what is on the West shop's shelf (Q394 A). */
+export const shelfOf = (counter: Counter): ShopId => (counter === 'market' ? 'westShop' : counter);
 export const SHOP_THEMES: Record<ShopId, string> = { westShop: 'Movement', eastShop: 'Interference', southShop: 'Economy and support' };
 
 /** Sold everywhere, without limit. */

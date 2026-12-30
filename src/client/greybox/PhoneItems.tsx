@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react';
-import { kindOf, KINDS, LEVER_NAMES, START, STOP_NAMES, type LeverId } from '../../shared/board';
+import { initialBoard, kindNow, KINDS, LEVER_NAMES, START, STOP_NAMES, type LeverId } from '../../shared/board';
 import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/items';
+import { REGION_RULES } from '../../shared/regions';
 import { pawnLetter, type BagItem, type MatchPlayerCommand, type MatchPrivateState, type MatchPublicState } from '../../shared/match';
 import { useCountdown } from '../countdown';
 import { LeverCompare } from './board/PhoneBoard';
+import { shownPawn, type Playback } from './board/playback';
 import { nameOf, TeamMark } from './parts';
 import { coinsText, itemName, pawnEffects, pawnName, threatText, TYPE_TEXT } from './words';
 
@@ -64,6 +66,38 @@ function MakeRoom({ me, pawn, wanted, disabled, onPick, onBack }: { me: MatchPri
   );
 }
 
+type ShopChoice = Extract<Choice, { kind: 'shop' }>;
+
+/** Everything that changes the prices of this visit, one line each. Together they give the price on each button. */
+function Terms({ choice: { shop, change, coupon } }: { choice: ShopChoice }) {
+  const market = shop === 'market';
+  if (!market && !change && !coupon) return null;
+  return (
+    <ul className="gb-price-terms" data-testid="price-terms">
+      {market && <li>Market: {coinsText(REGION_RULES.marketOff)} off everything, but never less than {coinsText(REGION_RULES.marketLeast)}. You can buy one item, and then you walk on.</li>}
+      {change < 0 && <li>Lucky wheel: {coinsText(-change)} off everything on this visit. It is used up when you leave, even if you buy nothing.</li>}
+      {change > 0 && <li>Unlucky wheel: everything costs {coinsText(change)} more on this visit. Afterwards prices are normal again.</li>}
+      {coupon && <li>Loyalty Card: up to {coinsText(ITEM_RULES.couponCoins)} off the next item. You keep the card if it saves nothing.</li>}
+    </ul>
+  );
+}
+
+/** What a price really saves, compared with the ordinary one, and whether a Loyalty Card goes into it. */
+function Saving({ item, price, card, left, coupon }: { item: ItemId; price: number; card: number; left: number | null; coupon: boolean }) {
+  const ordinary = ITEMS[item].price;
+  return (
+    <>
+      <small>{left === null ? 'Always in stock' : left ? `${left} left` : 'Sold out'}</small>
+      {left !== 0 && price !== ordinary && (
+        <small className={`gb-saving${price > ordinary ? ' more' : ''}`} data-testid={`saving-${item}`}>
+          Usually {ordinary}. {price < ordinary ? `You save ${coinsText(ordinary - price)}.` : `${coinsText(price - ordinary)} more.`}
+        </small>
+      )}
+      {left !== 0 && coupon && <small data-testid={`card-${item}`}>{card ? `Uses your Loyalty Card, which takes ${card} off.` : 'Your Loyalty Card would save nothing here, so you keep it.'}</small>}
+    </>
+  );
+}
+
 /** Decisions about items: shopping, a free item, defending, and an item from a teammate. */
 export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPublicState; me: MatchPrivateState; choice: Choice; disabled: boolean; onAnswer: (option: string) => void }) {
   const [wanted, setWanted] = useState<ItemId | null>(null);
@@ -84,11 +118,11 @@ export function ItemDecision({ s, me, choice, disabled, onAnswer }: { s: MatchPu
             <p className="big">{STOP_NAMES[choice.shop]}</p>
             <p className="muted">
               Your team has <b data-testid="shop-coins">{coinsText(coins)}</b>. Pawn {pawnLetter(choice.pawn)} carries {bagOf(me, choice.pawn).length} of {ITEM_RULES.bagSize} items.
-              {choice.coupon && ` Your Loyalty Card takes ${ITEM_RULES.couponCoins} off the next one.`}
             </p>
+            <Terms choice={choice} />
             <ul className="gb-items">
-              {choice.offers.map(({ item, price, left }) => (
-                <Item key={item} id={item} testId={`offer-${item}`} extra={<small>{left === null ? 'Always in stock' : left ? `${left} left` : 'Sold out'}</small>}>
+              {choice.offers.map(({ item, price, card, left }) => (
+                <Item key={item} id={item} testId={`offer-${item}`} extra={<Saving item={item} price={price} card={card} left={left} coupon={choice.coupon} />}>
                   <button className="btn small primary" disabled={disabled || !possible('buy', item)} onClick={() => get('buy', item)} data-testid={`buy-${item}`}>
                     {left === 0 ? 'Sold out' : price > coins ? `${price} · too much` : `Buy · ${price}`}
                   </button>
@@ -272,7 +306,7 @@ function Target({ s, item, target }: { s: MatchPublicState; item: ItemId; target
           <span>
             <b>{pawnName(s, pawn)}</b>
             <small>
-              {item === ITEM.bagSnatch ? `Carries ${items} ${items === 1 ? 'item' : 'items'}` : `On ${space === START ? 'Start' : KINDS[kindOf(space)].name}`}
+              {item === ITEM.bagSnatch ? `Carries ${items} ${items === 1 ? 'item' : 'items'}` : `On ${space === START ? 'Start' : KINDS[kindNow(s.board!, space)].name}`}
               {effects.length > 0 && ` · ${effects.join(', ')}`}
             </small>
           </span>
@@ -306,11 +340,11 @@ function Target({ s, item, target }: { s: MatchPublicState; item: ItemId; target
 }
 
 /** Both of the team's bags, who decides for each, and what is waiting to happen to the team. */
-export function Bags({ s, me, disabled, act }: Props) {
+export function Bags({ s, me, play, disabled, act }: Props & { play: Playback }) {
   const team = s.teams[me.team!];
   const { nextStar, traps, capsules } = me.secrets;
   const waiting = [
-    ...(nextStar ? [`Star Compass: the next star will be on the ${KINDS[kindOf(nextStar)].name} space marked on your board above.`] : []),
+    ...(nextStar ? [`Star Compass: the next star will be on the ${KINDS[kindNow(s.board ?? initialBoard(), nextStar)].name} space marked on your board above.`] : []),
     ...traps.map((l) => `Your trap waits on the ${LEVER_NAMES[l].name}.`),
     ...capsules.map((round) => `Time Capsule: ${ITEM_RULES.capsulePays} coins in round ${round}.`),
   ];
@@ -326,7 +360,7 @@ export function Bags({ s, me, disabled, act }: Props) {
               {items.length}/{ITEM_RULES.bagSize}
             </small>
           </h3>
-          {pawnEffects(s, pawn).map((e) => (
+          {pawnEffects(s, pawn, shownPawn(s, play, pawn)).map((e) => (
             <p key={e} className="gb-effect">
               {e}
             </p>
@@ -370,6 +404,7 @@ export function Shops({ s }: { s: MatchPublicState }) {
     <details className="gb-card" data-testid="shops">
       <summary>Look in the shops</summary>
       <p>{s.newStock ? `New items come in at round ${s.newStock}.` : 'These items stay until the end.'} To buy, a pawn has to walk past.</p>
+      {s.board?.effects.some((e) => e.kind === 'market') && <p data-testid="market-note">The market is open. It sells what the west shop has, {coinsText(REGION_RULES.marketOff)} cheaper, one item each time.</p>}
       {s.shops.map(({ shop, items }) => (
         <div key={shop} className="gb-bag">
           <h3>

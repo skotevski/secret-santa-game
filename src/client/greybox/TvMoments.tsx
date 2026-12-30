@@ -1,16 +1,19 @@
 import { STOP_NAMES } from '../../shared/board';
 import { isEncounterStep } from '../../shared/encounters';
-import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, type ItemId } from '../../shared/items';
+import { ITEM, ITEM_RULES, ITEMS, SHOP_THEMES, shelfOf, type Counter, type ItemId } from '../../shared/items';
 import type { MatchPublicState } from '../../shared/match';
+import { costOf } from '../../shared/prices';
+import { REGION_RULES } from '../../shared/regions';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { Playback } from './board/playback';
 import { BetEvent, isBetEvent, TvBetting } from './Betting';
 import { BossChoice, BossEvent, isBossEvent, TeamLines, TvAuction } from './Boss';
 import { CasinoChoice, CasinoEvent, isCasinoEvent } from './Casino';
 import { EncounterChoice, EncounterEvent, isEncounterEvent } from './Encounters';
+import { FortuneEvent, isFortuneEvent } from './Fortunes';
 import { joinNames, nameOf } from './parts';
 import { ChanceChoice, isWheelEvent, WheelEvent } from './Wheels';
-import { eventText, gainText, itemName, SIMULATED, threatText } from './words';
+import { coinsText, eventText, gainText, itemName, SIMULATED, threatText } from './words';
 
 /** What the TV shows over the board while someone shops, uses an item or is under attack. */
 export function TvMoments({ s, play, secs, clock }: { s: MatchPublicState; play: Playback; secs: number | null; clock: () => number }) {
@@ -22,13 +25,14 @@ export function TvMoments({ s, play, secs, clock }: { s: MatchPublicState; play:
     if (isEncounterEvent(event)) return <EncounterEvent s={s} play={play} event={event} />;
     if (isBossEvent(event)) return <BossEvent s={s} play={play} event={event} />;
     if (isWheelEvent(event)) return <WheelEvent s={s} play={play} event={event} clock={clock} />;
+    if (isFortuneEvent(event)) return <FortuneEvent s={s} play={play} event={event} />;
     const item = shownItem(event);
     if (item === undefined) return null;
     return (
       <section className={`gb-card gb-moment ${event.type}`} data-testid="moment" data-event={event.type}>
         {event.type === 'contest' && <p className="gb-simulated">{SIMULATED}</p>}
         <h2>{eventText(s, event)}</h2>
-        {event.type === 'coins' && event.changes.length > 2 && <TeamLines s={s} testId="changes" lines={event.changes.map(({ team, coins }) => ({ team, text: gainText(coins), good: coins > 0 }))} />}
+        {event.type === 'coins' && (event.changes.length > 2 || event.why === 'event') && <TeamLines s={s} testId="changes" lines={event.changes.map(({ team, coins }) => ({ team, text: gainText(coins), good: coins > 0 }))} />}
         {item !== null && ['use', 'buy', 'gain', 'snatch'].includes(event.type) && <p>{ITEMS[item].text}</p>}
       </section>
     );
@@ -75,13 +79,26 @@ function shownItem(event: TurnEvent): ItemId | null | undefined {
   }
 }
 
-function ShopPanel({ s, shop }: { s: MatchPublicState; shop: keyof typeof SHOP_THEMES }) {
-  const { items } = s.shops.find((x) => x.shop === shop)!;
+function ShopPanel({ s, shop }: { s: MatchPublicState; shop: Counter }) {
+  const { items } = s.shops.find((x) => x.shop === shelfOf(shop))!;
+  const market = shop === 'market';
+  const team = s.teams[s.turn!.team];
+  const change = team.shopChange;
   return (
-    <section className="gb-card gb-shop" data-testid="tv-shop" data-shop={shop}>
+    <section className={`gb-card gb-shop${market ? ' market' : ''}`} data-testid="tv-shop" data-shop={shop}>
       <h2>
-        {STOP_NAMES[shop]} <small>{SHOP_THEMES[shop]}</small>
+        {STOP_NAMES[shop]} <small>{market ? 'The west shop’s shelf, one item each time' : SHOP_THEMES[shop]}</small>
       </h2>
+      {(market || change !== 0) && (
+        <p className="gb-terms" data-testid="tv-terms">
+          {market && <b>{coinsText(REGION_RULES.marketOff)} off everything here</b>}
+          {change !== 0 && (
+            <b className={change > 0 ? 'up' : ''}>
+              {team.name}: {coinsText(Math.abs(change))} {change < 0 ? 'off' : 'more'}, this visit
+            </b>
+          )}
+        </p>
+      )}
       <ul>
         {items.map(({ item, left }) => (
           <li key={item} className={left === 0 ? 'out' : ''}>
@@ -90,13 +107,13 @@ function ShopPanel({ s, shop }: { s: MatchPublicState; shop: keyof typeof SHOP_T
               <small>{ITEMS[item].text}</small>
             </span>
             <span className="gb-cost">
-              {ITEMS[item].price}
+              {costOf(item, { shop, change })}
               <small>{left === null ? 'plenty' : left ? `${left} left` : 'sold out'}</small>
             </span>
           </li>
         ))}
       </ul>
-      <p>{s.newStock ? `New items in round ${s.newStock}.` : 'No more new items this match.'}</p>
+      <p>{market ? 'A Loyalty Card can take more off. ' : ''}{s.newStock ? `New items in round ${s.newStock}.` : 'No more new items this match.'}</p>
     </section>
   );
 }

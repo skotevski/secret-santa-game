@@ -1,4 +1,5 @@
-import { BRIDGE, exitsFrom, onPlatform, SPACES, TRACKS, type BoardState, type SpaceId, type Stop } from '../../../shared/board';
+import { BRIDGE, EXPRESS, exitsFrom, onPlatform, SPACES, TRACKS, type BoardState, type SpaceId, type Stop } from '../../../shared/board';
+import { GATE } from '../../../shared/regions';
 
 /**
  * Where things are drawn. Only pictures depend on this file: the rules know which spaces connect, never where
@@ -73,6 +74,10 @@ for (const track of [...TRACKS, BRIDGE, ...PLATFORM_ARCS])
     curves.set(`${to}>${from}`, [...curve].reverse() as unknown as Curve);
   });
 
+/** The express route bends around the platform and joins the road out of it from above. */
+const [EXPRESS_FROM, EXPRESS_TO] = EXPRESS;
+curves.set(`${EXPRESS_FROM}>${EXPRESS_TO}`, [HOME[EXPRESS_FROM], place([800, 330]), place([700, 400]), HOME[EXPRESS_TO]]);
+
 /** The road from one space to the next, in the direction of travel. */
 export function road(from: SpaceId, to: SpaceId, quarters: number): Curve {
   const curve = curves.get(`${from}>${to}`);
@@ -98,14 +103,16 @@ export interface Road {
   from: SpaceId;
   to: SpaceId;
 }
-/** Every road as it runs now, in three groups that are drawn in turn: ground, platform, then the bridge over them. */
-export function roads(board: BoardState): { ground: Road[]; platform: Road[]; bridge: Road[] } {
+/** Every road as it runs now, in groups that are drawn in turn: ground, express route, platform, then the bridge over them. */
+export function roads(board: BoardState): Record<'ground' | 'platform' | 'bridge' | 'express', Road[]> {
   const all = SPACES.flatMap((from) => exitsFrom(board, from).map((to) => ({ from, to })));
   const deck = new Set(BRIDGE.slice(1).flatMap((to, i) => [`${BRIDGE[i]}>${to}`, `${to}>${BRIDGE[i]}`]));
+  const isExpress = (r: Road) => r.from === EXPRESS_FROM && r.to === EXPRESS_TO;
   const isDeck = (r: Road) => deck.has(`${r.from}>${r.to}`);
   const isPlatform = (r: Road) => onPlatform(r.from) && onPlatform(r.to);
   return {
-    ground: all.filter((r) => !isDeck(r) && !isPlatform(r)),
+    ground: all.filter((r) => !isDeck(r) && !isPlatform(r) && !isExpress(r)),
+    express: all.filter(isExpress),
     platform: all.filter(isPlatform),
     bridge: all.filter(isDeck),
   };
@@ -117,7 +124,12 @@ export const SIGNS: Record<Stop['id'], { at: Point; sign: Point }> = {
   eastShop: { at: place([977, 369]), sign: place([1046, 372]) },
   southShop: { at: place([497, 548]), sign: place([480, 602]) },
   casino: { at: place([599, 80]), sign: place([533, 56]) },
+  market: { at: place([91, 388]), sign: place([160, 402]) },
 };
+
+const GATE_AT = along(road(GATE.from, GATE.to, 0), 0.5);
+/** Where the board shows what a regional Event changed. */
+export const EFFECT_SPOTS = { closed: GATE_AT, toll: { x: GATE_AT.x, y: GATE_AT.y - 38 }, express: { x: place([775, 330]).x + 34, y: place([775, 330]).y } };
 
 /** Lever handles stand next to their space. */
 export const LEVER_SPOTS = {

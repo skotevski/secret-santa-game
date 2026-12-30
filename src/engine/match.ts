@@ -1,7 +1,8 @@
-import { exitsFrom, kindOf, LEVER_NAMES, leverAt, routeName, STAR_SITES, STOPS, START, type SpaceId } from '../shared/board';
+import { exitsFrom, kindNow, LEVER_NAMES, leverAt, routeName, STAR_SITES, START, stopsNow, type SpaceId } from '../shared/board';
 import { teamDef } from '../shared/config';
-import { ITEM, ITEM_RULES, SHOPS, type ShopId } from '../shared/items';
+import { ITEM, ITEM_RULES, SHOPS, type Counter } from '../shared/items';
 import { isEncounterStep } from '../shared/encounters';
+import type { Luck } from '../shared/fortune';
 import { checkName } from '../shared/lobby';
 import {
   MATCH_RULES,
@@ -25,11 +26,12 @@ import { answerBoss, startBoss } from './boss';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
 import { carryOnChance, nominate, sameReel, startChance, stopReel } from './chance';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
+import { spinFortune } from './fortune';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
 import { available, closeRound, openLedger, post } from './foundation/ledger';
 import { gameStream, planGames, settleGame } from './foundation/games';
-import { atStar, canPull, openRace, sellStar, step, stepBack, stepInto, takeEarlyArrival, unlockLevers, waysBack } from './foundation/race';
+import { atStar, canPull, openRace, sellStar, setEffects, step, stepBack, stepInto, takeEarlyArrival, unlockLevers, waysBack } from './foundation/race';
 import { moveAt, pawnControllers, rollOpening } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import {
@@ -58,8 +60,9 @@ import {
 } from './play';
 import { block, counterfeitCaught, drainOf, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
 import { decisionOf, offerQuestion, questionOf } from './questions';
+import { endEvents, payOnTheWay, startEvent } from './regions';
 import { applyScenario } from './scenarios';
-import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
+import { answerOffer, buy, canBuy, leaveShop, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
 import { simulateGame } from './simulatedGames';
 import { startTrickster } from './trickster';
 import { halfPrice } from './worth';
@@ -284,6 +287,7 @@ export class MatchEngine {
           backwards: play?.inv.backwards[id] ?? false,
         })),
         missesShop: play?.inv.missShop[i] ?? false,
+        shopChange: play?.inv.shopChange[i] ?? 0,
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
@@ -316,6 +320,7 @@ export class MatchEngine {
               activePlayerId: play.seats[move.seat - 1],
               roll: play.turn.roll,
               stepsLeft: play.turn.stepsLeft,
+              again: play.turn.again === 'due',
               before: structuredClone(play.turn.before),
               events: structuredClone(play.turn.events),
               seen: play.turn.seen,
@@ -547,7 +552,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     case 'rollFor': {
       const { play } = s;
       rule(play && s.phase === 'awaitRoll', 'wrong_phase');
-      rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireThisRoll(play, cmd);
       requireShown(play);
       rule(!play.offer, 'item_waiting');
       const playerId = play.seats[currentMove(play).seat - 1];
@@ -628,7 +633,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
   switch (cmd.type) {
     case 'roll': {
-      rule(cmd.turnId === play.turn.turnId, 'stale');
+      requireThisRoll(play, cmd);
       rule(currentMove(play).seat === seat, 'not_your_turn');
       rule(s.phase === 'awaitRoll', 'wrong_phase');
       requireShown(play);
@@ -808,17 +813,26 @@ function beginTurn(s: MatchState, play: Play, turnId: number): void {
     play.bounty = null;
     note(s, 'The bounty is over');
   }
+  const ended = endEvents(s, play, turnId);
   if (turnId === 1 && s.scenario) applyScenario(s.scenario, play, s.streams);
   play.turn = newTurn(turnId, sceneNow(play));
+  // A road that opens again can bring the queued star into view.
+  if (ended && setEffects(race, race.board.effects)) revealNext(play);
   play.turn.todo = ['arrival', ...play.prepared.filter((p) => p.turn === turnId).map((p) => p.what)];
   openCapsules(s, play);
   proceed(s, play);
+}
+
+/** A press belongs to one roll. The extra one from Lucky is another, in the same turn and the same phase. */
+function requireThisRoll({ turn }: Play, { turnId, extra }: { turnId: number; extra: boolean }): void {
+  rule(turnId === turn.turnId && extra === (turn.again === 'due'), 'stale');
 }
 
 /** Rolls the die. Effects that were waiting for this pawn's next roll are used up by it. */
 function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   const { inv, turn } = play;
   const { pawn } = currentMove(play);
+  if (turn.again === 'due') return rollAgain(s, play, playerId);
   const dice = stream(s.streams, 'dice', 1839632 + (s.seed + 34) * 997);
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
   const capped = inv.tripped[pawn];
@@ -835,7 +849,22 @@ function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   proceed(s, play);
 }
 
-const SHOP_STOPS = STOPS.filter((stop) => stop !== CASINO);
+/**
+ * The extra roll from the Lucky wheel. It is only the die: what waits for the pawn's next roll goes on waiting, and the
+ * time for items is over. The pawn walks on at once.
+ */
+function rollAgain(s: MatchState, play: Play, playerId: PlayerId): void {
+  const { turn } = play;
+  const die = stream(s.streams, 'extraRoll', s.seed * 3301 + 1277);
+  turn.again = 'done';
+  turn.reverse = false;
+  turn.backwards = false;
+  turn.dice = { face: uniform(die, 1, MATCH_RULES.dieSides), bonus: 0, capped: false, slowed: false, drain: null };
+  turn.seen = turn.events.length;
+  showRoll(play, null);
+  note(s, `${nameOf(s, playerId)} rolled again: ${turn.roll}`);
+  proceed(s, play);
+}
 
 /** Carries the turn on from exactly where it stands, until it needs someone or nothing is left to settle. */
 function proceed(s: MatchState, play: Play): void {
@@ -848,7 +877,7 @@ function proceed(s: MatchState, play: Play): void {
     if (play.visit) {
       const { road } = play.visit;
       if (carryOn(s, play)) return;
-      if (road) walk(play, CASINO.to);
+      if (road) walk(s, play, CASINO.to);
       continue;
     }
     if (play.encounter) {
@@ -874,6 +903,10 @@ function proceed(s: MatchState, play: Play): void {
       continue;
     }
     if (turn.stepsLeft === 0) {
+      if (turn.again === 'due') {
+        s.phase = 'awaitRoll';
+        return showFirst(s, turn);
+      }
       s.phase = 'handoff';
       showFirst(s, turn);
       s.endsAt = (turn.readyAt ?? s.now) + MATCH_RULES.handoffMs;
@@ -888,19 +921,19 @@ function proceed(s: MatchState, play: Play): void {
         const { team } = currentMove(play);
         turn.events.push({ type: 'casino', what: 'shut', team, credit: false });
         note(s, `${teamName(s, team)} had nothing to bet at the casino`);
-        walk(play, exits.find((to) => to !== CASINO.to)!);
+        walk(s, play, exits.find((to) => to !== CASINO.to)!);
         continue;
       }
       // Whether to go to the casino always stays with the player who moves.
       const detour = casino ? null : inv.detours[pawn];
       return ask(s, play, { kind: 'route', from, options: [...exits], detour: detour?.team ?? null }, detour ? [detour.seat] : undefined);
     }
-    const shop = SHOP_STOPS.find((stop) => stop.from === from && stop.to === exits[0]);
+    const shop = stopsNow(race.board).find((stop) => stop.id !== 'casino' && stop.from === from && stop.to === exits[0]);
     if (shop && !turn.shopped) {
       turn.shopped = true;
-      if (visitShop(s, play, shop.id as ShopId)) return;
+      if (visitShop(s, play, shop.id as Counter)) return;
     }
-    walk(play, exits[0]);
+    walk(s, play, exits[0]);
   }
 }
 
@@ -983,7 +1016,7 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
       note(s, `${teamName(s, team)} ${choice.detour === null ? 'took a turning' : `was sent another way by ${teamName(s, choice.detour)}`}: ${routeName(option)}`);
       if (choice.detour !== null) play.inv.detours[choice.pawn] = null;
       // The visit comes before the step. The walk goes on once it is over.
-      return choice.from === CASINO.from && option === CASINO.to ? enterCasino(s, play) : walk(play, option);
+      return choice.from === CASINO.from && option === CASINO.to ? enterCasino(s, play) : walk(s, play, option);
     case 'lever':
       if (option === 'pull') return pull(s, play, choice.lever);
       events.push({ type: 'lever', lever: choice.lever, pulled: false });
@@ -1003,9 +1036,10 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
     case 'walk':
       return setOff(s, play);
     case 'shop': {
-      if (what === 'leave') return;
+      if (what === 'leave') return leaveShop(play);
       buy(s, play, choice.shop, Number(first), replace);
-      if (!offersAt(play, choice.shop).some((o) => canBuy(play, o))) return;
+      // The market sells one item each time a pawn passes.
+      if (choice.shop === 'market' || !offersAt(play, choice.shop).some((o) => canBuy(play, o))) return leaveShop(play);
       // The same visit goes on, with new prices and stock. Help was for that one purchase (Q372).
       play.choice = { ...choice, edition: choice.edition + 1 };
       lapse(play.choice);
@@ -1045,12 +1079,15 @@ function answerSend(s: MatchState, play: Play, playerId: PlayerId, cmd: { type: 
 }
 
 /** One step, and what has to be settled there. Star sites land before the offer, because Blue can pay for the star. */
-function walk(play: Play, to: SpaceId): void {
+function walk(s: MatchState, play: Play, to: SpaceId): void {
   const { turn, race } = play;
+  const { pawn } = currentMove(play);
+  const from = race.pawns[pawn];
   turn.stepsLeft--;
   turn.shopped = false;
   turn.events.push({ type: 'step', to });
-  if (step(race, currentMove(play).pawn, to)) revealNext(play);
+  if (step(race, pawn, to)) revealNext(play);
+  payOnTheWay(s, play, from, to);
   if (turn.stepsLeft > 0) turn.todo = ['star', 'lever'];
   else turn.todo = STAR_SITES.includes(to) ? ['land', 'star', 'lever'] : ['lever', 'land'];
 }
@@ -1073,7 +1110,7 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
     }
     case 'land':
       land(s, play, space);
-      switch (kindOf(space)) {
+      switch (kindNow(race.board, space)) {
         case 'item':
           return offerFree(s, play);
         case 'duel':
@@ -1092,6 +1129,14 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
         case 'chance':
           startChance(s, play);
           return false;
+        case 'lucky':
+        case 'unlucky':
+          spinFortune(s, play, kindNow(race.board, space) as Luck);
+          // A free item may need room in a full bag.
+          return play.choice !== null;
+        case 'event':
+          startEvent(s, play, space);
+          return false;
         default:
           return false;
       }
@@ -1108,7 +1153,7 @@ function land(s: MatchState, play: Play, space: SpaceId): void {
   const { team, pawn } = currentMove(play);
   const { ledger, turn, inv } = play;
   const id = `${turn.turnId}/landing`;
-  const kind = kindOf(space);
+  const kind = kindNow(play.race.board, space);
   const times = doubled(play) ? 2 : 1;
   const passive = kind === 'blue' ? holds(inv, pawn, ITEM.payday) : kind === 'red' ? holds(inv, pawn, ITEM.rainBoots) : undefined;
   if (passive) {

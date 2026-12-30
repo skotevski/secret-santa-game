@@ -326,6 +326,48 @@ button.gb-vault { cursor: pointer; }
 /* The press counts from when the finger comes down, so it must never begin a scroll. */
 .gb-phone .gb-stop { width: 100%; min-height: 5.5em; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
+/* ---------- Lucky, Unlucky and regional Events ---------- */
+.gb-moment.lucky { border-color: #1c7a50; border-width: 5px; }
+.gb-moment.unlucky { border-color: #4b4458; border-width: 5px; }
+.gb-moment.event { border-color: #067680; border-width: 5px; }
+.gb-moment.fortune { width: 34em; max-width: calc(100% - 19em); }
+.gb-moment.region { width: 36em; max-width: calc(100% - 19em); }
+.gb-moment.fortune > [data-testid='moment-detail'], .gb-moment.region > [data-testid='moment-detail'] { font-weight: 700; }
+.gb-fortune { display: flex; align-items: center; justify-content: center; gap: 1em; }
+.gb-fortune .gb-trick-wheel { flex: none; margin: 0; width: 12em; height: 13em; }
+.gb-fortune ul { list-style: none; margin: 0; padding: 0; text-align: left; font-weight: 700; line-height: 1.2; min-width: 12.5em; }
+.gb-fortune li { display: flex; align-items: center; gap: 0.5em; padding: 0.1em 0.5em; border: 2px solid transparent; border-radius: 0.4em; }
+.gb-fortune li i { flex: none; width: 0.9em; height: 0.9em; border-radius: 0.2em; }
+.gb-fortune li small { margin-left: auto; color: var(--muted); }
+.gb-fortune li.under { background: #ffe600; border-color: var(--ink); }
+.gb-fortune li.under small { color: var(--ink); }
+.gb-fortune li.not span, .gb-events li.not b { text-decoration: line-through; }
+.gb-events { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6em; margin: 0.5em 0; padding: 0; }
+.gb-events li { display: grid; place-content: center; min-height: 3.6em; padding: 0.3em; border: 4px solid var(--ink); border-radius: 0.6em; background: #fff; }
+.gb-events li.lit { background: #ffe600; }
+.gb-events li.not { background: #e4e0dc; color: #6a6460; }
+.gb-boosted { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em; }
+.gb-boosted .gb-mark { width: 2em; height: 2em; }
+.gb-running { list-style: none; margin: 0; padding: 0; }
+/* Beside the platform lever and under the lowest road. */
+.gb-running:not(.explain) { position: absolute; left: 22%; right: 0.3em; bottom: 0.25em; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.2em 0.35em; line-height: 1.2; }
+.gb-running:not(.explain) li { background: var(--card); border: 2px solid var(--ink); border-radius: 999px; padding: 0.02em 0.55em; font-size: 0.85em; white-space: nowrap; }
+.gb-running b { color: #06616a; }
+.gb-running .gb-mark { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
+.gb-running.explain { margin: 0.5em 0; }
+.gb-running.explain li { background: #d8f0f1; border-radius: 0.4em; padding: 0.25em 0.6em; margin-top: 0.35em; }
+.gb-running.explain small { display: block; line-height: 1.25; }
+.gb-shop.market { border-color: #067680; border-width: 5px; }
+.gb-terms { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em 0.8em; margin: 0.2em 0 0.4em; }
+.gb-terms b { background: #d9f2e3; color: #14623e; border-radius: 0.4em; padding: 0.05em 0.6em; }
+.gb-terms b.up { background: #ffd4d4; color: #8a1c20; }
+.gb-price-terms { list-style: none; margin: 0.5em 0; padding: 0; text-align: left; display: grid; gap: 0.3em; }
+.gb-price-terms li { background: #ffe9a8; color: var(--ink); border-radius: 0.4em; padding: 0.25em 0.6em; font-weight: 700; font-size: 0.92em; line-height: 1.25; }
+.gb-item small { display: block; }
+.gb-item small.gb-type { display: inline-block; }
+.gb-saving { font-weight: 800; color: #14623e; }
+.gb-saving.more { color: #8a1c20; }
+
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }
 .gbb text { text-anchor: middle; font-weight: 900; font-family: system-ui, sans-serif; }
@@ -360,6 +402,16 @@ button.gb-vault { cursor: pointer; }
 .gbb-sign circle { fill: #59636f; stroke: #fff; stroke-width: 2.5; }
 .gbb-sign rect { fill: #59636f; stroke: #fff; stroke-width: 3; }
 .gbb-sign text { fill: #fff; font-size: 20px; }
+.gbb-space circle.changed { fill: none; stroke: #ffd21f; stroke-width: 7; stroke-dasharray: 12 7; }
+.gbb-road.express .edge { stroke: #04474e; }
+.gbb-road.express .top { stroke: #7fe0e6; }
+.gbb-road.express .arrow { stroke: #04474e; }
+.gbb-sign.now rect { fill: #067680; }
+.gbb-sign.closed rect { fill: #b3261e; }
+.gbb-shut path { fill: none; stroke: #b3261e; stroke-width: 14; stroke-dasharray: 16 14; opacity: 0.75; }
+.gbb-trap > circle { fill: none; stroke: #b3261e; stroke-width: 8; stroke-dasharray: 9 7; }
+.gbb-sign .plate { fill: #fff; stroke: #067680; stroke-width: 3; }
+.gbb-trap .plate { fill: #fff; stroke: #b3261e; stroke-width: 4; }
 .gbb-lever .tie { stroke: var(--ink); stroke-width: 4; stroke-dasharray: 2 8; stroke-linecap: round; }
 .gbb-lever .stick { stroke: var(--ink); stroke-width: 9; stroke-linecap: round; }
 .gbb-lever .knob { fill: #ff7a1a; stroke: var(--ink); stroke-width: 4; }

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Socket } from 'socket.io-client';
-import { kindOf, KINDS, LEVER_NAMES, leverAt, leverPreview, routeName, START, STOP_NAMES, type LeverId, type LookAhead, type SpaceId } from '../../../shared/board';
+import { chargesOn, kindNow, KINDS, LEVER_NAMES, leverAt, leverPreview, routeName, START, STOP_NAMES, type LeverId, type LookAhead, type SpaceId } from '../../../shared/board';
 import { FULL_CAMERA } from '../../../shared/camera';
 import { ITEM_RULES } from '../../../shared/items';
+import { effectOn, EVENTS, eventsOf, regionOf, TRAP_AT } from '../../../shared/regions';
 import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../../../shared/match';
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
@@ -12,7 +13,7 @@ import { CasinoAnswer, isCasinoQuestion } from '../Casino';
 import { EncounterAnswer, isEncounterQuestion } from '../Encounters';
 import { ForMate, ItemDecision } from '../PhoneItems';
 import { isChanceQuestion, Nominate } from '../Wheels';
-import { doorText, pawnName } from '../words';
+import { coinsText, doorText, effectText, pawnName } from '../words';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
 import { along, road, spot } from './layout';
@@ -87,7 +88,7 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
             </svg>
             <span>
               <b>{routeName(exit)}</b>
-              <small>{describe(ahead, s)}</small>
+              <small>{describe(ahead, s, choice.pawn >> 1)}</small>
               {choice.casino && ahead.stops.some((x) => x.id === 'casino' && x.from === choice.from && x.to === exit) && <small className="gb-door" data-testid="casino-terms">{doorText(choice.casino)}</small>}
             </span>
           </button>
@@ -151,9 +152,10 @@ export function LeverCompare({ s, me, lever }: { s: MatchPublicState; me: MatchP
 }
 
 /** Where a road leads with the steps that are left. States what is there, and never which road is better. */
-export function describe({ from, spaces, lands, levers, stops }: LookAhead, s: MatchPublicState): string {
+export function describe({ from, spaces, lands, levers, stops }: LookAhead, s: MatchPublicState, team: number): string {
   const end = spaces.at(-1)!;
-  const kind = kindOf(end);
+  const board = s.board!;
+  const kind = kindNow(board, end);
   const coins = kind === 'blue' ? ` (+${s.doubled ? 6 : 3})` : kind === 'red' ? ` (−${s.doubled ? 6 : 3})` : '';
   const left = s.turn!.stepsLeft - spaces.length;
   const parts = [lands ? `Ends on ${KINDS[kind].name}${coins}` : `Another fork in ${spaces.length}, with ${left} left`];
@@ -161,6 +163,7 @@ export function describe({ from, spaces, lands, levers, stops }: LookAhead, s: M
   if (spaces.includes(site)) parts.push(lands && site === end ? 'on the star' : 'past the star');
   for (const lever of levers) parts.push(`reaches the ${LEVER_NAMES[lever].name}`);
   for (const stop of stops) if (stop.from !== from || stop.to === spaces[0]) parts.push(`${stop.id === 'casino' ? 'through' : 'past'} the ${STOP_NAMES[stop.id].toLowerCase()}`);
+  for (const { kind, to, coins } of chargesOn(board, [from, ...spaces], team)) parts.push(kind === 'toll' ? `up to ${coinsText(coins)} toll to ${s.teams[to!].name}` : `into a path trap (up to −${coins})`);
   return `${parts.join(', ')}.`;
 }
 
@@ -215,6 +218,8 @@ function Explorer({ s, me, scene, getSocket }: ExplorerProps) {
     setCamera((c) => centerCamera(c.w > 900 ? { ...c, w: 800, h: 450 } : c, at.x, at.y));
   };
   const lever = picked && leverAt(picked);
+  const kind = picked ? kindNow(scene.board, picked) : null;
+  const trap = picked === TRAP_AT && effectOn(scene.board, 'trap');
   return (
     <>
       <div
@@ -240,8 +245,8 @@ function Explorer({ s, me, scene, getSocket }: ExplorerProps) {
       <p className="gb-picked" data-testid="space-info">
         {picked ? (
           <>
-            <b>{picked === START ? 'Start' : KINDS[kindOf(picked)].name}.</b> {KINDS[kindOf(picked)].text}
-            {KINDS[kindOf(picked)].later && ' Not in this version yet.'}
+            <b>{picked === START ? 'Start' : KINDS[kind!].name}.</b> {kind === 'event' ? `One of these happens: ${eventsOf(regionOf(picked)).map((e) => EVENTS[e].name).join(', ')}.` : KINDS[kind!].text}
+            {trap && ` Path trap: ${effectText(s, trap)}`}
             {lever && ` It has the ${LEVER_NAMES[lever].name}.`}
           </>
         ) : (

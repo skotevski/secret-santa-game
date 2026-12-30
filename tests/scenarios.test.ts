@@ -5,8 +5,10 @@ import { sceneNow } from '../src/engine/play';
 import { SCENARIOS } from '../src/engine/scenarios';
 import { BOSS_CARDS, PENALTIES, type BossCard } from '../src/shared/boss';
 import { ITEM_RULES, ITEMS } from '../src/shared/items';
+import { FORTUNE_LIST } from '../src/shared/fortune';
+import { EVENTS, type LastingEvent, type RegionEvent } from '../src/shared/regions';
 import { TRICK_LIST } from '../src/shared/trickster';
-import { START } from '../src/shared/board';
+import { exitsFrom, START } from '../src/shared/board';
 import { MATCH_RULES } from '../src/shared/match';
 import { ROSTERS, Table } from './table';
 
@@ -119,6 +121,63 @@ describe('test scenarios', () => {
       const none = opened('chance-nothing', players);
       while (none.pub.phase === 'choice') none.step();
       expect(found(none, 'exchange')).toMatchObject({ got: null });
+    }
+  });
+
+  it.each(FORTUNE_LIST.flatMap((fortune) => [['lucky', fortune], ['unlucky', fortune]] as const))('"%s-%s": the wheel stops there, and it is possible', (luck, fortune) => {
+    for (const [players, trio] of ROSTERS) {
+      const t = Table.open(players, { trio, rounds: 7, scenario: `${luck}-${fortune}` });
+      t.roll();
+      expect(found(t, 'fortune')).toMatchObject({ luck, spun: fortune, why: null });
+    }
+  });
+
+  it.each(Object.keys(EVENTS) as RegionEvent[])('"event-%s": that is the Event, and it is possible', (event) => {
+    for (const [players, trio] of ROSTERS) {
+      const t = Table.open(players, { trio, rounds: 7, scenario: `event-${event}` });
+      t.roll();
+      expect(found(t, 'region')).toMatchObject({ spun: event, got: event, dropped: null });
+    }
+  });
+
+  it.each(Object.keys(EVENTS).filter((e) => EVENTS[e as RegionEvent].rounds) as RegionEvent[])('"event-%s": the next team meets it at once', (event) => {
+    for (const [players, trio] of ROSTERS) {
+      const t = Table.open(players, { trio, rounds: 7, scenario: `event-${event}` });
+      t.roll();
+      while (t.pub.phase !== 'awaitRoll') t.step();
+      t.roll();
+      const met = {
+        express: () => t.pub.choice?.kind === 'route' && t.pub.choice.options.includes('E'),
+        // Nothing is left to choose there.
+        closed: () => t.pub.choice?.kind !== 'route' && exitsFrom({ ...t.pub.board!, effects: [] }, 'p58').filter((to) => to !== 'G').includes(t.play.race.pawns[t.pub.turn!.pawn]),
+        toll: () => (t.answer('G'), found(t, 'charge')?.type === 'charge'),
+        market: () => t.pub.choice?.kind === 'shop' && t.pub.choice.shop === 'market',
+        lucky: () => found(t, 'fortune')?.type === 'fortune',
+        trap: () => found(t, 'charge')?.type === 'charge',
+      }[event as LastingEvent]();
+      expect(met, `${players} players`).toBe(true);
+    }
+  });
+
+  it('the other wheel and Event scenarios show what they promise', () => {
+    for (const players of SIZES) {
+      const last = Table.open(players, { rounds: 7, scenario: 'lucky-last' });
+      const reasons: unknown[] = [];
+      for (let i = 0; i < last.pub.order.length; i++) {
+        last.roll();
+        const e = found(last, 'fortune');
+        reasons.push(e?.type === 'fortune' && e.why);
+        while (last.pub.phase !== 'awaitRoll' && last.pub.phase !== 'finished') last.step();
+      }
+      expect(reasons.every(Boolean), String(reasons)).toBe(true);
+      const push = opened('event-push', players);
+      expect(found(push, 'region')).toMatchObject({ got: 'lucky', dropped: 'market' });
+      expect(push.pub.board!.effects.map((e) => e.kind)).toEqual(['trap', 'lucky']);
+      const none = Table.open(players, { rounds: 7, scenario: 'event-nothing' });
+      while (none.pub.turn!.turnId < none.pub.order.length) none.step();
+      none.roll();
+      expect(found(none, 'region')).toMatchObject({ got: null });
+      expect(Table.open(players, { rounds: 7, scenario: 'event-all' }).pub.board!.effects.map((e) => e.kind)).toEqual(['express', 'toll', 'market', 'trap']);
     }
   });
 

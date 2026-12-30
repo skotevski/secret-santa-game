@@ -1,4 +1,5 @@
-import { leverAt, STOPS, type LeverId, type SpaceId, type Stop } from './spaces';
+import { chargeOn, effectOn, GATE, LUCKY_STRETCH, MARKET_AT, type RegionEffect } from '../regions';
+import { kindOf, leverAt, STOPS, type LeverId, type SpaceId, type SpaceKind, type Stop } from './spaces';
 
 /** Everything about the board that can change. Plain data, saved with the match. */
 export interface BoardState {
@@ -8,9 +9,11 @@ export interface BoardState {
   bridgeReversed: boolean;
   /** Levers already pulled this round. */
   locked: LeverId[];
+  /** What the regional Events have changed for a while, oldest first. */
+  effects: RegionEffect[];
 }
 
-export const initialBoard = (): BoardState => ({ quarter: 0, bridgeReversed: false, locked: [] });
+export const initialBoard = (): BoardState => ({ quarter: 0, bridgeReversed: false, locked: [], effects: [] });
 
 /** One-way tracks that never change. A space where several start is a fork. Tracks that merely cross don't meet. */
 export const TRACKS: readonly (readonly SpaceId[])[] = [
@@ -41,6 +44,9 @@ export const TRACKS: readonly (readonly SpaceId[])[] = [
   ['G', 'p76', 'c'],
   ['p58', 'G'],
 ];
+
+/** The road that the express route opens for a while. */
+export const EXPRESS: readonly SpaceId[] = [GATE.from, GATE.express];
 
 /** The west bridge in its opening direction. */
 export const BRIDGE: readonly SpaceId[] = ['H', 'p77', 'p78', 'p79', 'p80', 'b'];
@@ -75,14 +81,16 @@ interface Topology {
 
 const topologies = new Map<string, Topology>();
 
-function topology({ quarter, bridgeReversed }: BoardState): Topology {
-  const key = `${quarter}${bridgeReversed}`;
+function topology(board: BoardState): Topology {
+  const { quarter, bridgeReversed } = board;
+  const [express, closed] = [!!effectOn(board, 'express'), !!effectOn(board, 'closed')];
+  const key = [quarter, bridgeReversed, express, closed].join();
   let found = topologies.get(key);
   if (!found) {
     const exits: Record<SpaceId, SpaceId[]> = {};
     const bridge = bridgeReversed ? [...BRIDGE].reverse() : BRIDGE;
-    for (const track of [...TRACKS, bridge, ...platformTracks(quarter)])
-      for (let i = 1; i < track.length; i++) (exits[track[i - 1]] ??= []).push(track[i]);
+    for (const track of [...TRACKS, bridge, ...platformTracks(quarter), ...(express ? [EXPRESS] : [])])
+      for (let i = 1; i < track.length; i++) if (!closed || track[i - 1] !== GATE.from || track[i] !== GATE.to) (exits[track[i - 1]] ??= []).push(track[i]);
     topologies.set(key, (found = { exits, distances: new Map() }));
   }
   return found;
@@ -121,8 +129,16 @@ export function afterPull(board: BoardState, lever: LeverId): BoardState {
     quarter: lever === 'platform' ? (board.quarter + 1) % 4 : board.quarter,
     bridgeReversed: lever === 'bridge' ? !board.bridgeReversed : board.bridgeReversed,
     locked: [...board.locked, lever],
+    effects: board.effects,
   };
 }
+
+/** What a space is right now. Only the Lucky stretch ever changes one. */
+export const kindNow = (board: BoardState, space: SpaceId): SpaceKind => (LUCKY_STRETCH.includes(space) && effectOn(board, 'lucky') ? 'lucky' : kindOf(space));
+
+/** Every shop and the casino, with the market while it is open. */
+export const stopsNow = (board: BoardState): Stop[] => [...STOPS, ...(effectOn(board, 'market') ? MARKET_STOPS : [])];
+const MARKET_STOPS: Stop[] = ['p20', 'p80'].map((from) => ({ id: 'market', from, to: MARKET_AT }));
 
 export interface LookAhead {
   from: SpaceId;
@@ -144,6 +160,12 @@ export function lookAhead(board: BoardState, from: SpaceId, exit: SpaceId, steps
     spaces,
     lands: spaces.length === steps,
     levers: spaces.flatMap((s) => leverAt(s) ?? []).filter((id) => !board.locked.includes(id)),
-    stops: STOPS.filter((stop) => path.some((s, i) => s === stop.from && path[i + 1] === stop.to)),
+    stops: stopsNow(board).filter((stop) => path.some((s, i) => s === stop.from && path[i + 1] === stop.to)),
   };
+}
+
+/** What a pawn of this team would have to pay along this path, in order. The trap only works once. */
+export function chargesOn(board: BoardState, path: readonly SpaceId[], team: number): NonNullable<ReturnType<typeof chargeOn>>[] {
+  const all = path.slice(1).flatMap((to, i) => chargeOn(board, path[i], to, team) ?? []);
+  return all.filter((c, i) => c.kind === 'toll' || all.findIndex((x) => x.kind === 'trap') === i);
 }

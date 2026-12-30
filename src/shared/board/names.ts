@@ -22,6 +22,7 @@ const ROUTES: Record<SpaceId, string> = {
   p75: 'Back to the east road',
   t6: 'Centre platform',
   G: 'Straight on west',
+  E: 'Express route east',
   p61: 'West, to the bridge lever',
   p76: 'North, past the Trickster',
   p64: 'Straight south',
@@ -32,22 +33,20 @@ export const routeName = (exit: SpaceId): string => ROUTES[exit] ?? 'This way';
 export interface KindInfo {
   name: string;
   text: string;
-  /** Has no effect until a later stage of the greybox. */
-  later: boolean;
 }
 
 export const KINDS: Record<SpaceKind, KindInfo> = {
-  blue: { name: 'Blue', text: 'Your team gains 3 coins, or 6 in the last six rounds.', later: false },
-  red: { name: 'Red', text: 'Your team loses 3 coins, or 6 in the last six rounds. You never go below zero.', later: false },
-  lucky: { name: 'Lucky', text: 'Something good will happen here.', later: true },
-  unlucky: { name: 'Unlucky', text: 'Something bad will happen here.', later: true },
-  item: { name: 'Item', text: 'Pick a free item. Only your team sees what you can choose from.', later: false },
-  event: { name: 'Event', text: 'This will change something nearby.', later: true },
-  duel: { name: 'Duel', text: 'You challenge a rival team here.', later: false },
-  chance: { name: 'Chance', text: 'Stop the reels to say who gives what to whom. It may not even be your team.', later: false },
-  boss: { name: 'Boss', text: 'Pick a hidden card. Most of them hurt, and nothing you carry protects you.', later: false },
-  trickster: { name: 'Trickster', text: 'A wheel decides what happens to you.', later: false },
-  solo: { name: 'Solo challenge', text: 'You take on a challenge for a prize.', later: false },
+  blue: { name: 'Blue', text: 'Your team gains 3 coins, or 6 in the last six rounds.' },
+  red: { name: 'Red', text: 'Your team loses 3 coins, or 6 in the last six rounds. You never go below zero.' },
+  lucky: { name: 'Lucky', text: 'A wheel gives you something good. Mostly coins, sometimes an item, a better roll or cheaper shopping.' },
+  unlucky: { name: 'Unlucky', text: 'A wheel takes something away. Mostly coins, but it never puts you in debt.' },
+  item: { name: 'Item', text: 'Pick a free item. Only your team sees what you can choose from.' },
+  event: { name: 'Event', text: 'Something changes nearby, for everyone or for your team.' },
+  duel: { name: 'Duel', text: 'You challenge a rival team here.' },
+  chance: { name: 'Chance', text: 'Stop the reels to say who gives what to whom. It may not even be your team.' },
+  boss: { name: 'Boss', text: 'Pick a hidden card. Most of them hurt, and nothing you carry protects you.' },
+  trickster: { name: 'Trickster', text: 'A wheel decides what happens to you.' },
+  solo: { name: 'Solo challenge', text: 'You take on a challenge for a prize.' },
 };
 
 export const STOP_NAMES: Record<Stop['id'], string> = {
@@ -55,6 +54,7 @@ export const STOP_NAMES: Record<Stop['id'], string> = {
   eastShop: 'East shop',
   southShop: 'South shop',
   casino: 'Casino',
+  market: 'Market',
 };
 
 export const LEVER_NAMES: Record<LeverId, { name: string; pull: string; effect: string }> = {

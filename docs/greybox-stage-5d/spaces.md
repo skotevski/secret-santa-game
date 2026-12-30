@@ -67,7 +67,7 @@ The penalty is drawn when the auction opens. The screens only say that it is hid
 
 - **A capped roll** is counted after bonuses. The die itself doesn't change. Only pawns that can lose a step are capped, and one is enough. A roll that a Tripwire holds at 3 can't, whatever is added to it. Neither can one that enough steps were taken off, unless something could still add to it.
 - **The missed shop** is the next one a pawn of that team reaches, whatever it sells. It walks past, and the penalty is over.
-- **Can it still reach one?** That goes by the turns left, where the pawns stand, how the levers are set and what waits for the next roll. It counts everything that could still change this, such as a rival near a lever.
+- **Can it still reach one?** That goes by the turns left, where the pawns stand, how the levers are set and what waits for the next roll. While nothing before that turn can interfere, every number, road and lever is tried, with walks backwards and the extra roll from a landing on Lucky. Otherwise it counts everything that could still change this, such as a rival near a lever, and rather says yes.
 - **Coins instead give nothing away.** Everyone sees them, so both checks use only what everyone can see. Any item in a bag could be the one that helps.
 - **It never ends early,** even if everyone has bid, because that would show it.
 
@@ -184,7 +184,7 @@ The TV shows what is running next to the star price, with the time left. Phones 
 
 - **Saved before shown.** A failed save changes nothing, and the press can be repeated.
 - **Random numbers** come from sequences of their own: `boss`, `bossEffects`, `survival`, `auction`, `trickster`, `backwards`, `chanceReels`, `chanceInclusion` and `chanceExchanges`. Dice, shops, Duels and prizes are unaffected.
-- **Saves.** The rules version is now `greybox-17`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish a running match first, then reload every page.
+- **Saves.** The rules version was `greybox-17` in this stage. Older greybox saves won't load. Their files are kept, and a new room opens. Finish a running match first, then reload every page.
 
 ## Test scenarios
 
@@ -236,7 +236,7 @@ The rules come from Round 39. Tests compare the hands, shares, groups and possib
 ## Before Stage 6
 
 - **Survival** needs a real game. Look at its difficulty and the 8 coins again then (Q383 A). It plugs in where `simulateSurvival` is called.
-- **Lucky, Unlucky and Event spaces do nothing yet:** 11 of 84. No approved stage includes them. [The roadmap](../roadmap.md#spaces-without-a-stage) has the gap.
+- **Lucky, Unlucky and Event spaces** did nothing in this stage. [Stage 5E](../greybox-stage-5e/wheels-and-events.md) added them.
 - **Physical tests** of Stages 3 to 5D are outstanding.
 
 ## Code

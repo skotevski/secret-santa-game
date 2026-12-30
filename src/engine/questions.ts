@@ -71,9 +71,9 @@ export function questionOf(play: Play, choice: Choice): MatchQuestion {
     case 'shop': {
       const offers = offersAt(play, choice.shop);
       const coupon = !!holds(inv, pawn, ITEM.loyaltyCard);
-      // A Loyalty Card leaves the bag as it is used, which makes the room.
-      const options = offers.filter((o) => canBuy(play, o)).flatMap((o) => waysIn(`buy/${o.item}`, full && !coupon, bag));
-      return { kind: 'shop', shop: choice.shop, offers, coupon, options: [...options, 'leave'] };
+      // A Loyalty Card that saves something leaves the bag as it is used, which makes the room.
+      const options = offers.filter((o) => canBuy(play, o)).flatMap((o) => waysIn(`buy/${o.item}`, full && !o.card, bag));
+      return { kind: 'shop', shop: choice.shop, offers, coupon, change: inv.shopChange[team], options: [...options, 'leave'] };
     }
     case 'item':
       return { kind: 'item', items: [...choice.items], options: [...choice.items.flatMap((id) => waysIn(`take/${id}`, full, bag)), 'pass'] };

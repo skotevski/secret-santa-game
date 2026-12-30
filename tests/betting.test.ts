@@ -327,7 +327,7 @@ describe('closing', () => {
       expect(t.me(p.id)).toMatchObject({ usable: [], choice: null });
       expect(t.me(p.id).actions).not.toContain('sendItem');
       expect(t.try(p.id, { type: 'endTurn', turnId: t.pub.turn!.turnId }).ok).toBe(false);
-      expect(t.try(p.id, { type: 'roll', turnId: t.pub.turn!.turnId }).ok).toBe(false);
+      expect(t.try(p.id, { type: 'roll', turnId: t.pub.turn!.turnId, extra: false }).ok).toBe(false);
     }
   });
 });

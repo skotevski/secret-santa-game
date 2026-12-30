@@ -255,7 +255,7 @@ describe('passing items over (Q250)', () => {
     expect(t.pub).toMatchObject({ phase: 'awaitRoll', choice: null, waitingFor: [t.mover] });
     for (const p of t.pub.players.filter((x) => x.team !== t.pub.turn!.team)) expect(t.me(p.id)).toMatchObject({ choice: null, sending: null });
     const { turnId } = t.pub.turn!;
-    for (const command of [{ type: 'roll', turnId }, { type: 'useItem', turnId, uid: was[pawn][0].uid, target: '' }, { type: 'sendItem', turnId, from: pawn, uid: was[pawn][0].uid }])
+    for (const command of [{ type: 'roll', turnId, extra: false }, { type: 'useItem', turnId, uid: was[pawn][0].uid, target: '' }, { type: 'sendItem', turnId, from: pawn, uid: was[pawn][0].uid }])
       expect(t.try(t.mover, command)).toEqual(no('item_waiting'));
     expect(t.try(t.mover, { type: 'answer', choiceId: question.id, option: `swap/${was[mate][0].uid}` })).toEqual(no('not_your_choice'));
 

@@ -8,7 +8,7 @@ import { towardsStar } from '../scripts/steer';
 import { closeBetting } from './table';
 
 const LEVER_IDS = Object.keys(LEVERS) as LeverId[];
-const BOARDS: BoardState[] = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed) => ({ quarter, bridgeReversed, locked: [] })));
+const BOARDS: BoardState[] = [0, 1, 2, 3].flatMap((quarter) => [false, true].map((bridgeReversed) => ({ quarter, bridgeReversed, locked: [], effects: [] })));
 
 /** Walks the arrows outwards one step at a time, without the tables the game uses. */
 function count(board: BoardState, from: SpaceId, to: SpaceId): number {
@@ -98,7 +98,7 @@ describe('the comparison on the deciding phone', () => {
           if (choice.kind === 'lever' && choice.lever === lever && s.teams[turn!.team].size === size) return m;
           const option = towardsStar({ ...s, star: { ...s.star!, site: LEVERS[lever] } });
           phone(choice.playerId, { type: 'answer', choiceId: m.privateState(choice.playerId)!.choice!.id, option });
-        } else phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+        } else phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId, extra: turn!.again });
       }
     }
     throw new Error(`no team of ${size} reached the ${lever} lever`);

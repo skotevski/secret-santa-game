@@ -130,24 +130,35 @@ function Reels({ s, deal, reel, clock }: { s: MatchPublicState; deal: Deal; reel
 
 // ---------- the wheel ----------
 
-/** Where each entry of the wheel begins, in percent of the way around. */
-const STARTS = TRICK_LIST.map((_, i) => TRICK_LIST.slice(0, i).reduce((n, t) => n + TRICKS[t].share, 0));
-const middle = (trick: Trick) => STARTS[TRICK_LIST.indexOf(trick)] + TRICKS[trick].share / 2;
+/** Every wheel is drawn with the real shares, so what looks likely is likely. */
+export interface Slice {
+  share: number;
+  fill: string;
+}
+/** Where each slice begins, in percent of the way around. */
+const startsOf = (slices: readonly { share: number }[]) => slices.map((_, i) => slices.slice(0, i).reduce((n, x) => n + x.share, 0));
+export const middleOf = (slices: readonly { share: number }[], i: number) => startsOf(slices)[i] + slices[i].share / 2;
+/** The slice under the pointer when the wheel has turned this far. */
+export const sliceAt = (slices: readonly { share: number }[], at: number) => startsOf(slices).filter((start) => start <= at).length - 1;
+export const around = (percent: number) => ((percent % 100) + 100) % 100;
 const FILLS = { beneficial: ['#1c7a50', '#2d9465'], disruptive: ['#b3261e', '#cb4a35'], situational: ['#5a34ad', '#7650c4'] };
 const rim = (percent: number, r: number) => {
   const a = (percent / 50) * Math.PI;
   return `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
 };
 
+const TRICK_SLICES: Slice[] = TRICK_LIST.map((t, i) => ({ share: TRICKS[t].share, fill: FILLS[TRICKS[t].group][i % 2] }));
+const middle = (trick: Trick) => middleOf(TRICK_SLICES, TRICK_LIST.indexOf(trick));
+
 /** The wheel at one moment, turned so that `at` percent of the way around is under the pointer. */
-function Wheel({ at }: { at: number }) {
+export function Wheel({ slices, at, label }: { slices: Slice[]; at: number; label: string }) {
+  const starts = startsOf(slices);
   return (
-    <svg className="gb-trick-wheel" viewBox="-105 -118 210 224" role="img" aria-label="The Trickster’s wheel">
+    <svg className="gb-trick-wheel" viewBox="-105 -118 210 224" role="img" aria-label={label}>
       <g transform={`rotate(${-3.6 * at})`}>
-        {TRICK_LIST.map((t, i) => {
-          const { share, group } = TRICKS[t];
-          return <path key={t} d={`M 0 0 L ${rim(STARTS[i], 100)} A 100 100 0 0 1 ${rim(STARTS[i] + share, 100)} Z`} fill={FILLS[group][i % 2]} stroke="#fff" strokeWidth={2} />;
-        })}
+        {slices.map(({ share, fill }, i) => (
+          <path key={i} d={`M 0 0 L ${rim(starts[i], 100)} A 100 100 0 0 1 ${rim(starts[i] + share, 100)} Z`} fill={fill} stroke="#fff" strokeWidth={2} data-share={share} />
+        ))}
       </g>
       <circle r={16} fill="#1d1418" stroke="#fff" strokeWidth={3} />
       <path d="M -12 -116 H 12 L 0 -90 Z" fill="#ffe600" stroke="#1d1418" strokeWidth={3} strokeLinejoin="round" />
@@ -155,7 +166,7 @@ function Wheel({ at }: { at: number }) {
   );
 }
 
-const ease = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+export const ease = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
 
 /** The wheel turns, stops, and turns once more if that was impossible. Without an outcome it only shudders. */
 function Spin({ event: { spun, got }, progress }: { event: Extract<Moment, { type: 'trickster' }>; progress: number }) {
@@ -164,11 +175,11 @@ function Spin({ event: { spun, got }, progress }: { event: Extract<Moment, { typ
   const start = middle(spun) - 300;
   const back = again ? middle(got) + (middle(got) > middle(spun) ? 0 : 100) - middle(spun) : 0;
   const turned = start + 300 * ease(progress / first) + back * ease((progress - first - 0.08) / (second - first - 0.08));
-  const at = ((turned % 100) + 100) % 100;
-  const under = TRICK_LIST[STARTS.filter((start) => start <= at).length - 1];
+  const at = around(turned);
+  const under = TRICK_LIST[sliceAt(TRICK_SLICES, at)];
   return (
     <>
-      <Wheel at={at} />
+      <Wheel slices={TRICK_SLICES} at={at} label="The Trickster’s wheel" />
       <p className="gb-stakes">
         <b data-testid="wheel-entry">{TRICKS[under].name}</b>
       </p>

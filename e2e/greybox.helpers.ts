@@ -15,7 +15,7 @@ export interface GreyboxPhone {
 }
 
 /** The TV's line while it waits for the player whose turn it is. */
-const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard|make room|pick a card|keep the card|stop the reel)| won: (?=swap places|pull a lever)| rolled \d+: | is at the .* shop$| picks a free item$)/;
+const TURN = /^(.+?)(?: to roll(?: once more)?$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard|make room|pick a card|keep the card|stop the reel)| won: (?=swap places|pull a lever)| rolled \d+: | is at the (?:.* shop|market)$| picks a free item$)/;
 
 const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] as const;
 /** These can be for a rival of whoever moves, as a bet on credit can. */
@@ -157,7 +157,7 @@ export class Greybox {
   /** The road button that leads soonest to `target`, or to the star. */
   async road(page: Page, target?: SpaceId): Promise<Locator> {
     const board = this.tv.getByTestId('board');
-    const state = { quarter: Number(await board.getAttribute('data-quarter')), bridgeReversed: (await board.getAttribute('data-bridge')) === 'reversed', locked: [] };
+    const state = { quarter: Number(await board.getAttribute('data-quarter')), bridgeReversed: (await board.getAttribute('data-bridge')) === 'reversed', locked: [], effects: [] };
     const steps = distancesTo(state, target ?? (await this.tv.getByTestId('star').getAttribute('data-space'))!);
     const exits = await Promise.all([1, 2].map((n) => this.tv.getByTestId(`route-${n}`).getAttribute('data-exit')));
     return page.getByTestId(`way-${steps[exits[0]!] <= steps[exits[1]!] ? 1 : 2}`);

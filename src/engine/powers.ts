@@ -3,7 +3,7 @@ import { AUCTION_RULES } from '../shared/boss';
 import { DUEL_RULES } from '../shared/encounters';
 import { isPowerful, ITEM, ITEM_RULES, ITEMS, type ItemId } from '../shared/items';
 import { MATCH_RULES, pawnLetter } from '../shared/match';
-import type { Cause } from '../shared/turnEvents';
+import type { Cause, Mover } from '../shared/turnEvents';
 import { rule } from './foundation/errors';
 import { holds, takeOut, uniform, type Copy } from './foundation/inventory';
 import { available, post } from './foundation/ledger';
@@ -39,7 +39,7 @@ export function showRoll(play: Play, item: ItemId | null): void {
   turn.roll = turn.stepsLeft = stepsFor(turn.dice);
   const taken = drainOf(turn.dice);
   const lent = taken > 0 && teamOfPawn(drain!) === currentMove(play).team;
-  turn.events.push({ type: 'roll', face: face!, bonus, capped, total: turn.roll, item, ...(taken ? { taken } : {}), ...(lent ? { lent } : {}), ...(slowed ? { slowed } : {}) });
+  turn.events.push({ type: 'roll', face: face!, bonus, capped, total: turn.roll, item, ...(taken ? { taken } : {}), ...(lent ? { lent } : {}), ...(slowed ? { slowed } : {}), ...(turn.again === 'done' ? { again: true } : {}) });
 }
 
 /** Every way that a pawn's next roll could come out, without using an item. A Tripwire replaces the die with a 1, 2 or 3. */
@@ -288,7 +288,7 @@ export function signalStar(s: MatchState, play: Play, draw: () => number): void 
 }
 
 /** Moves pawns without walking. The pawn whose turn it is may buy a star it arrives on (Q150). */
-export function jump(play: Play, item: ItemId | null, moves: { pawn: number; to: SpaceId }[], later: number[], by?: 'boss' | 'trickster'): void {
+export function jump(play: Play, item: ItemId | null, moves: { pawn: number; to: SpaceId }[], later: number[], by?: Mover): void {
   const { turn, race } = play;
   const shown = warp(race, moves, later);
   turn.events.push({ type: 'warp', item, moves, path: [], ...(by ? { by } : {}) });

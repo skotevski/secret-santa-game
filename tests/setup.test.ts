@@ -328,16 +328,16 @@ describe('missing players', () => {
     const present = Table.lobby(4).toTurns();
     const t = Table.lobby(4).toTurns();
     const { turnId, activePlayerId } = t.pub.turn!;
-    expect(t.host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'player_is_back' });
+    expect(t.host({ type: 'rollFor', turnId, extra: false })).toEqual({ ok: false, error: 'player_is_back' });
     t.drop(activePlayerId);
     expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
     expect(t.pub).toMatchObject({ phase: 'awaitRoll', waitingFor: [activePlayerId], paused: false });
-    expect(t.host({ type: 'rollFor', turnId: turnId + 1 })).toEqual({ ok: false, error: 'stale' });
-    t.ok({ type: 'rollFor', turnId });
-    present.phone(activePlayerId, { type: 'roll', turnId });
+    expect(t.host({ type: 'rollFor', turnId: turnId + 1, extra: false })).toEqual({ ok: false, error: 'stale' });
+    t.ok({ type: 'rollFor', turnId, extra: false });
+    present.phone(activePlayerId, { type: 'roll', turnId, extra: false });
     expect(t.pub.turn!.events).toEqual(present.pub.turn!.events);
     expect(t.pub.teams).toEqual(present.pub.teams);
-    expect(t.host({ type: 'rollFor', turnId })).toEqual({ ok: false, error: 'wrong_phase' });
+    expect(t.host({ type: 'rollFor', turnId, extra: false })).toEqual({ ok: false, error: 'wrong_phase' });
   });
 
   /** Plays on until a player reaches the star. */
@@ -349,7 +349,7 @@ describe('missing players', () => {
         if (choice?.kind === 'star' && want(t)) return t;
         if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
         else if (choice) t.phone(choice.playerId, { type: 'answer', choiceId: t.me(choice.playerId).choice!.id, option: towardsStar(t.pub) });
-        else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+        else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId, extra: turn!.again });
       }
     }
     throw new Error('no star was reached');
@@ -413,7 +413,7 @@ describe('Q368: permission covers one decision', () => {
         }
         t.phone(choice.playerId, { type: 'answer', choiceId: t.choiceId, option: towardsStar(t.pub) });
       } else if (phase === 'scheduledGame') t.ok({ type: 'finishRound', round });
-      else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId });
+      else t.phone(turn!.activePlayerId, { type: phase === 'awaitRoll' ? 'roll' : 'endTurn', turnId: turn!.turnId, extra: turn!.again });
     }
     throw new Error('no turn reached two stars');
   };

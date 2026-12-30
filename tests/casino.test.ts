@@ -17,10 +17,7 @@ import { atShop, ROSTERS, setUp, sides, Table } from './table';
 
 /** The Boss, the Trickster and Chance can upset anything. A test that sets `quiet.on` asks what the older rules say when none of them is near. */
 const quiet = vi.hoisted(() => ({ on: false }));
-vi.mock('../src/engine/upsets', async (real) => {
-  const { isUpset, toUpset } = await real<typeof import('../src/engine/upsets')>();
-  return { isUpset: (space: string) => !quiet.on && isUpset(space), toUpset: (space: string) => (quiet.on ? Infinity : toUpset(space)) };
-});
+vi.mock('../src/engine/upsets', async (real) => (await import('./quiet')).quietly(quiet, await real()));
 afterEach(() => void (quiet.on = false));
 
 const require = createRequire(import.meta.url);
@@ -230,7 +227,8 @@ describe('the casino road', () => {
 
   it('walks past with no coins, without asking', () => {
     const t = atFork({ cash: 0, face: 2 });
-    expect(types(t)).toEqual(['roll', 'casino shut', 'step', 'step', 'land']);
+    // The walk ends on an Event space (Stage 5E).
+    expect(types(t)).toEqual(['roll', 'casino shut', 'step', 'step', 'land', 'region']);
     expect(t.pub.choice).toBeNull();
     expect(t.play.visits).toBe(0);
     agrees(t);
@@ -1143,7 +1141,7 @@ describe('every decision at the casino', () => {
     t.show();
     for (const p of t.pub.players) if (p.id !== mover) expect(t.try(p.id, { type: 'answer', choiceId: id, option })).toEqual(no('not_your_choice'));
     expect(t.try(mover, { type: 'answer', choiceId: `${id}0`, option })).toEqual(no('stale'));
-    expect(t.try(mover, { type: 'roll', turnId: t.pub.turn!.turnId })).toEqual(no('wrong_phase'));
+    expect(t.try(mover, { type: 'roll', turnId: t.pub.turn!.turnId, extra: false })).toEqual(no('wrong_phase'));
     expect(t.try(mover, { type: 'endTurn', turnId: t.pub.turn!.turnId })).toEqual(no('wrong_phase'));
     expect(money(t)).toEqual(before);
     const press = { commandId: 'once', command: { type: 'answer', choiceId: id, option } };

@@ -1,4 +1,4 @@
-import { expect } from 'vitest';
+import { expect, onTestFinished } from 'vitest';
 import { towardsStar } from '../scripts/steer';
 import { stream } from '../src/engine/foundation/streams';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
@@ -6,6 +6,7 @@ import { choiceId as idOf, sceneNow } from '../src/engine/play';
 import type { Outcome } from '../src/shared/betting';
 import { cellAt, CHANCE_RULES } from '../src/shared/chance';
 import { exitsFrom, SPACES, START, STOPS, type SpaceId } from '../src/shared/board';
+import { FORTUNE_LIST, FORTUNES, type Fortune } from '../src/shared/fortune';
 import type { ShopId } from '../src/shared/items';
 import type { TurnEvent } from '../src/shared/turnEvents';
 
@@ -161,7 +162,7 @@ export class Table {
   }
   roll() {
     this.show();
-    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId });
+    this.phone(this.mover, { type: 'roll', turnId: this.pub.turn!.turnId, extra: this.pub.turn!.again });
   }
   answer(option: string) {
     this.show();
@@ -200,15 +201,16 @@ export function setUp({ at, face, star = 'p60', next = 't5', cash = 15, board = 
   return base.with((play, s) => {
     const { pawn } = base.pub.turn!;
     play.race.pawns[pawn] = at;
-    Object.assign(play.race.board, board);
+    Object.assign(play.race.board, { effects: [] }, board);
     Object.assign(play.race.star, { site: star, next, revealed: false, waiting: [] });
     play.price = 15;
     play.ledger.cash.fill(cash);
     // Duels, Solo challenges and the rest on the way here may have left something behind.
-    const { bags, bonus, drains, slowed, backwards, missShop } = play.inv;
+    const { bags, bonus, drains, slowed, backwards, missShop, shopChange } = play.inv;
     slowed.fill(false);
     backwards.fill(false);
     missShop.fill(false);
+    shopChange.fill(0);
     play.surge = null;
     play.bounty = null;
     bags.forEach((bag) => (bag.length = 0));
@@ -229,7 +231,7 @@ export const answersTo = (t: Table): string[] => {
 export const kinds = (events: TurnEvent[]) => events.map((e) => (e.type === 'star' ? `star ${e.result}` : e.type));
 
 /** Some space that leads to this one on the opening board. */
-export const into = (space: SpaceId): SpaceId => SPACES.find((s) => exitsFrom({ quarter: 0, bridgeReversed: false, locked: [] }, s).includes(space))!;
+export const into = (space: SpaceId): SpaceId => SPACES.find((s) => exitsFrom({ quarter: 0, bridgeReversed: false, locked: [], effects: [] }, s).includes(space))!;
 
 /** The moving pawn, its partner, and one rival team's two pawns with whoever decides for each. */
 export function sides(t: Table) {
@@ -251,6 +253,18 @@ export const draws = (t: Table, name: string, low: number, high: number) =>
       if (next >= low && next < high) return void (s.streams[name] = { value, draws: 0 });
     }
   });
+/** For the rest of this test the Lucky wheel mostly gives its extra roll, which takes a pawn further than anything else. */
+export const oftenAgain = () => {
+  const roll = FORTUNES.roll as { share: number };
+  const { share } = roll;
+  roll.share = 200;
+  onTestFinished(() => void (roll.share = share));
+};
+/** The next spin of the Lucky or Unlucky wheel stops here. */
+export const spinning = (t: Table, fortune: Fortune) => {
+  const before = FORTUNE_LIST.slice(0, FORTUNE_LIST.indexOf(fortune)).reduce((sum, f) => sum + FORTUNES[f].share, 0);
+  return draws(t, 'fortune', before / 100, (before + FORTUNES[fortune].share) / 100);
+};
 /** Rolls so that the pawn stands beside a shop with steps to go. The shelf holds exactly `shelf`. */
 export function atShop(shelf: [item: number, left: number | null][], { bag = [], mate = [], shop = 'westShop', face = 3, ...rest }: { bag?: number[]; mate?: number[]; shop?: ShopId; face?: number } & Partial<Parameters<typeof setUp>[0]> = {}) {
   const { from } = STOPS.find((x) => x.id === shop)!;

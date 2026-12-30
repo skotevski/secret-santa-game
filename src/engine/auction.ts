@@ -8,7 +8,7 @@ import { nextMove } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import { holdWindow, note, showFirst, teamName, teamOfPawn, type MatchState, type Play } from './play';
 import { drainOf, moveStars, nextDice, stepsFor } from './powers';
-import { mayGainSteps, shopAhead } from './worth';
+import { mayChangeRoll, shopAhead } from './worth';
 
 /**
  * The Boss Auction. Every team has one secret bid, and nothing that anybody outside the team can see may show that one
@@ -119,15 +119,29 @@ export function capMatters(play: Play, pawn: number): boolean {
   const { opening, totalRounds, turn } = play;
   const next = nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === pawn);
   if (!next) return false;
-  const costs = (more: number) =>
-    nextDice(play, pawn).some((roll) => {
-      const dice = { ...roll, bonus: roll.bonus + more };
-      const lent = dice.drain !== null && teamOfPawn(dice.drain) === next.team;
-      const worth = (slowed: boolean) => stepsFor({ ...dice, slowed }) + (lent ? drainOf({ ...dice, slowed }) : 0);
-      return worth(true) < worth(dice.slowed);
-    });
-  return costs(0) || (costs(Infinity) && mayGainSteps(play, next));
+  const costs = (more: number) => rollsWith(play, pawn, more).some((dice) => worthOf(pawn, { ...dice, slowed: true }) < worthOf(pawn, dice));
+  return costs(0) || (costs(Infinity) && mayChangeRoll(play, next).more);
 }
+
+/**
+ * Whether adding this to the pawn's next roll, or taking it off, could still change what the team gets out of it. Under
+ * a cap or at the least of one step it may not, unless something else can still change that roll.
+ */
+export function stepsMatter(play: Play, pawn: number, steps: number): boolean {
+  const { opening, totalRounds, turn } = play;
+  const next = nextMove(opening, totalRounds, turn.turnId, (m) => m.pawn === pawn);
+  if (!next) return false;
+  const differs = (more: number) => rollsWith(play, pawn, more).some((dice) => worthOf(pawn, { ...dice, bonus: dice.bonus + steps }) !== worthOf(pawn, dice));
+  const others = Array.from({ length: 12 }, (_, i) => i + 1);
+  if (differs(0)) return true;
+  const { more, less } = mayChangeRoll(play, next);
+  return (more && others.some(differs)) || (less && others.some((n) => differs(-n)));
+}
+
+/** Every way that the pawn's next roll could come out, with this much more on it. */
+const rollsWith = (play: Play, pawn: number, more: number) => nextDice(play, pawn).map((dice) => ({ ...dice, bonus: dice.bonus + more }));
+/** What a roll is worth to the pawn's team. Steps that go to its own other pawn aren't lost. */
+const worthOf = (pawn: number, dice: ReturnType<typeof nextDice>[number]): number => stepsFor(dice) + (dice.drain !== null && teamOfPawn(dice.drain) === teamOfPawn(pawn) ? drainOf(dice) : 0);
 
 function punish(s: MatchState, play: Play, team: number, penalty: Penalty): void {
   const { ledger, stars, inv, turn, opening, totalRounds } = play;

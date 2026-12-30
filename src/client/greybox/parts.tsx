@@ -123,7 +123,7 @@ export const introCards = (s: MatchPublicState) => [
   { title: 'Dare the casino', text: 'Its road is one step longer, and you have to bet there. Win big, or lose every coin your team has.' },
   { title: 'Take on a rival', text: 'A Duel space makes you challenge a rival team. A Solo space brings a challenge of your own.' },
   { title: 'Bet on the others', text: 'Not in a Duel or a challenge? You have ten seconds to bet team coins on who wins, if you like.' },
-  { title: 'Expect a surprise', text: 'The Boss deals hidden cards. The Trickster spins a wheel. At Chance, players stop reels that make two teams trade.' },
+  { title: 'Expect a surprise', text: 'Lucky, Unlucky and the Trickster spin a wheel. The Boss deals hidden cards. Chance makes two teams trade. Events change the board for a while.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

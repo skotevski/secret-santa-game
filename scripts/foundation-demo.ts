@@ -106,7 +106,7 @@ async function demo(dataDir: string) {
       // A reel of Chance takes a press at the right moment instead of an answer.
       if (me.choice?.kind === 'reel') await phone.send({ type: 'stopReel', reelId: me.choice.id, at: (await tv.view()).public.serverNow });
       else if (me.choice) await phone.send({ type: 'answer', choiceId: me.choice.id, option: towardsStar((await tv.view()).public) });
-      else await phone.send({ type: me.actions[0], turnId: turn!.turnId });
+      else await phone.send({ type: me.actions[0], turnId: turn!.turnId, extra: turn!.again });
     }
   }
 

@@ -4,7 +4,7 @@ import { BOSS_RULES, type BossCard, type Penalty } from '../shared/boss';
 import type { CasinoGame } from '../shared/casino';
 import type { Deal, Reel } from '../shared/chance';
 import type { Contest, EncounterStep, Side, Stake } from '../shared/encounters';
-import type { ItemId, ShopId } from '../shared/items';
+import type { Counter, ItemId } from '../shared/items';
 import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
 import { playbackMs, type TurnEvent } from '../shared/turnEvents';
 import type { PlayerId } from '../shared/types';
@@ -33,7 +33,7 @@ export type Pending =
   | { kind: 'lever'; lever: LeverId }
   | { kind: 'route'; from: SpaceId; options: SpaceId[]; detour: number | null }
   | { kind: 'walk' }
-  | { kind: 'shop'; shop: ShopId }
+  | { kind: 'shop'; shop: Counter }
   | { kind: 'item'; items: ItemId[] }
   | { kind: 'defend'; attack: Attack }
   /** At the casino. What it is about is in `Play.visit`. */
@@ -210,6 +210,8 @@ export interface Turn {
   reverse: boolean;
   /** The Trickster turned this roll around. Unlike Reverse Gear, it goes on where the pawn's own path ends. */
   backwards: boolean;
+  /** The extra roll that the Lucky wheel can give once a turn (Q390 A): not given, waiting to be rolled, or used. */
+  again: null | 'due' | 'done';
   /** The shop beside the next step has been dealt with. */
   shopped: boolean;
   todo: Todo[];
@@ -392,6 +394,7 @@ export const newTurn = (turnId: number, before: BoardScene): Turn => ({
   walking: false,
   reverse: false,
   backwards: false,
+  again: null,
   shopped: false,
   todo: [],
   sends: {},

@@ -17,7 +17,7 @@ export type Place = Partial<Parameters<typeof setUp>[0]> & {
   change?: (play: Table['play'], t: { pawn: number; team: number; teams: number[] }) => void;
 };
 
-/** Everyone waits on a space that does nothing and leads to another one, far from the star and everything else. */
+/** Everyone waits here, far from the star and everything else. */
 export const QUIET: SpaceId = 'p39';
 
 /** The team that moves lands on this space, and everything is as `place` says. Pawns in `bags` count from the moving one: 0 and 1 are its team's. */
@@ -88,7 +88,7 @@ export const nextDraws = (t: Table, name: string, ...ranges: [number, number][])
     }
   });
 
-/** Plays the whole turn after this one with nothing happening in it. */
+/** Plays the whole turn after this one, with nothing in it but 3 coins for a Blue space. Then the pawns are put back. */
 export function quietTurn(t: Table): Table {
   t.show();
   if (t.pub.phase === 'handoff') t.step();
@@ -96,6 +96,9 @@ export function quietTurn(t: Table): Table {
   const next = t.with((play, s) => {
     play.race.pawns.fill(QUIET);
     play.race.trails = play.race.trails.map(() => [QUIET]);
+    const { pawn } = moveAt(play.opening, play.turn.turnId);
+    play.race.pawns[pawn] = 'p46';
+    play.race.trails[pawn] = ['p46'];
     play.race.star.waiting = [];
     s.streams.dice = { value: valueFor(1, 6), draws: 0 };
     play.turn.before = sceneNow(play);
@@ -103,5 +106,10 @@ export function quietTurn(t: Table): Table {
   next.keepBetting = true;
   next.roll();
   next.show();
-  return next;
+  const back = next.with((play) => {
+    play.race.pawns.fill(QUIET);
+    play.race.trails = play.race.trails.map(() => [QUIET]);
+  });
+  back.keepBetting = true;
+  return back;
 }

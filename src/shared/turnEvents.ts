@@ -4,7 +4,9 @@ import type { BossCard, OpenCard, Penalty, Toss } from './boss';
 import type { CasinoGame } from './casino';
 import type { Deal, Exchange, ReelName } from './chance';
 import type { Contest, Side, StakeKind } from './encounters';
-import type { ItemId, ShopId } from './items';
+import type { Fortune, Luck, WhyNot } from './fortune';
+import type { Counter, ItemId } from './items';
+import type { LastingEvent, Region, RegionEffect, RegionEvent } from './regions';
 import type { Trick } from './trickster';
 import type { PlayerId } from './types';
 
@@ -17,9 +19,10 @@ export type TurnEvent =
   /**
    * `total` is the steps to walk: the die, plus `bonus`, no more than three if `capped`. `item` changed an earlier roll.
    * `taken` steps are already off it, because a rival won them in a Duel, or `lent` to the team's own other pawn. `slowed`
-   * says the cap comes from a Boss Auction, which leaves the die as it fell.
+   * says the cap comes from a Boss Auction or the Unlucky wheel, which leaves the die as it fell. `again` is the extra
+   * roll that the Lucky wheel gave.
    */
-  | { type: 'roll'; face: number; bonus: number; capped: boolean; total: number; item: ItemId | null; taken?: number; lent?: boolean; slowed?: boolean }
+  | { type: 'roll'; face: number; bonus: number; capped: boolean; total: number; item: ItemId | null; taken?: number; lent?: boolean; slowed?: boolean; again?: boolean }
   | { type: 'route'; to: SpaceId }
   | { type: 'step'; to: SpaceId }
   /** One step backwards with Reverse Gear, or because of the Trickster. */
@@ -40,7 +43,7 @@ export type TurnEvent =
   /** The queued star came into view. */
   | { type: 'preview'; site: SpaceId }
   /** Passing a shop. `open` is false when there is nothing the team can buy, or when it has to miss this one (`missed`). */
-  | { type: 'shop'; shop: ShopId; open: boolean; missed?: boolean }
+  | { type: 'shop'; shop: Counter; open: boolean; missed?: boolean }
   | { type: 'buy'; item: ItemId; price: number }
   /** A free item. Named only if it is a powerful one. */
   | { type: 'gain'; item: ItemId | null }
@@ -58,7 +61,7 @@ export type TurnEvent =
   /** An item changed bags. Named only if it is a powerful one. */
   | { type: 'snatch'; from: number; to: number; item: ItemId | null }
   /** Pawns moved without walking. `path` is how a Gust pushed one back. Without an item, a Duel was won, or `by` says whose doing it was. */
-  | { type: 'warp'; item: ItemId | null; moves: { pawn: number; to: SpaceId }[]; path: SpaceId[]; by?: 'boss' | 'trickster' }
+  | { type: 'warp'; item: ItemId | null; moves: { pawn: number; to: SpaceId }[]; path: SpaceId[]; by?: Mover }
   /** The star that is for sale moved. */
   | { type: 'signal'; site: SpaceId }
   /** Going into the casino, coming out, or having to walk past because there is nothing to bet with. */
@@ -104,7 +107,7 @@ export type TurnEvent =
   | { type: 'drain'; from: number; to: number }
   /** They have: `steps` of them now wait for the next roll of pawn `to`. */
   | { type: 'drained'; from: number; to: number; steps: number }
-  /** Something good that waits for this pawn's next roll. */
+  /** What waits for this pawn's next roll. Below zero, it takes steps off. */
   | { type: 'steps'; pawn: number; steps: number }
   /** The Boss dealt this many hidden cards. */
   | { type: 'boss'; cards: number }
@@ -144,10 +147,26 @@ export type TurnEvent =
   /** What the two teams really exchange, if that isn't what the reel said, or null if nothing is possible. */
   | { type: 'exchange'; deal: Deal; got: Exchange | null }
   /** It had nothing to work on. */
-  | { type: 'fizzle'; card: BossCard };
+  | { type: 'fizzle'; card: BossCard }
+  /** Where a Lucky or Unlucky wheel stopped. With `why` that can't happen, so coins change hands instead (Q391 A). */
+  | { type: 'fortune'; luck: Luck; spun: Fortune; why: WhyNot | null }
+  /** Everything at this team's next shop costs this much more or less. 0 means that two opposite changes cancelled out. */
+  | { type: 'shopChange'; team: number; coins: number }
+  /**
+   * Which Event it was. If the wheel first stopped on one that can't matter any more, `spun` is that one. Without `got`
+   * none of the region's could. `effect` is what runs from now on, and `dropped` what it pushed out.
+   */
+  | { type: 'region'; region: Region; spun: RegionEvent; got: RegionEvent | null; effect: RegionEffect | null; dropped: LastingEvent | null }
+  /** Everyone on the platform has these steps waiting for the next roll. */
+  | { type: 'boosted'; pawns: number[]; steps: number }
+  /** A toll or the path trap, with what the team really paid. The trap is gone after it. `to` is the team that gets it, or the bank. */
+  | { type: 'charge'; kind: 'toll' | 'trap'; team: number; to: number | null; coins: number };
+
+/** Whose doing it is that pawns move without walking. */
+export type Mover = 'boss' | 'trickster' | 'walkway';
 
 /** What moved coins or stars: an item, a contest or a space. */
-export type Cause = ItemId | 'duel' | 'solo' | 'boss' | 'bounty' | 'auction' | 'trickster' | 'chance';
+export type Cause = ItemId | 'duel' | 'solo' | 'boss' | 'bounty' | 'auction' | 'trickster' | 'chance' | Luck | 'event';
 
 /** How long an event stays on screen. The rules use it too, so the end-of-turn countdown starts once the pawn has stopped. */
 export function eventMs(event: TurnEvent): number {
@@ -220,6 +239,9 @@ export function eventMs(event: TurnEvent): number {
     case 'auction':
     case 'reel':
       return 1800;
+    case 'boosted':
+    case 'charge':
+    case 'shopChange':
     case 'nominated':
     case 'slowed':
     case 'missShop':
@@ -240,6 +262,11 @@ export function eventMs(event: TurnEvent): number {
     case 'trickster':
       // The wheel has to turn before it stops, and once more if it lands on something impossible.
       return event.got === event.spun ? 4000 : 5200;
+    case 'fortune':
+      // What can't happen needs a moment longer, to say why.
+      return event.why === null ? 4000 : 5600;
+    case 'region':
+      return event.got === event.spun ? 4400 : 5600;
     case 'bids':
       return 2000 + 200 * event.bids.length;
     case 'tosses':
@@ -257,3 +284,8 @@ export const SETTLE_MS = 250;
 
 /** How long a screen needs to show all of these, and nothing if there are none. */
 export const playbackMs = (events: readonly TurnEvent[]): number => (events.length ? events.reduce((ms, e) => ms + eventMs(e), SETTLE_MS) : 0);
+
+/** How far through a regional Event the first one is settled, and the one that really happens, if that is another. */
+export const EVENT_STOPS = { once: 0.45, again: 0.35, second: 0.7 };
+/** Whether an Event has been settled as far as the screens have come. */
+export const eventSettled = ({ spun, got }: Extract<TurnEvent, { type: 'region' }>, progress: number): boolean => progress >= (got === spun ? EVENT_STOPS.once : EVENT_STOPS.second);

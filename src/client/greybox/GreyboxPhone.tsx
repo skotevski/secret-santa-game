@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Socket } from 'socket.io-client';
 import { MATCH_RULES, pawnLetter, type MatchPlayerCommand, type MatchPrivateState, type MatchPublicState, type Quality } from '../../shared/match';
-import { kindOf, KINDS, START, type SpaceId } from '../../shared/board';
+import { kindNow, KINDS, START, type BoardState, type SpaceId } from '../../shared/board';
 import type { TurnEvent } from '../../shared/turnEvents';
 import type { CommandResult } from '../../shared/types';
 import { engine, PhoneMuteToggle, sfx } from '../audio';
@@ -14,12 +14,13 @@ import './greybox.css';
 import { Decision, PhoneBoard } from './board/PhoneBoard';
 import { isBetEvent, PhoneBetEvent, PhoneBetting } from './Betting';
 import { ownPart, PhoneAuction } from './Boss';
-import { shownItems, shownTotals, usePlayback, type Playback } from './board/playback';
+import { shownItems, shownPrices, shownTotals, usePlayback, type Playback } from './board/playback';
+import { RunningEvents } from './Fortunes';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 import { Bags, ForMate, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
 import { StopReel, useMatchClock } from './Wheels';
-import { decisionWords, detailText, leftText, liveText, pawnName, rollText, signless, threatText } from './words';
+import { coinsText, decisionWords, detailText, leftText, liveText, pawnName, rollText, signless, threatText } from './words';
 
 export function GreyboxPhone({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
@@ -196,7 +197,7 @@ function Player({
   const open = me.usable.some((u) => u.uid === using) ? using : null;
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
+  const needed = can('roll') ? `roll${turn!.turnId}${turn!.again ? '/extra' : ''}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -312,11 +313,11 @@ function Player({
         if (can('roll'))
           return (
             <div data-testid="your-turn">
-              <p className="your-turn-title">Your turn!</p>
-              <p className="muted">
-                Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.
+              <p className="your-turn-title">{turn!.again ? 'Roll again!' : 'Your turn!'}</p>
+              <p className="muted" data-testid="roll-note">
+                {turn!.again && 'The Lucky wheel gives you one more roll. It is a plain one: no item can change it. '}Move pawn {pawnLetter(turn!.pawn)}, now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space, s.board!)}.
               </p>
-              {big('Roll', { type: 'roll', turnId: turn!.turnId }, 'roll')}
+              {big('Roll', { type: 'roll', turnId: turn!.turnId, extra: turn!.again }, 'roll')}
               <UsableItems me={me} disabled={disabled} onPick={setUsing} />
             </div>
           );
@@ -350,7 +351,7 @@ function Player({
           return (
             <>
               <p className="big">Your move is done</p>
-              <p className="muted">Pawn {pawnLetter(turn!.pawn)} is now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space)}.</p>
+              <p className="muted">Pawn {pawnLetter(turn!.pawn)} is now on {spaceName(s.teams[turn!.team].pawns.find((p) => p.id === turn!.pawn)!.space, s.board!)}.</p>
               {big(`End turn${secs !== null ? ` (${Math.min(secs, MATCH_RULES.handoffMs / 1000)})` : ''}`, { type: 'endTurn', turnId: turn!.turnId }, 'end-turn')}
             </>
           );
@@ -420,7 +421,7 @@ function Player({
       {s.round > 0 && s.phase !== 'finished' && (
         <>
           <PhoneBoard s={s} me={me} scene={play.scene} getSocket={getSocket} />
-          <Bags s={s} me={me} disabled={disabled} act={act} />
+          <Bags s={s} me={me} play={play} disabled={disabled} act={act} />
           <MyTeam s={s} me={me} play={play} />
           <Shops s={s} />
           <details className="gb-card">
@@ -436,7 +437,10 @@ function Player({
 const lastRoll = (events: TurnEvent[]) => events.flatMap((e) => (e.type === 'roll' ? [e] : [])).at(-1);
 
 /** Where a pawn is, in words that match the board's legend. */
-const spaceName = (space: SpaceId) => (space === START ? 'Start' : `${/^[aeiou]/i.test(KINDS[kindOf(space)].name) ? 'an' : 'a'} ${KINDS[kindOf(space)].name} space`);
+const spaceName = (space: SpaceId, board: BoardState) => {
+  const { name } = KINDS[kindNow(board, space)];
+  return space === START ? 'Start' : `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name} space`;
+};
 
 function gameText(s: MatchPublicState, me: MatchPrivateState): string {
   const game = s.game!;
@@ -466,12 +470,13 @@ function Waiting({ s, me, text, more = [] }: { s: MatchPublicState; me: MatchPri
 function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; play: Playback }) {
   const { scene } = play;
   const team = s.teams[me.team!];
+  const prices = shownPrices(s, play, me.team!);
   return (
     <section className="gb-card" data-testid="team-info">
       <ul className="gb-pawns">
         {team.pawns.map((p) => (
           <li key={p.id} data-testid={`my-pawn-${pawnLetter(p.id)}`}>
-            <TeamMark team={team} pawn={p.id} /> {spaceName(scene.pawns[p.id])}
+            <TeamMark team={team} pawn={p.id} /> {spaceName(scene.pawns[p.id], scene.board)}
             {me.pawns.includes(p.id) && <b className="gb-yours">Yours</b>}
           </li>
         ))}
@@ -486,6 +491,12 @@ function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; p
         </p>
       )}
       {team.missesShop && <p>Your team has to miss its next shop.</p>}
+      {prices !== 0 && (
+        <p data-testid="phone-prices">
+          Everything costs your team {coinsText(Math.abs(prices))} {prices < 0 ? 'less' : 'more'} at its next shop{team.missesShop ? ' after that' : ''}.
+        </p>
+      )}
+      <RunningEvents s={s} effects={scene.board.effects} explain />
       <ol className="gb-mini-order">
         {s.order.map((t) => {
           const { coins, stars } = shownTotals(play, t);

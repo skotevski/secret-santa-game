@@ -1154,7 +1154,7 @@ describe('at every decision', () => {
     for (const bad of ['', 'spin/1', 'raise/999', 'pick/7', 'swap/99999', 'pull/moon', `${option}/1`, undefined, null, 5]) expect(t.try(by, { type: 'answer', choiceId: id, option: bad })).toMatchObject({ ok: false });
     expect(t.try(by, { type: 'answer', choiceId: 'x', option })).toEqual(no('stale'));
     // The host has no say in it, and time never answers for anyone.
-    for (const command of [{ type: 'answer', choiceId: id, option }, { type: 'rollFor', turnId: t.pub.turn!.turnId }, { type: 'letTeammateAnswer', decisionId: t.m.decisionId }]) expect(t.m.hostCommand({ commandId: JSON.stringify(command), command }, t.m.clock)).toMatchObject({ ok: false });
+    for (const command of [{ type: 'answer', choiceId: id, option }, { type: 'rollFor', turnId: t.pub.turn!.turnId, extra: false }, { type: 'letTeammateAnswer', decisionId: t.m.decisionId }]) expect(t.m.hostCommand({ commandId: JSON.stringify(command), command }, t.m.clock)).toMatchObject({ ok: false });
     expect(t.m.tick(t.m.clock + 3_600_000)).toBe(false);
     expect({ ...t.m.checkpoint(), clock: 0 }).toEqual({ ...before, clock: 0 });
     // A second press of the same button settles nothing twice.
