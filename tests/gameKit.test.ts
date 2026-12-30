@@ -123,8 +123,11 @@ describe('keeping answers on the laptop', () => {
     ['a type of another game inline', 'rules.test.ts', "export type X = import('../game-b/server').State;", 'may not import src/minigames/game-b/server'],
     ['the match', 'Phone.tsx', "import { post } from '../../engine/foundation/ledger'; console.log(post);", 'may not import src/engine/foundation/ledger'],
     ['another package', 'Phone.tsx', "import { io } from 'socket.io-client'; console.log(io);", 'may not import socket.io-client'],
-    ['the internet', 'Tv.tsx', "export const logo = 'https://example.com/logo.png';", 'has to work without the internet'],
-    ['a font from the internet', 'style.module.css', "@import url('https://example.com/font.css');", 'from the internet'],
+    ['the internet', 'Tv.tsx', "export const logo = 'https://example.com/logo.png';", 'uses https://example.com/logo.png, but the game has to work without the internet'],
+    ['an address in shared.ts', 'shared.ts', "export const logo = 'https://example.com/logo.png';", 'uses https://example.com/logo.png, but the game has to work without the internet'],
+    ['a font from the internet', 'style.module.css', "@import url('https://example.com/font.css');", 'uses https://example.com/font.css'],
+    ['a picture from the internet', 'style.module.css', '.x { background: image-set("https://example.com/a.png" 1x); }', 'uses https://example.com/a.png'],
+    ['an address without https', 'style.module.css', '.x { background: url(//example.com/a.png); }', 'may not import //example.com/a.png'],
     ['the rules as a picture', 'style.module.css', '.x { background: url(./server.ts); }', 'may not import src/minigames/game-a/server.ts'],
     ['the title in the rules', 'server.ts', "import card from './game'; export const x = card;", 'may not import src/minigames/game-a/game.ts'],
     ['the match in the rules', 'server.ts', "import { post } from '../../engine/foundation/ledger'; export const x = post;", 'may not import src/engine/foundation/ledger'],
@@ -137,8 +140,7 @@ describe('keeping answers on the laptop', () => {
   it.each(imports)('refuses %s', (_, file, code, message) => {
     const root = project('game-a', 'game-b');
     add(root, `game-a/${file}`, `\n${code}\n`);
-    expect(problem(() => findGames(root))).toContain(`src/minigames/game-a/${file}: ${message.startsWith('has') || message.startsWith('from') ? '' : message}`);
-    expect(problem(() => findGames(root))).toContain(message);
+    expect(problem(() => findGames(root))).toContain(`- src/minigames/game-a/${file}: ${message}`);
   });
 
   it('allows everything the guide allows', () => {

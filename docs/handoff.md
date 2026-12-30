@@ -1,10 +1,58 @@
-# Party board handoff · Q1–398
+# Party board handoff · Q1–403
 
-**Milestone 2 Stages 1 to 5D are merged. Stage 5E, Lucky, Unlucky and Regional Events, is built and awaits independent review.** With it, all 84 spaces do what the rules say. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--built-awaiting-review) is built and awaits independent review. It doesn't change matches yet. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 5E · Lucky, Unlucky and Regional Events · Built, awaiting review
+## Stage 6A · Minigame kit · Built, awaiting review
+
+Anyone can now make a minigame in a folder of its own, without editing a shared file. The [guide](game-kit.md) is all an author needs. The [plan](plans/stage-6a-minigame-architecture.md) has the design, the reasons and the next parts.
+
+**This is PR 1 of that plan, the kit.** Matches, saves and the original game work as before, and the rules version stays `greybox-18`. No real game exists yet.
+
+| Part | Where |
+| --- | --- |
+| What a game and the match agree on | [`contract.ts`](../src/minigame-kit/contract.ts) |
+| Starter game | [`template/`](../src/minigame-kit/template) |
+| Shared tests with pretend players | [`testing.ts`](../src/minigame-kit/testing.ts) |
+| Tests for secrets | [`secrets.ts`](../src/minigame-kit/secrets.ts) |
+| Finding games, fingerprints | [`games.ts`](../scripts/games.ts) |
+| Which file may import what | [`gameFiles.ts`](../scripts/gameFiles.ts) |
+| What really reaches phones, styles | [`gameScreens.ts`](../scripts/gameScreens.ts) |
+| Commands | `game:new`, `game:check`, `game:list` |
+| Tests | [`gameKit.test.ts`](../tests/gameKit.test.ts) |
+
+**Decisions**
+
+- **Q399 A** is Steve's: [touch first, motion tested separately](board-design.md#stage-6a--q399-to-q403).
+- **Q400 A, Q401 A and Q403 A** are Astra's, under Steve's delegation. Steve hasn't confirmed them and can overrule each one. The contract already allows for Q400 and Q401.
+- **Q402 is open for Steve:** how a tie counts in the spectator odds. It is needed before the first real game. The next unused number is Q404.
+
+**Also changed**
+
+- **Every build, test run and development server** looks for games first and stops if one has a mistake. So does `npm run typecheck`.
+- **The build stops** if any file from the laptop's side ends up in the files for phones. This covers the whole app, not only minigames.
+
+**Temporary.** A game can take 3 minutes at most. What the two screens are given may change in PR 2B.
+
+**Not tested.** Real phones, a TV, and two agents working at the same time.
+
+### Evidence for the kit
+
+| Kind | Result |
+| --- | --- |
+| **Kit tests** | A new game passes unchanged. Every mistake in the plan's tables is refused, and so are planted answers, 25 forbidden imports or pieces of code, and 16 broken versions of the starter game. |
+| **All unit and network tests** | 1,827 of 1,827, in two runs with nothing else running. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 110 of 111. The one that failed is the original game's Tap Frenzy test. |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+- **The browser tests ran in three parts at the same time,** each in its own copy with its own port, build and saves. Tap Frenzy and the pacing test ran alone afterwards. They ran on `40e0d2c`. A later fix to the import check left the built app exactly the same.
+- **Tap Frenzy** fails the same way without the kit: 9 of 10 runs on `main`, and 5 of 10 here. Blue gets 0 coins instead of 4.
+- **One earlier unit run had a timeout** in the shared-wallet test, while other checks ran beside it. Astra saw the same one in Stage 5E. The new tests aren't the cause: it took 3.3 and 3.6 seconds with them and 4.1 without. Its limit is 5 seconds, so a busy laptop can still trip it.
+
+**Next.** Astra reviews the kit, and Steve merges. PR 2A, rounds with real games on the laptop, needs its own go-ahead.
+
+## Stage 5E · Lucky, Unlucky and Regional Events · Merged, physical test outstanding
 
 The last 11 spaces work. Lucky and Unlucky spin a visible wheel. Three Event spaces change the board for a while, with new and closed roads, a toll, a trap and a market. The [reference](greybox-stage-5e/wheels-and-events.md) has every rule, share, fallback and safeguard, and an [audit of all 84 spaces](greybox-stage-5e/wheels-and-events.md#audit-of-all-84-spaces).
 
@@ -24,7 +72,7 @@ The last 11 spaces work. Lucky and Unlucky spin a visible wheel. Three Event spa
 | **Q397 A** | The wheel's price change works at the market too |
 | **Q398 A** | The market counts as the shop that a Boss penalty makes a team miss |
 
-No product question is open. The next one is Q399. Smaller choices [settled as engineering](board-design.md#stage-5e--q390-to-q398) are listed for Steve.
+Smaller choices [settled as engineering](board-design.md#stage-5e--q390-to-q398) are listed for Steve.
 
 **Temporary.** Nothing in this stage has a made-up result. The Events' chances and amounts are trial values.
 
@@ -44,6 +92,7 @@ No product question is open. The next one is Q399. Smaller choices [settled as e
 | --- | --- |
 | **Automated** | 1,716 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
 | **Browser** | 110 of 111 pass on commit `6c0786c`, in one run, one test at a time with nothing else running (39.3 minutes). The one that failed is the original game's Tap Frenzy test, which fails as often on `main`. Only documents changed after it. |
+| **Astra's own run** | On `05037df`: 1,716 unit and network tests, and 111 of 111 browser tests in 40.7 minutes, Tap Frenzy included. An earlier unit run had one timeout, which passed alone and in a full rerun. |
 | **Screens** | Checked in Chromium only, at 720p, 1080p and on a small phone, with ten long names. [Screenshots](greybox-stage-5e/wheels-and-events.md) |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
@@ -88,7 +137,7 @@ The saved match looks the same as before, so the rules version stays `greybox-18
 - **A crowded board.** Four Events, ten pawns and long names fit in a browser. A couch may say otherwise.
 - **Pace.** Expect a wheel or Event on about one turn in seven.
 
-**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) comes first. Every contest, the casino, Survival and the game after each round still need real results, and the finale is missing.
+**For Stage 6.** Every contest, the casino, Survival and the game after each round still need real results, and the finale is missing.
 
 
 ## Stage 5D · Boss, auction, Trickster and Chance · Merged, physical test outstanding
@@ -109,7 +158,7 @@ The last big encounters work in a real match. The Boss deals hidden cards. In a 
 | **Q388 A** | The auction clock stops only for a team with nobody connected |
 | **Q389 C** | Whether items can change hands never depends on what they are, because everyone would see it |
 
-No product question of this stage is open. Lucky, Unlucky and Event spaces still did nothing here. [Stage 5E](#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review) added them.
+No product question of this stage is open. Lucky, Unlucky and Event spaces still did nothing here. [Stage 5E](#stage-5e--lucky-unlucky-and-regional-events--merged-physical-test-outstanding) added them.
 
 **Temporary.** Only Survival's result is made up. Look at its real difficulty again in Stage 6.
 
@@ -176,7 +225,7 @@ What the new tests compare with something independent:
 - **A changed phone page** could pick among about six reel entries. [Why](greybox-stage-5d/spaces.md#limits)
 - **Late shops** may offer more that turns out useless.
 
-**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) comes first. Survival then needs a game that every team plays, where `simulateSurvival` is called now.
+**For Stage 6.** Survival needs a game that every team plays, where `simulateSurvival` is called now.
 
 ## Stage 5C · Spectator betting · Merged, physical test outstanding
 

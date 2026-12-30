@@ -140,7 +140,7 @@ e2e/            Playwright: 10-phone full match, recovery and host controls
 
 ## Adding a minigame
 
-`npm run minigame:new` copies a working example and `npm run minigame` tests a game without a board or phones. See [the minigame kit](docs/minigame-kit.md). The steps by hand:
+`npm run minigame:new` copies a working example and `npm run minigame` tests a game without a board or phones. See [the minigame kit](docs/minigame-kit.md). For the new party board, use [the game kit](docs/game-kit.md) instead. The steps by hand:
 
 1. Engine side: create `src/engine/minigames/<name>.ts` exporting a `MinigameDefinition` (see `types.ts`): `id`, `title`, `instructions`, `init`, `handleInput`, `hasSubmitted`, `isComplete`, `publicView`, `privateView`, and `finish` (returns `{ scores: { playerId: number | null }, lowerIsBetter?, details }`; `null` means the player didn't take part). Keep secrets out of `publicView`.
 2. Register it in `defaultRegistry()` in `src/engine/minigames/registry.ts`. Rounds cycle through registered games in order (`forRound`).

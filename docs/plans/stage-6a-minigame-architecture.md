@@ -70,7 +70,16 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 
 # The design
 
-**Status.** Steve approved this design work directly in Claude's session on 30 December 2026. **Nothing here is built.** The code was read at `6a2baa5`. New names and commands are proposals and marked as such. "Tried" means in a throwaway copy on the laptop on 30 December 2026, now outside the project.
+**Status.** Steve approved this design work directly in Claude's session on 30 December 2026. **When this was written, nothing here was built.** The code was read at `6a2baa5`. New names and commands are proposals and marked as such. "Tried" means in a throwaway copy on the laptop on 30 December 2026, now outside the project.
+
+> **Update, 30 December 2026: PR 1, the kit, is built in this same pull request.** Steve asked for that directly in Claude's session. The rest is still a proposal, and each part needs its own go-ahead. The text below is the agreed design, unchanged. To make a game, read the [guide](../game-kit.md).
+>
+> Built differently from the plan:
+>
+> - **`game:check -- <id> --since <commit>`** checks that a game's pull request changes only its own folder. The plan left open how.
+> - **The first check of imports** reads the paths in every file instead of following them from the entry files. So it also finds an import that only names a type, or that nothing uses. The second check still looks at the finished files.
+> - **What the two screens are given** is a first version until PR 2B connects them.
+> - **Checks of the reconnect snapshot, the public log and printed messages** wait for PR 2A and 2B, because no live round exists yet.
 
 ## The short version
 

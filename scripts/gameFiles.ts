@@ -60,8 +60,9 @@ export function checkFiles(root: string, folder: string): string[] {
     const say = (problem: string) => problems.push(`${folder}/${file}: ${problem}`);
     const text = withoutComments(readFileSync(path.join(root, folder, file), 'utf8'), file);
     for (const named of new Set(pathsIn(text, role))) {
-      if (/^(https?:)?\/\//.test(named)) say(`loads ${named} from the internet, but the game has to work without it`);
-      else if (!named.startsWith('.')) {
+      // Reported once, below.
+      if (/^https?:/.test(named)) continue;
+      if (!named.startsWith('.')) {
         if (!may.packages?.test(named)) say(`may not import ${named}`);
       } else {
         const target = path.posix.join(folder, path.posix.dirname(file), named.replace(/[?#].*$/, ''));
@@ -73,13 +74,13 @@ export function checkFiles(root: string, folder: string): string[] {
         else if (!may.kit.some((part) => target === `${KIT}/${part}`)) say(`may not import ${target}`);
       }
     }
-    if (role === 'style') continue;
-    if (/\bimport\s*\(\s*(?!["'`])/.test(text) || /\bimport\s*\(\s*`[^`]*\$\{/.test(text)) say('import(…) needs a fixed path');
-    if (role === 'screen') {
-      if (/\bimport\s*\.\s*meta\b/.test(text)) say('may not use import.meta. Import the file instead');
+    if (role !== 'test' && role !== 'bots') {
       const address = /https?:\/\/(?!www\.w3\.org\/)[^\s"'`<>)]*/.exec(text);
       if (address) say(`uses ${address[0]}, but the game has to work without the internet`);
     }
+    if (role === 'style') continue;
+    if (/\bimport\s*\(\s*(?!["'`])/.test(text) || /\bimport\s*\(\s*`[^`]*\$\{/.test(text)) say('import(…) needs a fixed path');
+    if (role === 'screen' && /\bimport\s*\.\s*meta\b/.test(text)) say('may not use import.meta. Import the file instead');
     if (role === 'rules' || role === 'shared' || role === 'card') {
       const { code } = transformSync(text, { loader: 'ts', logLevel: 'silent', sourcefile: `${folder}/${file}` });
       const banned = NOT_IN_RULES.exec(code.replace(/"(?:\\.|[^"\\\n])*"/g, '""'));

@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q398 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5D are merged, with physical testing of Stages 3 to 5D outstanding. Stage 5E, Lucky, Unlucky and Regional Events, is [built](handoff.md#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review) and awaits independent review.
+**Approved through Q399 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5E are merged, with physical testing of Stages 3 to 5E outstanding. The [minigame kit](handoff.md#stage-6a--minigame-kit--built-awaiting-review), the first part of Stage 6A, is built and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -367,7 +367,7 @@ Keep theme, art style details, individual designs and audio content for the crea
 
 ## Approved greybox stages
 
-**Steve approved the seven-stage plan and has authorised Stages 1 to 5E.** Stage 5 is split into 5A to 5E, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
+**Steve approved the seven-stage plan and has authorised Stages 1 to 5E, and the minigame kit of Stage 6A.** Stage 5 is split into 5A to 5E, and each part needs its own approval. Review the outcome together before each subsequent stage. Q341–344 define the milestone. Reuse the current laptop, TV and phone flows where they fit. Keep each stage playable as soon as the first turn works. Check privacy, timing, accessibility and recovery throughout.
 
 | Stage | What to demonstrate before moving on |
 | --- | --- |
@@ -379,8 +379,8 @@ Keep theme, art style details, individual designs and audio content for the crea
 | 5B · Duel and Solo · **Merged, physical test outstanding** | Resolve both with real stakes and choices, including debt and tickets from Duels. Use temporary outcomes where needed. |
 | 5C · Spectator betting · **Merged, physical test outstanding** | Check Q366 quotes, edits and payouts. Exercise Solo betting with two pairs and Duel betting with a third team in automated checks. |
 | 5D · Boss, auction, Trickster and Chance · **Merged, physical test outstanding** | Resolve each with real stakes and choices: hidden cards, secret team bids, the wheel and reels that players stop themselves. Keep lasting effects in sight, and recover every step. |
-| 5E · Lucky, Unlucky and Regional Events · **Built, awaiting independent review** | Finish the landing rules of the board. Spin both wheels, start, refresh, replace and end every Event, and keep temporary roads, tolls and prices the same in the rules, previews and on every screen. |
-| 6 · Playable contests and finale · **Needs the [motion decision](#motion-decision-before-stage-6) first** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
+| 5E · Lucky, Unlucky and Regional Events · **Merged, physical test outstanding** | Finish the landing rules of the board. Spin both wheels, start, refresh, replace and end every Event, and keep temporary roads, tolls and prices the same in the rules, previews and on every screen. |
+| 6 · Playable contests and finale · **Started with the [kit](plans/stage-6a-minigame-architecture.md#the-pull-requests), each part needs its own approval** | Integrate 3–5 original prototypes covering different skills, all-player and representative play. Test nominations, wait priority, team prizes, finale, Q365 awards and sudden death. Retain automated outcomes for development, list temporary contests and finish the starter guide. |
 | 7 · Rehearsal | Play ten rounds on the laptop, TV and four phones without manual fixes. Run the Q344 disruption checks separately. Verify private views, pause and resume, restored bets, no duplicate payouts, readable routes and timing from team selection to results. Record remaining risks before inviting friends. |
 
 The first friends’ session remains **Milestone 2A**. Use the rehearsal to prepare observation and feedback. Two teams leave no eligible spectator in a Duel. A ten-round session may provide little performance history, so include scripted cases with enough completed results to move the odds.
@@ -411,7 +411,9 @@ Until Stage 5D, 11 of the 84 spaces belonged to no stage and did nothing. Steve 
 
 ### Motion decision before Stage 6
 
-Q370 A keeps http joining until here. Stage 6 brings the first real minigames, so before it starts, bring Steve evidence and a recommendation on:
+**Decided: Q399 A.** The first games are for touch, on today's link. Motion is tested separately and stays in the plan. [Reasons](board-design.md#stage-6a--q399-to-q403) and [evidence](plans/pre-stage-6-motion.md).
+
+Q370 A kept http joining until here. These were the questions:
 
 - How guests should join for motion in the long run, and whether https is worth its cost.
 - Motion from several phones at the same time.
@@ -421,6 +423,6 @@ Q370 A keeps http joining until here. Stage 6 brings the first real minigames, s
 
 ## First assignment for the next agent
 
-Stage 5E is built. Read its [outcome and limits](handoff.md#stage-5e--lucky-unlucky-and-regional-events--built-awaiting-review), then wait for Steve to approve it and authorise the next stage. Before Stage 6, he also decides about [motion](#motion-decision-before-stage-6). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+The minigame kit is built. Read its [outcome and limits](handoff.md#stage-6a--minigame-kit--built-awaiting-review), then wait for Steve to merge it and authorise [PR 2A](plans/stage-6a-minigame-architecture.md#the-pull-requests). To make a game, read only the [guide](game-kit.md). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
-If evidence exposes a genuine product conflict, ask **Q399** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
+If evidence exposes a genuine product conflict, ask **Q404** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
