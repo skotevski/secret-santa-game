@@ -14,13 +14,16 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 | --- | --- |
 | What a game and the match agree on | [`contract.ts`](../src/minigame-kit/contract.ts) |
 | Starter game | [`template/`](../src/minigame-kit/template) |
-| Shared tests with pretend players | [`testing.ts`](../src/minigame-kit/testing.ts) |
+| Shared tests that play whole games | [`testing.ts`](../src/minigame-kit/testing.ts) |
 | Tests for secrets | [`secrets.ts`](../src/minigame-kit/secrets.ts) |
+| Computer players that try to win, and tests for them | [`players.ts`](../src/minigame-kit/players.ts), [`strategy.ts`](../src/minigame-kit/strategy.ts) |
 | Finding games, fingerprints | [`games.ts`](../scripts/games.ts) |
 | Which file may import what | [`gameFiles.ts`](../scripts/gameFiles.ts) |
 | What really reaches phones, styles | [`gameScreens.ts`](../scripts/gameScreens.ts) |
 | Commands | `game:new`, `game:check`, `game:list` |
 | Tests | [`gameKit.test.ts`](../tests/gameKit.test.ts) |
+
+**Computer players.** Steve wants to try each game alone with one phone against them. Astra passed this on. Every game now needs a strategy that tries to win with only what a person could see, and a test that shows it. This runs in the checks today. Playing against them on a phone comes with `game:play` in PR 2B.
 
 **Decisions**
 
@@ -41,14 +44,16 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 
 | Kind | Result |
 | --- | --- |
-| **Kit tests** | A new game passes unchanged. Every mistake in the plan's tables is refused, and so are planted answers, 25 forbidden imports or pieces of code, and 16 broken versions of the starter game. |
-| **All unit and network tests** | 1,827 of 1,827, in two runs with nothing else running. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Kit tests** | A new game passes unchanged. Every mistake in the plan's tables is refused, and so are planted answers, 29 forbidden imports or pieces of code, and 17 broken versions of the starter game. |
+| **All unit and network tests** | 1,843 of 1,843, in the last two full runs. The run before had one timeout, see below. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
 | **Browser** | 110 of 111. The one that failed is the original game's Tap Frenzy test. |
 | **Physical** | Nothing has been tested on real phones or a TV. |
 
-- **The browser tests ran in three parts at the same time,** each in its own copy with its own port, build and saves. Tap Frenzy and the pacing test ran alone afterwards. They ran on `40e0d2c`. A later fix to the import check left the built app exactly the same.
+- **The browser tests ran in three parts at the same time,** each in its own copy with its own port, build and saves. Tap Frenzy and the pacing test ran alone afterwards. They ran on `40e0d2c`. Later changes to the kit left the built app exactly the same.
 - **Tap Frenzy** fails the same way without the kit: 9 of 10 runs on `main`, and 5 of 10 here. Blue gets 0 coins instead of 4.
-- **One earlier unit run had a timeout** in the shared-wallet test, while other checks ran beside it. Astra saw the same one in Stage 5E. The new tests aren't the cause: it took 3.3 and 3.6 seconds with them and 4.1 without. Its limit is 5 seconds, so a busy laptop can still trip it.
+- **The shared-wallet test timed out in 2 full runs of this branch,** once with other checks beside it and once alone. Its limit is 5 seconds. Astra saw the same in Stage 5E. In two runs each, in turn, it took 3.4 and 3.7 seconds on `main` and 3.5 and 3.3 here, and everything passed. So the kit doesn't seem to slow it, but it can still fail on a busy laptop. The limit is unchanged.
+- **A mistake in the shared tests, found and fixed.** All their random numbers were the same, so a player who guessed always found the prize. The new comparison with weak players showed it. Real matches start each sequence differently and were never affected.
+- **Both example games of the plan** were tried outside the project with the new computer players. In 100 games each, they beat weak ones by 151 wins to 2 in Parcel Recall and 128 to 0 in Ribbon Run.
 
 **Next.** Astra reviews the kit, and Steve merges. PR 2A, rounds with real games on the laptop, needs its own go-ahead.
 

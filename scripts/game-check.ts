@@ -84,11 +84,17 @@ for (const { card, fingerprint } of chosen) {
     const passed = tests.filter((t) => t.status === 'passed');
     if (passed.length < tests.length) fail('tests', `${tests.length - passed.length} of ${tests.length} were skipped`);
     const secrets = passed.filter((t) => /^(secret|no secrets): /.test(t.fullName));
-    const own = passed.length - secrets.length;
+    const players = passed.filter((t) => /^(strategy|control|no control): /.test(t.fullName));
+    const own = passed.length - secrets.length - players.length;
     if (!own) fail('tests', 'rules.test.ts has no tests of its own');
     ok('tests', `${own} of your own`);
     if (!secrets.length) fail('secrets', 'rules.test.ts says nothing about secrets. Use secret(…) for everything hidden, or noSecrets(…)');
     ok('secrets', secrets.every((t) => t.fullName.startsWith('no secrets')) ? secrets.map((t) => t.fullName).join(', ') : `${secrets.length} checks of who may see what`);
+    const examples = players.filter((t) => t.fullName.startsWith('strategy')).length;
+    const control = players.filter((t) => !t.fullName.startsWith('strategy')).map((t) => t.fullName);
+    if (!examples) fail('players', 'rules.test.ts doesn’t show how the computer players try to win. Use strategy(…)');
+    if (!control.length) fail('players', 'compare the computer players with a weak one. Use beatsWeak(…), or noWeakControl(…) if no strategy can be better');
+    ok('players', `${examples} checks of what they do, ${control.join(', ')}`);
   } finally {
     rmSync(reports, { recursive: true, force: true });
   }
@@ -96,7 +102,7 @@ for (const { card, fingerprint } of chosen) {
   try {
     const load = async (file: string) => (await import(pathToFileURL(path.join(root, folder, file)).href)).default;
     const r = checkGame({ card, rules: await load('server.ts'), bot: await load('bots.ts') } satisfies TestGame);
-    ok('rules', `${r.games} games with ${r.sizes[0]} to ${r.sizes.at(-1)} players. Usually ${r.usualSeconds} s, ${r.ties} ties, ${r.withoutWinner} without a winner, views up to ${(r.largestView / 1024).toFixed(1)} KB`);
+    ok('rules', `${r.games} games with ${r.sizes[0]} to ${r.sizes.at(-1)} players. Of ${r.ordinary} with everyone there, ${r.ties} tied and ${r.withoutWinner} had no winner. Usually ${r.usualSeconds} s, views up to ${(r.largestView / 1024).toFixed(1)} KB`);
   } catch (err) {
     fail('rules', (err as Error).message);
   }

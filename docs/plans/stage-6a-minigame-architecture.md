@@ -79,7 +79,14 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 > - **`game:check -- <id> --since <commit>`** checks that a game's pull request changes only its own folder. The plan left open how.
 > - **The first check of imports** reads the paths in every file instead of following them from the entry files. So it also finds an import that only names a type, or that nothing uses. The second check still looks at the finished files.
 > - **What the two screens are given** is a first version until PR 2B connects them.
+> - **Computer players try to win.** Astra passed this on as Steve's wish [on the pull request](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8228331463). They see only their own phone, the TV, the time and their own memory. So `bots.ts` may no longer import the rules, which the table below still allows.
 > - **Checks of the reconnect snapshot, the public log and printed messages** wait for PR 2A and 2B, because no live round exists yet.
+>
+> **Added to PR 2B, from the same comment:** with `game:play`, one person chooses a seat, scans once, plays against computer players, sees the result and can play again without touching the computer players. In a game with one player per team, the chosen seat is the one that plays. Several people must be able to play too. Three limits:
+>
+> - A computer player forgets what it saw if the laptop restarts in the middle of a game. That is fine for trying a game alone, where the game starts again.
+> - Dragging, as in Ribbon Run, needs PR 4. Until then `game:play` can only run games with single answers.
+> - Computer players can't talk. Games that need it still need a second person.
 
 ## The short version
 

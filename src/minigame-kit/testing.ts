@@ -1,14 +1,15 @@
 import { stream } from '../engine/foundation/streams';
 import type { Bot, Format, GameCard, GameRules, Outcome } from './contract';
+import { computerPlayer } from './players';
 
 /**
- * Plays a game with pretend players and checks what every game has to get right. It follows the order of messages
+ * Plays a game with computer players and checks what every game has to get right. It follows the order of messages
  * and deadlines that the Stage 6A plan sets for real matches. Never part of a build.
  */
 export interface TestGame {
   card: GameCard;
   rules: GameRules<any, any, any, any>;
-  bot: Bot<any>;
+  bot: Bot<any, any>;
 }
 
 /** Team sizes for 3 to 10 people, with a trio as well at 7 and 9. */
@@ -28,8 +29,14 @@ function must(ok: unknown, problem: string): asserts ok {
   if (!ok) throw new GameProblem(problem);
 }
 
-/** The same generator as in a match. */
-export const draws = (seed: number, name = 'test'): (() => number) => stream({}, name, seed);
+/** The same generator as in a match. Another name or seed starts somewhere else, so no player's luck follows the game's. */
+export function draws(seed: number, name = 'test'): () => number {
+  let start = 2166136261;
+  for (const c of `${name}/${seed}`) start = Math.imul(start ^ c.charCodeAt(0), 16777619);
+  start = Math.imul(start ^ (start >>> 16), 2246822507);
+  start = Math.imul(start ^ (start >>> 13), 3266489909);
+  return stream({}, name, start ^ (start >>> 16));
+}
 
 /** True if nothing is lost when it is saved and read again. */
 export function isPlain(value: unknown): boolean {
@@ -91,6 +98,8 @@ export interface Played {
   largestView: number;
   /** Everything any screen got, to compare two games. */
   trace: string;
+  /** What each computer player saw and did. */
+  seats: Record<string, { t: number; phone: unknown; tv: unknown; move: unknown }[]>;
 }
 
 /** Plays one game to the end and throws a `GameProblem` if it breaks a rule that every game has to follow. */
@@ -98,10 +107,26 @@ export function playGame(
   { card, rules, bot }: TestGame,
   sides: string[][],
   seed: number,
-  { absence, practice = false, saved = false, junk = false }: { absence?: Absence; practice?: boolean; /** Save and read the state after every step. */ saved?: boolean; junk?: boolean } = {},
+  {
+    absence,
+    practice = false,
+    saved = false,
+    junk = false,
+    bots = {},
+  }: {
+    absence?: Absence;
+    practice?: boolean;
+    /** Save and read the state after every step. */
+    saved?: boolean;
+    junk?: boolean;
+    /** Other players for some seats: a weaker strategy, or a script that stands for one or more people. */
+    bots?: Record<string, Bot<any, any>>;
+  } = {},
 ): Played {
   const players = sides.flat();
-  const botDraw = draws(seed, 'bots');
+  const delay = draws(seed, 'delay');
+  const seats: Played['seats'] = Object.fromEntries(players.map((p) => [p, []]));
+  const play = Object.fromEntries(players.map((p) => [p, computerPlayer(bots[p] ?? bot, p, draws(seed, `player ${p}`))]));
   const gameDraw = draws(seed, 'game');
   const end = card.seconds * 1_000;
   const trace: string[] = [];
@@ -172,14 +197,16 @@ export function playGame(
       if (absence?.players.includes(player) && t >= absence.from && (absence.back === undefined || t < absence.back)) continue;
       if (finished()) break;
       const view = show('phoneView', ask('phoneView', () => rules.phoneView(state, player, t)));
-      const data = bot(reload(view), { t, me: player, draw: botDraw });
-      if (data === null || data === undefined) continue;
+      const tv = ask('tvView', () => rules.tvView(state, t));
+      const data = play[player](t, view, tv);
+      seats[player].push(reload({ t, phone: view, tv, move: data }));
+      if (data === null) continue;
       if (junk) {
         for (const value of JUNK) must(!send(player, value, t), `the move ${JSON.stringify(value) ?? 'undefined'} makes no sense, but input accepted it. A real move should be an object with a name in it, like { door: 2 }`);
         junk = false;
       }
       // Moves reach the laptop a little after they were made, but always in order.
-      const at = Math.max((lastAt[player] ?? -1) + 1, t - Math.floor(botDraw() * TICK_MS));
+      const at = Math.max((lastAt[player] ?? -1) + 1, t - Math.floor(delay() * TICK_MS));
       lastAt[player] = at;
       if (send(player, data, at)) {
         accepted++;
@@ -198,11 +225,12 @@ export function playGame(
       break;
     }
   }
-  const nobodyToWaitFor = absence ? absence.gone !== undefined && end >= absence.gone : accepted > 0;
+  // Someone put into a seat for one test may sit still on purpose.
+  const nobodyToWaitFor = absence ? absence.gone !== undefined && end >= absence.gone : accepted > 0 && !Object.keys(bots).length;
   if (nobodyToWaitFor && !finished() && nextAt() === null && end - movedAt >= STALL_MS)
     throw new GameProblem(absence ? `the host went on without ${absence.players.join(', ')}, but the game still waited for them until its time was up` : 'everyone had made their moves and nothing more was due, but the game waited until its time was up');
   settle(end + LATE_MS, true);
-  must(accepted > 0 || refused === 0, `every move of the pretend players was refused (${refused} moves). Check bots.ts`);
+  must(accepted > 0 || refused === 0, `every move of the computer players was refused (${refused} moves). Check bots.ts`);
   const outcome = ask('outcome', () => rules.outcome(state));
   checkOutcome(outcome, sides);
   trace.push(JSON.stringify(outcome));
@@ -212,14 +240,25 @@ export function playGame(
     const { scores } = rules.outcome(ask('away', () => rules.away(state, player, true, endedAt)));
     must(scores[player] === outcome.scores[player], `away took back what ${player} had already done: the score went from ${outcome.scores[player]} to ${scores[player]}`);
   }
-  return { outcome, endedAt, accepted, largestView, trace: trace.join('\n') };
+  return { outcome, endedAt, accepted, largestView, trace: trace.join('\n'), seats };
+}
+
+/** Plays every seat again alone, with nothing but its own screens. It must do the same, or it knew something else. */
+function checkSeats(bot: Bot<any, any>, { seats }: Played, seed: number): void {
+  for (const [player, moments] of Object.entries(seats)) {
+    const play = computerPlayer(bot, player, draws(seed, `player ${player}`));
+    for (const { t, phone, tv, move } of moments)
+      must(JSON.stringify(play(t, phone, tv)) === JSON.stringify(move), `the computer player ${player} moved differently when it was alone with its own screens. Keep its memory inside the function in bots.ts, where no other player and no earlier game can reach it`);
+  }
 }
 
 export interface Report {
   games: number;
+  /** Games with everyone there. The next three numbers are only about these. */
+  ordinary: number;
   ties: number;
   withoutWinner: number;
-  /** Middle value of the ordinary games. */
+  /** Middle value. */
   usualSeconds: number;
   largestView: number;
   /** Numbers of people it was played with. */
@@ -229,7 +268,7 @@ export interface Report {
 /** Every format and every allowed group: everyone there, nobody moving, and people leaving and coming back. */
 export function checkGame(game: TestGame, seeds = 3): Report {
   const { card } = game;
-  const report: Report = { games: 0, ties: 0, withoutWinner: 0, usualSeconds: 0, largestView: 0, sizes: [] };
+  const report: Report = { games: 0, ordinary: 0, ties: 0, withoutWinner: 0, usualSeconds: 0, largestView: 0, sizes: [] };
   const lengths: number[] = [];
   let moves = 0;
   const play = (sides: string[][], seed: number, options: Parameters<typeof playGame>[3], what: string): Played => {
@@ -255,6 +294,11 @@ export function checkGame(game: TestGame, seeds = 3): Report {
         const sides = sidesFor(format, teams, draws(seed, 'sides'));
         const players = sides.flat();
         const usual = play(sides, seed, { junk: true }, format);
+        try {
+          checkSeats(game.bot, usual, seed);
+        } catch (err) {
+          throw new GameProblem(`${(err as Error).message}\n  (${format}, seed ${seed})`);
+        }
         // The same game again, without nonsense in between and with a restart after every step.
         const again = play(sides, seed, { saved: true }, `${format}, restored after every step`);
         must(usual.trace === again.trace, `the same seed gave a different game. Use draw and the times you are given, never Math.random or Date\n  (${format}, seed ${seed})`);
@@ -267,12 +311,13 @@ export function checkGame(game: TestGame, seeds = 3): Report {
         play(sides, seed, { absence: { players: one, from: 500, gone: 1_000, back: 2_500 } }, `${format}, ${one} leaves and comes back`);
         if (seed === 1) play(sides, seed, { practice: true }, `${format}, practice`);
         if (!report.sizes.includes(players.length)) report.sizes.push(players.length);
+        report.ordinary++;
         lengths.push(usual.endedAt);
         if (usual.outcome.winners === 'none') report.withoutWinner++;
         else if (usual.outcome.winners.length > 1) report.ties++;
       }
   }
-  must(moves > 0, 'the pretend players never made a move. Check bots.ts');
+  must(moves > 0, 'the computer players never made a move. Check bots.ts');
   report.usualSeconds = lengths.sort((a, b) => a - b)[lengths.length >> 1] / 1_000;
   report.sizes.sort((a, b) => a - b);
   return report;

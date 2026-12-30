@@ -9,7 +9,9 @@ import type { GameRules, Outcome } from '../src/minigame-kit/contract';
 import card from '../src/minigame-kit/template/game';
 import bot from '../src/minigame-kit/template/bots';
 import rules, { type State } from '../src/minigame-kit/template/server';
-import { checkGame, checkOutcome, isPlain, playGame, sidesFor, whoNotices, type TestGame } from '../src/minigame-kit/testing';
+import { computerPlayer } from '../src/minigame-kit/players';
+import { winShares } from '../src/minigame-kit/strategy';
+import { checkGame, checkOutcome, draws, isPlain, playGame, sidesFor, whoNotices, type TestGame } from '../src/minigame-kit/testing';
 
 const repo = process.cwd();
 const made: string[] = [];
@@ -83,7 +85,7 @@ describe('finding games', () => {
     ['players that a format never has', (r) => edit(r, 'game-a/game.ts', 'seconds:', 'players: [6, 10],\n  seconds:'), "onePerTeam has 2 to 5 players, so it can't have 6 to 10"],
     ['players the wrong way round', (r) => edit(r, 'game-a/game.ts', 'seconds:', 'players: [6, 3],\n  seconds:'), 'the smallest and the largest number'],
     ['an unknown format', (r) => edit(r, 'game-a/game.ts', "'individual'", "'solo'"), 'formats must be one or more of'],
-    ['an unknown skill', (r) => edit(r, 'game-a/game.ts', "'Luck'", "'Strength'"), 'skill must be one of Reflex'],
+    ['an unknown skill', (r) => edit(r, 'game-a/game.ts', "'Memory'", "'Strength'"), 'skill must be one of Reflex'],
     ['motion control', (r) => edit(r, 'game-a/game.ts', "['touch']", "['motion']"), "controls must be ['touch']"],
     ['no time limit', (r) => edit(r, 'game-a/game.ts', 'seconds: 20', 'seconds: 0'), 'seconds must be more than 0'],
     ['an unknown entry', (r) => edit(r, 'game-a/game.ts', 'seconds:', 'coins: 9,\n  seconds:'), '"coins" isn\'t part of kit 1'],
@@ -104,7 +106,7 @@ describe('finding games', () => {
   it('lists every problem at once', () => {
     const root = project('game-a', 'game-b');
     edit(root, 'game-a/game.ts', 'kit: 1', 'kit: 3');
-    edit(root, 'game-b/game.ts', "'Luck'", "'Strength'");
+    edit(root, 'game-b/game.ts', "'Memory'", "'Strength'");
     expect(problem(() => findGames(root)).split('\n')).toHaveLength(3);
   });
 });
@@ -118,6 +120,10 @@ describe('keeping answers on the laptop', () => {
     ['a path that is put together', 'Phone.tsx', "const p = './ser' + 'ver'; void import(p);", 'import(…) needs a fixed path'],
     ['an address of a file', 'Phone.tsx', "console.log(new URL('./server.ts', import.meta.url));", 'may not use import.meta'],
     ['the pretend players', 'Tv.tsx', "import x from './bots'; console.log(x);", 'may not import src/minigames/game-a/bots.ts'],
+    ['the rules in a computer player', 'bots.ts', "import rules from './server'; console.log(rules);", 'may not import src/minigames/game-a/server.ts'],
+    ['answers in a computer player', 'bots.ts', "import type { State } from './server'; export type X = State;", 'may not import src/minigames/game-a/server.ts'],
+    ['the test runner in a computer player', 'bots.ts', "import { draws } from '../../minigame-kit/testing'; export const x = draws(1);", 'may not import src/minigame-kit/testing'],
+    ['chance in a computer player', 'bots.ts', 'export const x = () => Math.random();', 'may not use Math.random'],
     ['another game', 'Phone.tsx', "import X from '../game-b/Tv'; console.log(X);", 'may not import src/minigames/game-b/Tv'],
     ['only a type of another game', 'Phone.tsx', "import type { State } from '../game-b/server'; export type X = State;", 'may not import src/minigames/game-b/server'],
     ['a type of another game inline', 'rules.test.ts', "export type X = import('../game-b/server').State;", 'may not import src/minigames/game-b/server'],
@@ -223,7 +229,7 @@ describe('fingerprint', () => {
   it.each<[string, (root: string) => void]>([
     ['the look', (r) => ['Phone.tsx', 'Tv.tsx', 'style.module.css'].forEach((f) => add(r, `game-a/${f}`, '\n'))],
     ['the title', (r) => edit(r, 'game-a/game.ts', "title: 'Blank'", "title: 'New'")],
-    ['the instructions', (r) => edit(r, 'game-a/game.ts', 'Pick one', 'Choose one')],
+    ['the instructions', (r) => edit(r, 'game-a/game.ts', 'Watch the TV', 'Look at the TV')],
     ['the status', (r) => edit(r, 'game-a/game.ts', "'draft'", "'ready'")],
     ['the pretend players and tests', (r) => ['bots.ts', 'rules.test.ts'].forEach((f) => add(r, `game-a/${f}`, '\n'))],
     ['another game', (r) => cpSync(at(r, 'game-a'), at(r, 'zebra'), { recursive: true, filter: (f) => (f.endsWith('game.ts') ? (mkdirSync(at(r, 'zebra'), { recursive: true }), writeFileSync(at(r, 'zebra/game.ts'), readFileSync(f, 'utf8').replace("'game-a'", "'zebra'")), false) : true) })],
@@ -237,7 +243,7 @@ describe('fingerprint', () => {
     ['the formats', (r) => edit(r, 'game-a/game.ts', "['individual', 'onePerTeam']", "['individual']")],
     ['the length', (r) => edit(r, 'game-a/game.ts', 'seconds: 20', 'seconds: 21')],
     ['the players', (r) => edit(r, 'game-a/game.ts', 'seconds:', 'players: [3, 5],\n  seconds:')],
-    ['the skill', (r) => edit(r, 'game-a/game.ts', "'Luck'", "'Memory'")],
+    ['the skill', (r) => edit(r, 'game-a/game.ts', "'Memory'", "'Luck'")],
     ['the rules number', (r) => edit(r, 'game-a/game.ts', 'rules: 1', 'rules: 2')],
   ])('changes with %s', (_, edits) => expect(change(edits)).toBe(false));
 });
@@ -251,7 +257,8 @@ describe('the shared tester', () => {
     const report = checkGame(starter);
     expect(report.sizes).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(report.ties).toBeGreaterThan(0);
-    expect(report.withoutWinner).toBeGreaterThan(0);
+    expect(report.ordinary).toBe(60);
+    expect(checkGame({ ...starter, bot: () => ({ phone }) => (phone.open && phone.mine === null ? { door: 1 } : null) }).withoutWinner).toBeGreaterThan(0);
   });
 
   let counter = 0;
@@ -269,9 +276,10 @@ describe('the shared tester', () => {
     ['an empty list of winners', () => broken({ outcome: (s) => ({ ...rules.outcome(s), winners: [] }) }), "Say 'none' if nobody won"],
     ['a player without a score', () => broken({ outcome: (s) => ({ ...rules.outcome(s), scores: {} }) }), 'one score for each player'],
     ['a crash', () => broken({ phoneView: () => { throw new Error('oops'); } }), 'the game crashed: Error: oops'],
-    ['pretend players who do nothing', () => broken({}, { bot: () => null }), 'never made a move'],
-    ['pretend players who only get refused', () => broken({}, { bot: () => ({ door: 9 }) }), 'every move of the pretend players was refused'],
-    ['fresh content that is always the same', () => broken({ setup: ({ sides }) => ({ sides, prize: 1, picks: {}, gone: [] }) }), 'setup never uses draw'],
+    ['computer players who do nothing', () => broken({}, { bot: () => () => null }), 'never made a move'],
+    ['computer players who only get refused', () => broken({}, { bot: () => () => ({ door: 9 }) }), 'every move of the computer players was refused'],
+    ['computer players who share what they see', () => { let shared = 0; return broken({}, { bot: ({ me }) => ({ phone }) => (me === 'p1' && shared++, phone.open && phone.mine === null ? { door: 1 + (shared % 3) } : null) }); }, 'moved differently when it was alone with its own screens'],
+    ['fresh content that is always the same', () => broken({ setup: ({ sides }) => ({ sides, prize: 1, step: 'wait', picks: {}, gone: [] }) }), 'setup never uses draw'],
   ])('catches %s', (_, result, message) => expect(result()).toContain(message));
 
   it('follows deadlines in the order a match will use', () => {
@@ -288,10 +296,35 @@ describe('the shared tester', () => {
       phoneView: () => ({}),
       outcome: ({ hits, people }) => ({ winners: hits.length ? hits.map((p) => people.indexOf(p)) : 'none', scores: Object.fromEntries(people.map((p) => [p, Number(hits.includes(p))])), details: null }),
     };
-    const game: TestGame = { card: { ...card, restart: 'same', seconds: 5 }, rules: light, bot: (_, { t }) => (t === 900 || t === 1_500 ? { press: true } : null) };
+    const game: TestGame = { card: { ...card, restart: 'same', seconds: 5 }, rules: light, bot: () => ({ t }) => (t === 900 || t === 1_500 ? { press: true } : null) };
     const played = playGame(game, [['a'], ['b']], 1);
     expect(played).toMatchObject({ accepted: 2, endedAt: 2_000, outcome: { winners: [0, 1] } });
     expect(checkGame(game).games).toBeGreaterThan(100);
+  });
+
+  it('gives every player and every seed luck of its own', () => {
+    const first = [1, 2, 3, 4, 5].flatMap((seed) => ['game', 'player p1', 'player p2', 'delay'].map((name) => draws(seed, name)()));
+    expect(new Set(first.map((n) => n.toFixed(3))).size).toBe(20);
+    // Somebody who only guesses finds the prize in about one game of three.
+    const guess: TestGame['bot'] = ({ draw }) => ({ phone }) => (phone.open && phone.mine === null ? { door: 1 + Math.floor(draw() * 3) } : null);
+    const found = Array.from({ length: 300 }, (_, seed) => playGame({ ...starter, bot: guess }, [['a'], ['b']], seed).outcome.scores.a!).reduce((a, b) => a + b);
+    expect(found).toBeGreaterThan(75);
+    expect(found).toBeLessThan(125);
+  });
+
+  it('can put weaker players or scripted people in any seat', () => {
+    const lazy: TestGame['bot'] = () => () => null;
+    const share = winShares(starter, lazy);
+    expect(share.weak).toBe(0);
+    expect(share.real).toBeGreaterThan(0.7);
+    const person: TestGame['bot'] = () => ({ t }) => (t === 2_500 ? { door: 1 } : null);
+    const { seats } = playGame(starter, [['a'], ['b'], ['c']], 1, { bots: { a: person, c: person } });
+    expect(['a', 'b', 'c'].map((p) => seats[p].filter(({ move }) => move !== null).map(({ t }) => t === 2_500))).toEqual([[true], [false], [true]]);
+  });
+
+  it('shows a computer player nothing sooner than a person could react', () => {
+    const play = computerPlayer<number, string>(() => ({ phone, tv }) => ({ phone, tv }), 'a', () => 0);
+    expect([0, 100, 200, 300, 400].map((t) => play(t, t, `tv ${t}`))).toEqual([null, null, { phone: 0, tv: 'tv 0' }, { phone: 100, tv: 'tv 100' }, { phone: 200, tv: 'tv 200' }]);
   });
 
   it('builds the sides like a match does', () => {
@@ -315,7 +348,7 @@ describe('the shared tester', () => {
   });
 
   it('sees who can tell two games apart', () => {
-    const state: State = { sides: [['a'], ['b']], prize: 1, picks: { a: 1 }, gone: [] };
+    const state: State = { sides: [['a'], ['b']], prize: 1, step: 'pick', picks: { a: 1 }, gone: [] };
     const people = ['a', 'b'];
     const other = { ...state, prize: 2 };
     expect(whoNotices(rules, state, other, people, 0)).toEqual([]);
@@ -355,7 +388,7 @@ describe('the commands', () => {
     rmSync(path.join(root, 'ids.ts'));
 
     const good = run(root, 'game-check.ts');
-    expect(good.text).toContain('3 of your own');
+    expect(good.text).toContain('4 of your own');
     expect(good.text.match(/ok {4}screens/g)).toHaveLength(2);
     expect(good.status).toBe(0);
 
@@ -368,6 +401,9 @@ describe('the commands', () => {
     expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('has no winner if nobody finds the prize') });
     writeFileSync(at(root, 'game-a/rules.test.ts'), "import { it } from 'vitest';\nit('is fine', () => {});\n");
     expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('says nothing about secrets') });
+    const kit = "import { it } from 'vitest';\nimport { noSecrets } from '../../minigame-kit/secrets';\nimport { noWeakControl } from '../../minigame-kit/strategy';\nit('is fine', () => {});\nnoSecrets('everything is on the TV');\n";
+    writeFileSync(at(root, 'game-a/rules.test.ts'), `${kit}noWeakControl('it is pure luck');\n`);
+    expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('how the computer players try to win') });
     writeFileSync(at(root, 'game-a/rules.test.ts'), '');
     expect(run(root, 'game-check.ts', 'game-a')).toMatchObject({ status: 1, text: expect.stringContaining('FAIL  tests') });
     edit(root, 'game-b/Phone.tsx', 'view.mine', 'view.yours');

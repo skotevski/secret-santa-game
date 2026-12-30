@@ -41,14 +41,14 @@ If a development server is running, restart it after adding or deleting a game.
 | `Phone.tsx`, `Tv.tsx`, `ui/` | What people see | `game.ts`, `shared.ts`, `ui/`, styles, `assets/`, React, the kit's `contract` |
 | `*.module.css` | Styles, next to the screens or in `ui/` | Other styles and `assets/` |
 | `assets/` | Pictures, sounds and fonts | |
-| `bots.ts` | A pretend player | `game.ts`, `shared.ts`, `server.ts`, the kit's `contract` and `testing` |
+| `bots.ts` | A computer player that tries to win | `game.ts`, `shared.ts`, the kit's `contract`. Never the rules. |
 | `rules.test.ts`, other `*.test.ts` | Your tests | Anything in the folder except screens, the kit, Vitest |
 | `README.md` | The brief, the secrets, and what nobody has tested | |
 
 - **Phones can get everything except** `server.ts`, `server/`, `bots.ts`, tests and the README. Never put an answer anywhere else, not even in a file name.
 - **Never import another game,** the match or another package. If you need something the kit doesn't have, stop and write down what and why.
 - **The game has to work without the internet,** so nothing may load from a web address.
-- **The rules can't use** `Math.random`, `Date`, timers, `console` or `fetch`. They get `draw` for chance, and the time with every call.
+- **The rules and computer players can't use** `Math.random`, `Date`, timers, `console` or `fetch`. They get `draw` for chance, and the time with every call.
 
 ## How the rules work
 
@@ -94,6 +94,45 @@ secret('the prize', rules, players, [
 
 The kit can't find a secret that you don't list. Whoever reviews the game compares the list in the README with the state.
 
+## Computer players
+
+Steve wants to try every game alone, with one phone, against computer players that really try to win. So `bots.ts` holds a strategy, not random taps. The same one will play in the checks and, from PR 2B, against people.
+
+```ts
+const bot: Bot<PhoneView, TvView> = ({ draw }) => {
+  let remembered: number | null = null; // this player's memory
+  return ({ t, phone, tv }) => {
+    remembered = tv.shown ?? remembered;
+    return phone.open && phone.mine === null ? { door: remembered ?? 1 } : null;
+  };
+};
+```
+
+**It knows only what a person in that seat could know:** its own phone, the TV, the time since GO, and what it remembers. It never gets the state, the rules, another phone or what comes next. The kit makes sure of this:
+
+- `bots.ts` can't import the rules.
+- Every screen reaches it a fifth of a second late, because nobody reacts faster.
+- The check plays every seat again, alone with its own screens. If it moves differently, it knew something else. So keep its memory inside the function, as above.
+
+**Make it play like a person.**
+
+- Let it think before it moves, and slip now and then. Use `draw` for both. Each player has its own.
+- It sends what the phone would send, and `input` checks it in the same way.
+- If people can only move so fast, limit its speed too. Steer towards the next gate, don't jump there.
+- Leave nonsense to the kit. It sends that by itself.
+
+**Show that it tries to win,** in `rules.test.ts`:
+
+| | What it shows |
+| --- | --- |
+| `strategy('remembers the door', bot, [...])` | With these screens, most of twenty players make this move. Give at least two examples with different moves, and one where it has to wait. |
+| `beatsWeak('players who only guess', { card, rules, bot }, weak)` | It wins clearly more often than a weak strategy that, for example, ignores the TV |
+| `noWeakControl('why')` | Instead of `beatsWeak`, if no strategy can be better, as with pure luck |
+
+The starter's [`bots.ts`](../src/minigame-kit/template/bots.ts) and [`rules.test.ts`](../src/minigame-kit/template/rules.test.ts) show all of this. To play some seats with a script that stands for people, give `playGame` other players in `bots`.
+
+**What computer players can't do.** They can't talk, point or agree on something. If your game needs that, say in the README what one person can still try alone, and what needs a second person.
+
 ## What the check tells you
 
 ```text
@@ -102,19 +141,20 @@ Whole project
 
 Parcel Recall (src/minigames/parcel-recall)
   ok    files    every file and import is allowed
-  ok    tests    3 of your own
-  ok    secrets  5 checks of who may see what
-  ok    rules    380 games with 2 to 10 players. Usually 2.4 s, 37 ties, 12 without a winner, views up to 0.1 KB
-  ok    screens  2 files, 2 KB, none of them from the laptop's side
-  ok    draft    rules 1, fingerprint e9fdd4f29bca
+  ok    tests    4 of your own
+  ok    secrets  7 checks of who may see what
+  ok    players  4 checks of what they do, control: beats players who only guess
+  ok    rules    380 games with 2 to 10 players. Of 60 with everyone there, 60 tied and 0 had no winner. Usually 3.3 s, views up to 0.1 KB
+  ok    screens  4 files, 2 KB, none of them from the laptop's side
+  ok    draft    rules 1, fingerprint 1adaaf9f82a7
 ```
 
 - **`rules`** plays every format with every allowed group from 3 to 10 people. It also sends nonsense, leaves players out, brings them back, and saves and reloads after every step.
 - **`screens`** builds your phone and TV files and looks at what is really in them.
 - **The first problem stops the check** and says which file, or which group and seed.
-- **Look at the numbers too.** Many games without a winner, or a very short usual length, often mean that something is off.
+- **Look at the numbers too.** Many games that end tied or without a winner, or a very short usual length, often mean that something is off. The starter ties on purpose, because everyone who remembers the door wins.
 
-It can't tell whether a game is fun, readable or fair. The pretend players come from you, so they only test what you make them do.
+It can't tell whether a game is fun, readable or fair, or whether the computer players are good opponents for people.
 
 ## The fingerprint
 
@@ -127,6 +167,7 @@ Even tidying up the rules changes it. That is on purpose. Raise `rules` as well 
 - [ ] `npm run game:check -- <id> --since <the commit you started from>` passes
 - [ ] The tests cover a tie, nobody scoring, and your own special cases
 - [ ] Every secret has a `secret` test, and the README lists them
+- [ ] The computer players try to win, and the README says what one person can try alone against them
 - [ ] It can be played by touch, without sound, without relying on colour, and with reduced motion
 - [ ] The README says what is untested. Today that includes real phones.
 - [ ] `status` stays `'draft'` until people have played it on phones
@@ -136,7 +177,7 @@ Even tidying up the rules changes it. That is on purpose. Raise `rules` as well 
 | When | What |
 | --- | --- |
 | **PR 2A** | Rounds with real games on the laptop: pausing, saving, restarting and paying. `game:list -- --seed` shows which games a match would choose. |
-| **PR 2B** | `npm run game:play` on real phones and a TV. What `Phone.tsx` and `Tv.tsx` are given may still change then. |
+| **PR 2B** | `npm run game:play` on real phones and a TV. One person picks a seat, scans once, plays against computer players, sees the result and plays again. Several people can play too. What `Phone.tsx` and `Tv.tsx` are given may still change then. |
 | **PR 4** | Continuous moves, such as dragging. The rules can already take them. |
 | **PR 6** | Practice rounds. `setup` already gets `practice`, but no match uses it. |
 

@@ -100,5 +100,17 @@ export interface TvProps<View, Details = unknown> {
   result: Outcome<Details> | null;
 }
 
-/** Lives in bots.ts. One pretend player's next move, from what their phone would get. Null does nothing. */
-export type Bot<Phone> = (view: Phone, now: { t: number; me: string; draw: () => number }) => unknown;
+/**
+ * Lives in bots.ts. A computer player that tries to win. It is called once for each player and game, so what it keeps
+ * in its own variables is that player's private memory. The function it returns is called ten times a second, and
+ * gives back what the phone would send, or null.
+ *
+ * It knows only what a person in that seat could: their own phone, the TV, the time and its own memory. Never the state, the
+ * rules, another phone or what comes next. The kit shows it every screen a fifth of a second late, as nobody reacts faster.
+ */
+export type Bot<Phone, Tv> = (seat: { me: string; /** This player's own, from 0 up to but not including 1. */ draw: () => number }) => (now: {
+  /** Milliseconds since GO. */
+  t: number;
+  phone: Phone;
+  tv: Tv;
+}) => unknown;

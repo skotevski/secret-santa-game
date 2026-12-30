@@ -22,8 +22,9 @@ const MAY_USE: Partial<Record<Role, { own: Role[]; kit: string[]; packages?: Reg
   rules: { own: ['rules', 'shared'], kit: ['contract', 'server'] },
   screen: { own: ['card', 'shared', 'screen', 'style', 'asset'], kit: ['contract'], packages: /^react(\/|$)/ },
   style: { own: ['style', 'asset'], kit: [] },
-  bots: { own: ['card', 'shared', 'rules'], kit: ['contract', 'testing'] },
-  test: { own: ['card', 'shared', 'rules', 'bots', 'test'], kit: ['contract', 'server', 'testing', 'secrets'], packages: /^vitest$/ },
+  // Only what a person could know as well. Never the rules.
+  bots: { own: ['card', 'shared'], kit: ['contract'] },
+  test: { own: ['card', 'shared', 'rules', 'bots', 'test'], kit: ['contract', 'server', 'testing', 'secrets', 'strategy', 'players'], packages: /^vitest$/ },
 };
 /** Would make a replay differ, reach outside the game, or print something secret. */
 const NOT_IN_RULES = /(?<![.\w$])(Math\s*\.\s*random|(?:Date|performance|crypto|process|globalThis|setTimeout|setInterval|queueMicrotask|fetch|console|require|eval)(?=\s*[.(\[]))/;
@@ -81,10 +82,10 @@ export function checkFiles(root: string, folder: string): string[] {
     if (role === 'style') continue;
     if (/\bimport\s*\(\s*(?!["'`])/.test(text) || /\bimport\s*\(\s*`[^`]*\$\{/.test(text)) say('import(…) needs a fixed path');
     if (role === 'screen' && /\bimport\s*\.\s*meta\b/.test(text)) say('may not use import.meta. Import the file instead');
-    if (role === 'rules' || role === 'shared' || role === 'card') {
+    if (role === 'rules' || role === 'shared' || role === 'card' || role === 'bots') {
       const { code } = transformSync(text, { loader: 'ts', logLevel: 'silent', sourcefile: `${folder}/${file}` });
       const banned = NOT_IN_RULES.exec(code.replace(/"(?:\\.|[^"\\\n])*"/g, '""'));
-      if (banned) say(`may not use ${banned[1].replace(/\s/g, '')}. Rules only get draw and the times they are given`);
+      if (banned) say(`may not use ${banned[1].replace(/\s/g, '')}. It only gets draw and the time it is given`);
     }
   }
   return problems;

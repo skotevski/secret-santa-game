@@ -6,10 +6,10 @@ export default {
   rules: 1,
   status: 'draft',
   title: 'Starter Game',
-  skill: 'Luck',
+  skill: 'Memory',
   formats: ['individual', 'onePerTeam'],
   controls: ['touch'],
   seconds: 20,
   restart: 'fresh',
-  howTo: ['Pick one of three doors.', 'Find the prize to win.'],
+  howTo: ['Watch the TV. It shows the prize for a moment.', 'Then pick its door on your phone.'],
 } satisfies GameCard;
