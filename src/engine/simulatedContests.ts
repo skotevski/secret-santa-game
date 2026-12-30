@@ -1,4 +1,5 @@
 import { SKILLS, type Skill } from '../shared/betting';
+import { SURVIVAL_CHANCE } from '../shared/boss';
 import { CONTEST_CHANCE, type Contest } from '../shared/encounters';
 import { ITEM, type ItemId } from '../shared/items';
 import { stream, type StreamState } from './foundation/streams';
@@ -33,3 +34,9 @@ export const simulateDuel = (seed: number, streams: StreamState): boolean => str
 /** Whether a Solo challenge succeeds. */
 export const simulateSolo = (hard: boolean, seed: number, streams: StreamState): boolean =>
   stream(streams, 'soloContests', seed * 5281 + 1091)() < (hard ? CONTEST_CHANCE.hardSolo : CONTEST_CHANCE.solo) / 100;
+
+/** Q383 A: whether each team gets through Survival, one after the other and each by itself. To be looked at again once there is a real one. */
+export function simulateSurvival(teams: number, seed: number, streams: StreamState): boolean[] {
+  const draw = stream(streams, 'survival', seed * 3917 + 2411);
+  return Array.from({ length: teams }, () => draw() < SURVIVAL_CHANCE / 100);
+}

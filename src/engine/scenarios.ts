@@ -1,6 +1,11 @@
 import { exitsFrom, initialBoard, START, STOPS, type SpaceId } from '../shared/board';
 import { LUCK } from '../shared/betting';
+import { BOSS_CARDS, PENALTIES, PUNISHMENTS, type BossCard, type Penalty } from '../shared/boss';
+import { CHANCE_RULES } from '../shared/chance';
 import { ITEM, type ItemId } from '../shared/items';
+import { TRICK_LIST, TRICKS, type Trick } from '../shared/trickster';
+import { byShare, tossFor } from './auction';
+import { dealBoss } from './boss';
 import { CASINO } from './casino';
 import { warp } from './foundation/race';
 import { stream, type StreamState } from './foundation/streams';
@@ -15,7 +20,14 @@ import type { Consequence, Play } from './play';
 /** Sets up one team. `a` is the pawn that moves first and `b` the other one. `i` is the team's place in the turn order. */
 type SetUp = (kit: Kit, team: { i: number; team: number; a: number; b: number }) => void;
 
-export const SCENARIOS: Record<string, { text: string; coins: number; stars?: number; each: SetUp }> = {
+interface Scenario {
+  text: string;
+  coins: number;
+  stars?: number;
+  each: SetUp;
+}
+
+export const SCENARIOS: Record<string, Scenario> = {
   shops: {
     text: 'Every team starts beside a shop with 40 coins: West, East, South, then West again.',
     coins: 40,
@@ -327,7 +339,171 @@ export const SCENARIOS: Record<string, { text: string; coins: number; stars?: nu
       if (i % 2 === 0) kit.give(a, [ITEM.safetyNet]);
     },
   },
+  'new-spaces': {
+    text: 'One step from the Boss, the Trickster, Chance, the Boss and the Trickster, in the turn order.',
+    coins: 20,
+    each: (kit, { i, a, b }) => {
+      kit.oneStepFrom((['p37', 'p76', 'p25', 'p37', 'p76'] as const)[i], a);
+      kit.give(b, i % 2 ? [ITEM.rainBoots] : [ITEM.shield, ITEM.payday]);
+    },
+  },
+  'boss-peek': {
+    text: 'The first team is one step from the Boss. Pick card 1, and the card that opens is the Lucky Escape, which it can’t take any more.',
+    coins: 20,
+    each: (kit, { i, team, a }) => {
+      kit.uneven(team, i);
+      if (!i) kit.oneStepFrom('p37', a);
+      kit.rig('boss', (next) => {
+        const draw = from(next);
+        const hand = dealBoss(draw);
+        return hand[0] !== 'gift' && hand[1 + Math.floor(draw() * (hand.length - 1))] === 'gift';
+      });
+    },
+  },
+  ...record((Object.keys(BOSS_CARDS) as BossCard[]).map((card) => [`boss-${card}`, bossScenario(card)])),
+  ...record((Object.keys(PENALTIES) as Penalty[]).map((penalty) => [`auction-${penalty}`, auctionScenario(penalty)])),
+  'auction-ties': {
+    text: 'The first team’s card 1 is the Boss Auction. If nobody bids, everyone is tied, and the first two tosses settle nothing.',
+    coins: 20,
+    each: (kit, at) => {
+      auctionScenario('coins').each(kit, at);
+      kit.again('auction', (next) => {
+        const tosses = tossFor(Array.from({ length: kit.teams }, (_, k) => k), from(next.slice(1)));
+        return next[0] < 0.25 && tosses.length > 2 && [0, 1].every((k) => [0, kit.teams].includes(tosses[k].tails.length));
+      });
+    },
+  },
+  'auction-broke': {
+    text: 'As auction-coins, but the first team has 4 coins, the second one owes 3, and nobody has a star or an item. Nothing can bring a debt.',
+    coins: 6,
+    each: (kit, at) => {
+      auctionScenario('coins').each(kit, at);
+      kit.wallet(at.team, [4, -3][at.i] ?? 6);
+      kit.give(at.a, []);
+      kit.give(at.b, []);
+    },
+  },
+  ...record(TRICK_LIST.map((trick) => [`trick-${trick}`, trickScenario(trick)])),
+  'trick-nothing': {
+    text: 'The match has one round and nobody has a coin. Every team lands on the Trickster, and nothing that its wheel stops on is possible.',
+    coins: 0,
+    each: (kit, { a }) => {
+      kit.lastRound([ITEM.payday]);
+      kit.oneStepFrom('p76', a);
+      kit.rig('trickster', (next) => next.slice(0, kit.teams).every((draw) => stopsOn('give', draw)));
+    },
+  },
+  lasting: {
+    text: 'A Price Surge and a Bounty on the first team already run, and Blue and Red count double. The bounty ends after the second turn and the surge after the third. The third team is one step from the star.',
+    coins: 40,
+    stars: 1,
+    each: (kit, { i, team, a }) => {
+      kit.rounds(3);
+      if (!i) kit.lasting(team, 3, 2);
+      if (i === 1) kit.oneStepFrom('p69', a);
+      if (i === 2) {
+        kit.star('t7', 15);
+        kit.oneStepFrom('t7', a);
+      }
+    },
+  },
+  chance: {
+    text: 'Every team is one step from Chance, with coins, stars and items to exchange.',
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.oneStepFrom(i % 2 ? 'p33' : 'p25', a);
+      kit.uneven(team, i);
+      kit.stars(team, i % 3);
+      kit.give(b, i % 2 ? [ITEM.rainBoots, ITEM.payday] : [ITEM.shield]);
+    },
+  },
+  'chance-rare': {
+    text: 'As chance, and the first team’s second reel has the rare swap of all stars on it.',
+    coins: 20,
+    each: (kit, at) => {
+      SCENARIOS.chance.each(kit, at);
+      kit.stars(at.team, 3 * at.i);
+      kit.rig('chanceInclusion', ([first]) => first < CHANCE_RULES.rareChance / 100);
+    },
+  },
+  'chance-nothing': {
+    text: 'The first team lands on Chance, and nobody has a coin, a star or an item. No exchange is possible.',
+    coins: 0,
+    each: (kit, { i, a }) => {
+      if (!i) kit.oneStepFrom('p25', a);
+    },
+  },
+  'last-spaces': {
+    text: 'The match has one round. Teams land on the Boss, the Trickster and Chance in turn, with nothing left to happen later.',
+    coins: 20,
+    each: (kit, { i, team, a, b }) => {
+      kit.lastRound([ITEM.payday]);
+      kit.uneven(team, i);
+      kit.oneStepFrom((['p37', 'p76', 'p25'] as const)[i % 3], a);
+      kit.give(b, [ITEM.shield]);
+    },
+  },
 };
+
+function record(entries: [string, Scenario][]): Record<string, Scenario> {
+  return Object.fromEntries(entries);
+}
+
+/** Reads these numbers one after another, as a sequence would give them. */
+const from = (next: number[]) => {
+  let at = 0;
+  return () => next[at++];
+};
+
+/** The first team lands in front of the Boss, and its first card is this one. */
+function bossScenario(card: BossCard): Scenario {
+  const after: Partial<Record<BossCard, string>> = {
+    surge: ' The next team is one step from the star.',
+    bounty: ' The first team has a star, so it is marked, and the next one is one step from a Duel space.',
+  };
+  return {
+    text: `The first team is one step from the Boss. Pick card 1 and keep it for ${BOSS_CARDS[card].name}.${after[card] ?? ''}`,
+    coins: 40,
+    each: (kit, { i, team, a, b }) => {
+      kit.uneven(team, i);
+      if (!i) kit.oneStepFrom('p37', a);
+      kit.stars(team, i === (card === 'bounty' ? 0 : 1) || (card === 'robbery' && !i) ? 1 : 0);
+      kit.give(b, i % 2 ? [ITEM.rainBoots] : [ITEM.payday, ITEM.shield]);
+      if (i === 1 && card === 'surge') {
+        kit.star('t7', 15);
+        kit.oneStepFrom('t7', a);
+      }
+      if (i === 1 && card === 'bounty') kit.oneStepFrom('p69', a);
+      kit.rig('boss', (next) => dealBoss(from(next))[0] === card);
+    },
+  };
+}
+
+function auctionScenario(penalty: Penalty): Scenario {
+  return {
+    text: `The first team’s card 1 is the Boss Auction. The lowest bid gets: ${PENALTIES[penalty].name}.`,
+    coins: 20,
+    each: (kit, at) => {
+      bossScenario('auction').each(kit, at);
+      kit.rig('auction', (next) => byShare(PENALTIES, from(next)) === penalty);
+    },
+  };
+}
+
+const stopsOn = (trick: Trick, draw: number) => byShare(TRICKS, () => draw) === trick;
+function trickScenario(trick: Trick): Scenario {
+  return {
+    text: `The first team is one step from the Trickster, on the right-hand road at the fork. Its wheel stops on ${TRICKS[trick].name}.`,
+    coins: 20,
+    each: (kit, { i, a, b }) => {
+      if (!i) kit.oneStepFrom('p76', a);
+      else kit.put(a, (['p60', 'p43', 'p21', 'p54'] as const)[i - 1]);
+      if (i !== 0) kit.put(b, (['p31', 'p46', 'p61', 'p22'] as const)[i - 1]);
+      kit.give(b, i ? [ITEM.rainBoots] : [ITEM.shield]);
+      kit.rig('trickster', ([first]) => stopsOn(trick, first));
+    },
+  };
+}
 
 /** The first Duel or Solo challenge of each team, in the turn order: whether its results fit. */
 const results = (...fits: ((draw: number) => boolean)[]) => (next: number[]) => fits.every((f, i) => f(next[i]));
@@ -397,12 +573,24 @@ class Kit {
   prepare(turn: number, what: Consequence): void {
     this.play.prepared.push({ turn, what });
   }
+  /** A Price Surge and a Bounty on this team that began earlier, and run through these turns. */
+  lasting(marked: number, surge: number, bounty: number): void {
+    this.play.surge = { until: surge };
+    this.play.bounty = { marked: [marked], until: bounty };
+  }
+  /** So that some team leads, and nobody is level with it. */
+  uneven(team: number, place: number): void {
+    this.play.ledger.cash[team] += 3 * place;
+  }
   /** Moves a random sequence to a place where the next numbers fit. They are drawn and used like any others. */
   rig(name: string, fits: (next: number[]) => boolean): void {
-    if (this.streams[name]) return;
+    if (!this.streams[name]) this.again(name, fits);
+  }
+  /** The same, whatever was set before. */
+  again(name: string, fits: (next: number[]) => boolean): void {
     for (let value = 0; ; value++) {
       const next = stream({ x: { value, draws: 0 } }, 'x', 0);
-      if (fits(Array.from({ length: 25 }, next))) return void (this.streams[name] = { value, draws: 0 });
+      if (fits(Array.from({ length: 40 }, next))) return void (this.streams[name] = { value, draws: 0 });
     }
   }
   /** Earlier round games of one player against one, `games` for each skill, all won by the teams with an even place in the order. */

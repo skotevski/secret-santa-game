@@ -13,11 +13,13 @@ import { useSpinReveal } from '../wheel/useSpinReveal';
 import './greybox.css';
 import { Decision, PhoneBoard } from './board/PhoneBoard';
 import { isBetEvent, PhoneBetEvent, PhoneBetting } from './Betting';
+import { ownPart, PhoneAuction } from './Boss';
 import { shownItems, shownTotals, usePlayback, type Playback } from './board/playback';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 import { Bags, ForMate, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
-import { decisionWords, eventText, pawnName, rollText, signless, threatText } from './words';
+import { StopReel, useMatchClock } from './Wheels';
+import { decisionWords, detailText, leftText, liveText, pawnName, rollText, signless, threatText } from './words';
 
 export function GreyboxPhone({ room }: { room: string }) {
   const tokenRef = useRef<string | null>(safeGet(tokenKey(room)));
@@ -185,15 +187,16 @@ function Player({
   // over, the same for every phone, and takes no action before then.
   const play = usePlayback(s, { frames: false });
   const { busy: moving, done } = play;
+  const clock = useMatchClock(s, getSocket);
   const totals = team && shownTotals(play, me.team!);
-  const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'betting' || s.phase === 'handoff';
+  const inTurn = s.phase === 'awaitRoll' || s.phase === 'choice' || s.phase === 'betting' || s.phase === 'auction' || s.phase === 'handoff';
 
   // The item this player is looking at before using it. It closes by itself once it can't be used.
   const [using, setUsing] = useState<number | null>(null);
   const open = me.usable.some((u) => u.uid === using) ? using : null;
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
+  const needed = can('roll') ? `roll${turn!.turnId}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -212,8 +215,10 @@ function Player({
     engine.unlock();
     sfx.buttonTap();
     setBusy(true);
-    setError(await save(command));
+    const problem = await save(command);
+    setError(problem);
     setBusy(false);
+    return !problem;
   };
   const big = (label: string, command: MatchPlayerCommand, testId: string, primary = true) => (
     <button className={`btn huge${primary ? ' primary' : ''}`} disabled={disabled} onClick={() => act(command)} data-testid={testId}>
@@ -236,7 +241,7 @@ function Player({
       const { event } = play;
       if (event && isBetEvent(event)) return <PhoneBetEvent s={s} me={me} event={event} />;
       const quiet = !event || ['roll', 'step', 'back', 'land', 'route', 'preview'].includes(event.type);
-      return <Waiting s={s} me={me} text={!quiet ? `${eventText(s, event)}.`.replace('!.', '!') : roll ? `${who} rolled ${rollText(roll)}.` : mine ? 'Rolling…' : `${who} is playing.`} />;
+      return <Waiting s={s} me={me} more={event && !quiet ? [ownPart(s, me, event), detailText(s, event, play.progress)] : []} text={!quiet ? `${liveText(s, event, play.progress)}.`.replace(/([!?…])\.$/, '$1') : roll ? `${who} rolled ${rollText(roll)}.` : mine ? 'Rolling…' : `${who} is playing.`} />;
     }
     switch (s.phase) {
       case 'lobby':
@@ -332,8 +337,11 @@ function Player({
               {me.usable.length ? <UsableItems me={me} disabled={disabled} onPick={setUsing} /> : <p className="muted">Your other pawn carries an item that would work now. It can be passed over first, even into a full bag if one item is thrown out.</p>}
             </div>
           );
+        if (choice.kind === 'reel') return <StopReel key={choice.id} s={s} me={me} choice={choice} disabled={disabled} clock={clock} onStop={(at) => act({ type: 'stopReel', reelId: choice.id, at })} />;
         return <Decision key={choice.id} s={s} me={me} choice={choice} disabled={disabled} onAnswer={(option) => act({ type: 'answer', choiceId: choice.id, option })} />;
       }
+      case 'auction':
+        return <PhoneAuction s={s} me={me} secs={s.paused ? null : secs} disabled={disabled} act={act} />;
       case 'betting':
         if (s.betting!.bets) return <PhoneBetEvent s={s} me={me} event={{ type: 'bets', contest: s.betting!.contest, bets: s.betting!.bets }} />;
         return <PhoneBetting s={s} me={me} secs={s.paused ? null : secs} disabled={disabled} act={act} />;
@@ -436,7 +444,7 @@ function gameText(s: MatchPublicState, me: MatchPrivateState): string {
   return won ? `Your team won ${game.coins} coins! (Simulated game)` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the simulated game.`;
 }
 
-function Waiting({ s, me, text }: { s: MatchPublicState; me: MatchPrivateState; text: string }) {
+function Waiting({ s, me, text, more = [] }: { s: MatchPublicState; me: MatchPrivateState; text: string; more?: (string | null)[] }) {
   const next = s.nextPlayerId === me.playerId;
   return (
     <>
@@ -448,6 +456,7 @@ function Waiting({ s, me, text }: { s: MatchPublicState; me: MatchPrivateState; 
       <p className="big" data-testid="waiting">
         {text}
       </p>
+      {more.map((line) => line && <p key={line}>{line}</p>)}
       <p className="muted">Watch the TV.</p>
     </>
   );
@@ -469,7 +478,14 @@ function MyTeam({ s, me, play }: { s: MatchPublicState; me: MatchPrivateState; p
       </ul>
       <p>
         ★ The star costs {scene.star.price} coins{scene.star.next ? '. The next one is showing.' : '.'}
+        {scene.surge && ` Price Surge: ${leftText(s, scene.surge.until)}, or until a sale. Then ${s.star!.ordinary} again.`}
       </p>
+      {scene.bounty && (
+        <p data-testid="phone-bounty">
+          Bounty on {joinNames(scene.bounty.marked.map((t) => s.teams[t].name))}: {leftText(s, scene.bounty.until)}.
+        </p>
+      )}
+      {team.missesShop && <p>Your team has to miss its next shop.</p>}
       <ol className="gb-mini-order">
         {s.order.map((t) => {
           const { coins, stars } = shownTotals(play, t);

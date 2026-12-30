@@ -236,16 +236,22 @@ A space that automatically triggers one of a small set of effects specific to it
 A repeat of an active **Event space** effect. The new visitor’s **team** takes ownership, the duration restarts and the effect becomes the newest in that region.
 
 **Chance space**
-A landing space that selects two different teams and a transfer or exchange. The landing player stops the first two reels to select a **team** and an exchange. The selected **team** nominates any one of its members to stop the final reel and choose a different **team**.
+A landing space that selects two different teams and a transfer or exchange. The landing player stops the first two reels to select a **team** and an exchange. The selected **team** nominates any one of its members to stop the final reel and choose a different **team**. A reel stops on the entry that shows at the moment of the press.
 
 **Chance redraw**
-An automatic replacement for an impossible exchange. The two **teams** stay the same. If no exchange is possible, both keep what they have.
+An automatic replacement for an impossible exchange. The two **teams** stay the same. If no exchange is possible, both keep what they have. The rare swap of all stars is never a replacement.
 
 **Boss space**
 A landing space where the player chooses from three to five hidden cards, sees one unchosen card and can keep or switch. The outcome bypasses defensive items and has a 5% chance to award one star.
 
 **Price Surge**
 A **Boss space** effect that doubles only the star purchase cost for up to four full rounds. A repeat restarts the timer. Other stakes use ordinary price. The first purchase ends the effect and increments ordinary price once.
+
+**Survival**
+A **Boss space** effect that every **team** passes or fails on its own. Each team that fails loses up to eight coins, once. The result is made up until it can be played.
+
+**Bounty**
+A **Boss space** effect that marks the leading **team**, or all that are tied in front, for two full rounds. The bank pays ten coins for each Duel or Star Challenge won against a marked team. Marked teams can't collect from each other. A new bounty replaces the old one.
 
 **Boss Auction**
 A **Boss space** effect where each **team** submits one secret bid that either partner can change. The lowest bidder keeps the bid and receives a hidden punishment, with ties settled by a tiebreaker. All other teams pay their bids.
@@ -258,6 +264,9 @@ A **Boss space** effect that removes one random item from each nonempty pawn inv
 
 **Trickster space**
 A landing space where a wheel chooses a beneficial, disruptive or situational effect on movement, possessions or the board.
+
+**Mystery Purchase**
+A **Trickster space** effect that sells the pawn a random common item for five coins: Stride, Second Chance or Shield, whichever it can still use.
 
 **Mixed Bags**
 A **Trickster space** effect that exchanges a random item from each of two rival pawns. A pawn with an empty **inventory** can receive an item for free.

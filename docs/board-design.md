@@ -1512,4 +1512,27 @@ The first discussion favoured the cut-throughs in C combined with the optional d
 
 **Left out.** The study's occasional special bet that pays 3×. Refunds for a contest that is called off, because none can be yet (Q336 D, Stage 6).
 
-**Open.** Nothing. The next question is Q383.
+## Stage 5D · Q383 to Q389
+
+- **Q383 A · Survival costs up to 8 coins each.** Every team gets through or fails on its own, with 50% each while the result is made up. A team that fails pays up to 8 coins once, whatever its size, and never goes into debt. All of them may succeed or fail. **Look at the real difficulty again when Stage 6 makes it playable.** Not chosen: B up to 5 each, which may feel like nothing happened. C exactly one team loses up to 15, which is close to the Boss Auction.
+- **Q384 A · A bounty pays 10 coins for every win.** The bank pays them for each Duel or Star Challenge won against a marked team, for two full circuits from the next turn. The leader, or everyone tied in front, is marked at the start and stays marked. Marked teams can't collect from each other. Each win pays once, into the winning team's wallet, as new income. A new bounty replaces the old one, with new marks and a new time. The TV keeps the marked teams and the time left in sight. Not chosen: B only the first win pays. C four circuits, a long time for one card.
+- **Q385 A · A Mystery Purchase is a common item.** Stride, Second Chance or Shield, equally likely among those the pawn can still use. It costs the full 5 coins, and only if the purchase can be completed: enough coins, room in the bag and a later chance to use it. Otherwise the wheel turns again within its group. Not chosen: B anything that Item spaces offer, which turns a disruptive outcome into a gift. C common and early shop items, on average worth more than 5.
+- **Q386 A · Nothing possible, nothing happens.** The Trickster never changes to another group or a stand-in penalty. The shares within a group stay in proportion. The TV explains it with a short joke. Not chosen: B back two spaces, as in the study. C an outcome from another group, which could reward bad luck.
+- **Q387 A · Reels run at 235 ms for each entry** and stop on exactly the one that shows when the player presses. The delay of the Wi-Fi doesn't count. A practised player will often hit what they aim for. Not chosen: B 145 ms, harder to read. C a random 0 to 2 entries more after the press, which takes control away.
+- **Q388 A · The auction clock stops only for an empty team.** If a team has nobody connected, time stands still. The host can wait or go on, and then that team's last bid stands, or 0. One sleeping phone doesn't stop it. Not chosen: B stop for any missing player. C never stop.
+- **Q389 C · Secret items stay secret when they change hands.** Everyone sees when an exchange is replaced. With two to four rounds left only a Time Capsule is useless, so looking into the bags would have told the room about it. Give an item, Swap bags and Mixed Bags therefore go only by public things: how many items there are, the room for them and who has another turn. Something useless may change hands. **This limits Q254 for forced exchanges of items that exist already.** Q254 stays as it is for shops, new rewards, Mystery Purchases, auction penalties and everything else. Not chosen: A look into the bags only when the receiving team has at most one turn left. B always look.
+
+**Settled as engineering, from approved rules**
+
+- Price Surge and Bounty aren't dealt when they can't matter any more. Every other punishment always can be.
+- Auction penalties become coins also when no shop can be reached, a cap can't cost a step or nobody moves any more. They go only by what everyone can see.
+- A press on a reel from the other side of a pause is refused, because another entry was showing then.
+- Swapping all stars between teams with the same number is impossible, so another exchange is drawn. The draw follows the reel's own shares.
+- The auction always runs its full 15 seconds, because ending early would show that everyone had bid.
+- The Trickster's Reverse goes on along random arrows where the pawn's own path ends. Reverse Gear stops there.
+- Nobody can pass items while a reel runs, so that a press never misses.
+- None of the new spaces opens spectator betting.
+
+The [reference](greybox-stage-5d/spaces.md) has the rest.
+
+**Open.** Lucky, Unlucky and Event spaces [have no stage](roadmap.md#spaces-without-a-stage). The next question is Q390.

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stockFor } from '../src/engine/foundation/inventory';
 import { MatchEngine } from '../src/engine/match';
 import { moveAt } from '../src/engine/foundation/schedule';
@@ -7,6 +7,14 @@ import { worthHaving } from '../src/engine/worth';
 import { LEVERS, START, type LeverId, type SpaceId } from '../src/shared/board';
 import { ITEM, ITEM_RULES, ITEMS } from '../src/shared/items';
 import { atShop, draws, holding, into, setUp, sides, Table, valueFor } from './table';
+
+/** The Boss, the Trickster and Chance can upset anything. A test that sets `quiet.on` asks what the older rules say when none of them is near. */
+const quiet = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/engine/upsets', async (real) => {
+  const { isUpset, toUpset } = await real<typeof import('../src/engine/upsets')>();
+  return { isUpset: (space: string) => !quiet.on && isUpset(space), toUpset: (space: string) => (quiet.on ? Infinity : toUpset(space)) };
+});
+afterEach(() => void (quiet.on = false));
 
 /** Regression tests for the independent review of Stage 4 (PR 14), finding by finding. */
 
@@ -442,6 +450,7 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
     });
 
     it('counts what a rival could still earn before it attacks', () => {
+      quiet.on = true;
       // The last team of round 19: the other one moves once more, after a game that can pay 4.
       const late: Place = { round: 19, turn: 38 };
       const has = (coins: number, items = [ITEM.heist]): Change => (play, [r]) => ((play.ledger.cash[r] = coins), arm(play, r, items));
@@ -469,6 +478,7 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
     });
 
     it('sells no more policies than there are attacks left, whichever pawn holds them', () => {
+      quiet.on = true;
       const rich: Change = (play, rivals) => rivals.forEach((r) => (play.ledger.cash[r] = 15));
       const policy = [ITEM.insurance];
       expect(sold({}, rich)).toBe(true);
@@ -669,6 +679,7 @@ describe('2 · nothing is sold or given that could never be used (Q254)', () => 
     });
 
     it('two attacks can need two Shields on each pawn', () => {
+      quiet.on = true;
       const three = { players: 6 };
       const all: [number, number][] = [[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [3, 1]];
       expect(all.map((have) => sold(have, three))).toEqual([true, true, true, false, true, false]);

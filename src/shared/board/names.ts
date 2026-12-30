@@ -43,11 +43,11 @@ export const KINDS: Record<SpaceKind, KindInfo> = {
   unlucky: { name: 'Unlucky', text: 'Something bad will happen here.', later: true },
   item: { name: 'Item', text: 'Pick a free item. Only your team sees what you can choose from.', later: false },
   event: { name: 'Event', text: 'This will change something nearby.', later: true },
-  duel: { name: 'Duel', text: 'You will challenge a rival here.', later: true },
-  chance: { name: 'Chance', text: 'Two teams will have to trade something.', later: true },
-  boss: { name: 'Boss', text: 'You will pick a hidden card, and it may hurt.', later: true },
-  trickster: { name: 'Trickster', text: 'A wheel will decide what happens.', later: true },
-  solo: { name: 'Solo challenge', text: 'You will play alone for a prize.', later: true },
+  duel: { name: 'Duel', text: 'You challenge a rival team here.', later: false },
+  chance: { name: 'Chance', text: 'Stop the reels to say who gives what to whom. It may not even be your team.', later: false },
+  boss: { name: 'Boss', text: 'Pick a hidden card. Most of them hurt, and nothing you carry protects you.', later: false },
+  trickster: { name: 'Trickster', text: 'A wheel decides what happens to you.', later: false },
+  solo: { name: 'Solo challenge', text: 'You take on a challenge for a prize.', later: false },
 };
 
 export const STOP_NAMES: Record<Stop['id'], string> = {

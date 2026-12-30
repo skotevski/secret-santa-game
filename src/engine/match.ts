@@ -20,17 +20,21 @@ import {
 } from '../shared/match';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { backInContest, cancelBet, closeBetting, holdClock, missingFromContest, placeBet, playWithout, privateBetting, publicBetting } from './betting';
+import { backInAuction, bidWithout, closeAuction, holdAuction, missingFromAuction, placeBid, privateAuction, publicAuction } from './auction';
+import { answerBoss, startBoss } from './boss';
 import { answerAtCasino, CASINO, carryOn, doorFor, enterCasino, offerCredit, redeemTicket } from './casino';
+import { carryOnChance, nominate, sameReel, startChance, stopReel } from './chance';
 import { answerEncounter, carryOnEncounter, startDuel, startSolo } from './encounters';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
 import { available, closeRound, openLedger, post } from './foundation/ledger';
 import { gameStream, planGames, settleGame } from './foundation/games';
-import { atStar, canPull, openRace, sellStar, step, stepBack, takeEarlyArrival, unlockLevers } from './foundation/race';
+import { atStar, canPull, openRace, sellStar, step, stepBack, stepInto, takeEarlyArrival, unlockLevers, waysBack } from './foundation/race';
 import { moveAt, pawnControllers, rollOpening } from './foundation/schedule';
 import { stream } from './foundation/streams';
 import {
   ask,
+  askingPrice,
   bagNote,
   choiceId,
   currentMove,
@@ -57,6 +61,7 @@ import { decisionOf, offerQuestion, questionOf } from './questions';
 import { applyScenario } from './scenarios';
 import { answerOffer, buy, canBuy, offerFree, offersAt, send, sendableFrom, sendsOf, takeFree, visitShop } from './shop';
 import { simulateGame } from './simulatedGames';
+import { startTrickster } from './trickster';
 import { halfPrice } from './worth';
 
 export type { MatchState } from './play';
@@ -72,9 +77,9 @@ export type MatchInput =
   /** The server restarted: nobody is connected and the match waits for the host. */
   | { kind: 'recovered'; now: number };
 
-/** Changes nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
-const isBet = (input: MatchInput): input is Extract<MatchInput, { kind: 'playerCommand' }> =>
-  input.kind === 'playerCommand' && ['bet', 'cancelBet'].includes(input.command?.type);
+/** Bets and bids. They change nothing that anyone outside the team may notice, not even that it happened. Refused ones count too. */
+const isPrivate = (input: MatchInput): input is Extract<MatchInput, { kind: 'playerCommand' }> =>
+  input.kind === 'playerCommand' && ['bet', 'cancelBet', 'bid'].includes(input.command?.type);
 
 type Applied = { ok: true; duplicate?: boolean; unchanged?: boolean };
 
@@ -146,8 +151,8 @@ export class MatchEngine {
   }
 
   /**
-   * The team that alone may hear about what was last accepted, or null if everyone may. A bet changes nothing that the
-   * others can see, so telling them would only give away that somebody made one.
+   * The team that alone may hear about what was last accepted, or null if everyone may. A bet or a bid changes nothing
+   * that the others can see, so telling them would only give away that somebody made one.
    */
   get privateTo(): number | null {
     return this.onlyFor;
@@ -163,18 +168,18 @@ export class MatchEngine {
    * player pressed too late then meets the match as it really is. The timeout is saved as an input of its own, so
    * the timeline may move on even when `input` itself is refused: compare `version` to find out.
    *
-   * A bet is the exception. It checks the deadlines itself and leaves the timeline and the clock as they are, because
+   * Bets and bids are the exception. They check the deadlines themselves and leave the timeline and the clock as they are, because
    * everyone can see those.
    */
   apply(input: MatchInput): CommandResult {
     const seen = this.now;
     this.now = Math.max(this.now, input.now);
-    if (input.kind !== 'tick' && input.kind !== 'recovered' && !isBet(input) && timerDue(this.state, this.now)) {
+    if (input.kind !== 'tick' && input.kind !== 'recovered' && !isPrivate(input) && timerDue(this.state, this.now)) {
       const settled = this.commit({ kind: 'tick', now: this.now });
       if (!settled.ok) return settled;
     }
     const result = this.commit(input);
-    if (isBet(input)) this.now = seen;
+    if (isPrivate(input)) this.now = seen;
     return result;
   }
 
@@ -193,14 +198,14 @@ export class MatchEngine {
     if (result.unchanged) return { ok: true };
     next.version++;
     // Otherwise the next save of the clock would come later, and the public version with it.
-    if (isBet(input)) next.now = this.state.now;
+    if (isPrivate(input)) next.now = this.state.now;
     try {
       this.onSave?.({ ...input, now: this.now }, next);
     } catch (err) {
       console.error(`Match input "${input.kind}" could not be saved and was not applied:`, err);
       return { ok: false, error: 'save_failed' };
     }
-    this.onlyFor = isBet(input) ? teamOf(next, input.playerId) : null;
+    this.onlyFor = isPrivate(input) ? teamOf(next, input.playerId) : null;
     this.state = next;
     return { ok: true };
   }
@@ -236,7 +241,7 @@ export class MatchEngine {
   tick(now: number): boolean {
     this.now = Math.max(this.now, now);
     if (timerDue(this.state, this.now)) return this.apply({ kind: 'tick', now }).ok;
-    if (timerRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
+    if (clockRunning(this.state) && this.now - this.state.now >= CLOCK_SAVE_MS) this.apply({ kind: 'tick', now });
     return false;
   }
 
@@ -246,7 +251,7 @@ export class MatchEngine {
     const known = orderKnown(s);
     const move = play && currentMove(play);
     const paused = pauseReason(s);
-    const inTurn = ['awaitRoll', 'choice', 'betting', 'handoff'].includes(s.phase);
+    const inTurn = ['awaitRoll', 'choice', 'betting', 'auction', 'handoff'].includes(s.phase);
     const sizes = draw?.sizes ?? teamSizes(s.players.length, settings.trio);
     return {
       roomCode: s.roomCode,
@@ -275,7 +280,10 @@ export class MatchEngine {
           tripwire: play?.inv.tripped[id] ?? false,
           detour: play?.inv.detours[id]?.team ?? null,
           drain: play?.inv.drains[id] ?? null,
+          slowed: play?.inv.slowed[id] ?? false,
+          backwards: play?.inv.backwards[id] ?? false,
         })),
+        missesShop: play?.inv.missShop[i] ?? false,
         controllers: known ? play!.opening.teams[i].controllers.map((seat) => play!.seats[seat - 1]) : [],
         pawnOrder: known ? [...play!.opening.teams[i].pawns] : [],
       })),
@@ -293,9 +301,12 @@ export class MatchEngine {
       board: play && structuredClone(play.race.board),
       star: play && {
         site: play.race.star.site,
-        price: play.price,
+        price: askingPrice(play),
+        ordinary: play.price,
         next: play.race.star.revealed ? play.race.star.next : null,
       },
+      surge: play && structuredClone(play.surge),
+      bounty: play && structuredClone(play.bounty),
       turn:
         play && move && inTurn
           ? {
@@ -324,6 +335,7 @@ export class MatchEngine {
           }
         : null,
       betting: play && publicBetting(play),
+      auction: play && publicAuction(play),
       shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
       newStock: play && known ? newStock(play) : null,
       scenario: s.scenario,
@@ -345,7 +357,7 @@ export class MatchEngine {
     const player = s.players.find((p) => p.id === playerId);
     if (!player) return null;
     const team = teamOf(s, playerId);
-    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
+    const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, auction: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
     const running = !pauseReason(s);
     if (phase === 'lobby') me.actions = ['rename'];
     if (running && canRenameTeam(s) && team !== null) me.actions.push('renameTeam');
@@ -366,6 +378,7 @@ export class MatchEngine {
       me.bagLog = [...play.bagLogs[team!]];
     }
     me.bet = privateBetting(play, seat);
+    me.auction = privateAuction(play, seat);
     const { offer } = play;
     if (offer) {
       const receiver = play.seats[offer.receiver - 1];
@@ -383,7 +396,8 @@ export class MatchEngine {
     if (me.openingDie) me.actions = ['openingRoll'];
     if (phase === 'awaitRoll' && mine) me.actions = ['roll'];
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
-    if (me.choice) me.actions = ['answer'];
+    if (me.choice) me.actions = me.choice.kind === 'reel' ? ['stopReel'] : ['answer'];
+    if (me.auction && play.auction!.left === null) me.actions = ['bid'];
     if (me.bet && play.betting!.left === null) me.actions = [...(me.bet.options.length ? ['bet' as const] : []), ...(me.bet.mine ? ['cancelBet' as const] : [])];
     if (offer) {
       if (me.sending) me.actions = me.choice ? ['answer', 'withdraw'] : ['withdraw'];
@@ -425,8 +439,10 @@ function reduce(s: MatchState, input: MatchInput): Applied {
         if (offer && seats[offer.receiver - 1] === player.id) lapse(offer);
         if (choice && seats[choice.seats[0] - 1] === player.id) lapse(choice);
         backInContest(s.play, player.id);
+        backInAuction(s.play, player.id);
       }
       holdClock(s);
+      holdAuction(s);
       return { ok: true };
     }
     case 'recovered':
@@ -435,10 +451,11 @@ function reduce(s: MatchState, input: MatchInput): Applied {
       s.recovered = isActive(s);
       syncPause(s);
       holdClock(s);
+      holdAuction(s);
       skipPlayback(s);
       return { ok: true };
     case 'tick':
-      if (!timerRunning(s)) return { ok: true, unchanged: true };
+      if (!clockRunning(s)) return { ok: true, unchanged: true };
       // Otherwise only the clock moves on, so a restart knows how much of the timer was used.
       if (s.play && playbackOver(s, s.now)) s.play.turn.readyAt = null;
       if (s.endsAt !== null && s.now >= s.endsAt) {
@@ -542,8 +559,9 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
       const { play } = s;
       const open = play && openDecision(play);
       rule(open && cmd.decisionId === decisionId(s), 'stale');
-      // Defending has its own five seconds, and belongs to those who carry the protection (Q374).
-      rule(play.offer || play.choice!.kind !== 'defend', 'must_wait');
+      // Defending has its own five seconds, and belongs to those who carry the protection (Q374). The whole team may name
+      // who stops the last reel, so nobody needs permission for that.
+      rule(play.offer || !['defend', 'nominate'].includes(play.choice!.kind), 'must_wait');
       const { playerId } = open;
       requireMissing(s, playerId);
       rule(helpersOf(s, playerId).length, 'no_teammate');
@@ -553,6 +571,11 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand): void {
     }
     case 'playWithout': {
       const missing = playWithout(s, s.play, cmd.bettingId, cmd.playerIds);
+      note(s, `The host goes on without ${missing.map((id) => nameOf(s, id)).join(' and ')}`);
+      return;
+    }
+    case 'bidWithout': {
+      const missing = bidWithout(s, s.play, cmd.auctionId, cmd.playerIds);
       note(s, `The host goes on without ${missing.map((id) => nameOf(s, id)).join(' and ')}`);
       return;
     }
@@ -652,6 +675,19 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
       else cancelBet(s, play, seat, cmd.bettingId);
       s.quiet++;
       return;
+    case 'bid':
+      placeBid(s, play, seat, cmd.auctionId, cmd.amount);
+      s.quiet++;
+      return;
+    case 'stopReel': {
+      rule(sameReel(play, cmd.reelId), 'stale');
+      rule(mayAnswer(s, play, playerId), 'not_your_choice');
+      requireShown(play);
+      play.turn.seen = play.turn.events.length;
+      stopReel(s, play, cmd.reelId, cmd.at);
+      play.choice = null;
+      return proceed(s, play);
+    }
     case 'endTurn':
       rule(cmd.turnId === play.turn.turnId, 'stale');
       rule(currentMove(play).seat === seat, 'not_your_turn');
@@ -704,6 +740,7 @@ function startIntro(s: MatchState, draw: Draw): void {
   const pawns = 2 * opening.teams.length;
   const race = openRace(pawns, s.seed, s.streams);
   const price = MATCH_RULES.starPrice;
+  const [surge, bounty] = [null, null];
   s.play = {
     totalRounds,
     opening,
@@ -714,8 +751,10 @@ function startIntro(s: MatchState, draw: Draw): void {
     stars,
     race,
     price,
+    surge,
+    bounty,
     inv: openInventory(pawns),
-    turn: newTurn(1, sceneNow({ race, price, ledger, stars })),
+    turn: newTurn(1, sceneNow({ race, price, surge, bounty, ledger, stars })),
     games: planGames(totalRounds, gameStream(s.streams, s.seed, members, 0)),
     attendance: s.players.map(() => ({ games: 0, last: 0 })),
     game: null,
@@ -726,6 +765,9 @@ function startIntro(s: MatchState, draw: Draw): void {
     encounter: null,
     contests: [],
     betting: null,
+    boss: null,
+    auction: null,
+    chance: null,
     results: [],
     formats: [],
     prepared: [],
@@ -758,6 +800,14 @@ function beginTurn(s: MatchState, play: Play, turnId: number): void {
     unlockLevers(race);
     if (restock(inv, round, play.totalRounds, s.seed) && round > 1) note(s, 'The shops have new stock');
   }
+  if (play.surge && turnId > play.surge.until) {
+    play.surge = null;
+    note(s, 'The Price Surge is over');
+  }
+  if (play.bounty && turnId > play.bounty.until) {
+    play.bounty = null;
+    note(s, 'The bounty is over');
+  }
   if (turnId === 1 && s.scenario) applyScenario(s.scenario, play, s.streams);
   play.turn = newTurn(turnId, sceneNow(play));
   play.turn.todo = ['arrival', ...play.prepared.filter((p) => p.turn === turnId).map((p) => p.what)];
@@ -772,12 +822,15 @@ function roll(s: MatchState, play: Play, playerId: PlayerId): void {
   const dice = stream(s.streams, 'dice', 1839632 + (s.seed + 34) * 997);
   const face = 1 + Math.floor(dice() * MATCH_RULES.dieSides);
   const capped = inv.tripped[pawn];
-  turn.dice = { face: turn.dice.face ?? (capped ? uniform(movementDraw(s), 1, 3) : face), bonus: turn.dice.bonus + inv.bonus[pawn], capped, drain: inv.drains[pawn] };
+  turn.dice = { face: turn.dice.face ?? (capped ? uniform(movementDraw(s), 1, 3) : face), bonus: turn.dice.bonus + inv.bonus[pawn], capped, slowed: inv.slowed[pawn], drain: inv.drains[pawn] };
+  turn.backwards = inv.backwards[pawn];
   inv.bonus[pawn] = 0;
+  inv.slowed[pawn] = false;
+  inv.backwards[pawn] = false;
   inv.drains[pawn] = null;
   inv.tripped[pawn] = false;
   turn.seen = turn.events.length;
-  showRoll(turn, null);
+  showRoll(play, null);
   note(s, `${nameOf(s, playerId)} rolled ${turn.roll}`);
   proceed(s, play);
 }
@@ -788,8 +841,8 @@ const SHOP_STOPS = STOPS.filter((stop) => stop !== CASINO);
 function proceed(s: MatchState, play: Play): void {
   const { turn, race, inv } = play;
   const { pawn } = currentMove(play);
-  // An item or a trap left something to decide first.
-  if (play.choice) return;
+  // An item or a trap left something to decide first, or the Boss opened an auction, which has a clock of its own.
+  if (play.choice || play.auction) return;
   s.endsAt = null;
   for (;;) {
     if (play.visit) {
@@ -800,6 +853,10 @@ function proceed(s: MatchState, play: Play): void {
     }
     if (play.encounter) {
       if (carryOnEncounter(s, play)) return;
+      continue;
+    }
+    if (play.chance) {
+      if (carryOnChance(s, play)) return;
       continue;
     }
     const job = turn.todo.shift();
@@ -813,7 +870,7 @@ function proceed(s: MatchState, play: Play): void {
     }
     if (!turn.walking) {
       if (mayUseAfterRoll(s, play)) return ask(s, play, { kind: 'walk' });
-      setOff(play);
+      setOff(s, play);
       continue;
     }
     if (turn.stepsLeft === 0) {
@@ -847,8 +904,11 @@ function proceed(s: MatchState, play: Play): void {
   }
 }
 
-/** The pawn starts walking. With Reverse Gear it goes back along its own path at once, and only the end counts. */
-function setOff(play: Play): void {
+/**
+ * The pawn starts walking. With Reverse Gear it goes back along its own path at once, and only the end counts. The
+ * Trickster sends it back the same way, but further than that path if the roll does: then along any arrow that leads there.
+ */
+function setOff(s: MatchState, play: Play): void {
   const { turn, race, inv } = play;
   const { pawn } = currentMove(play);
   turn.walking = true;
@@ -859,9 +919,13 @@ function setOff(play: Play): void {
     inv.bonus[to] += steps;
     turn.events.push({ type: 'drained', from: pawn, to, steps });
   }
-  if (!turn.reverse) return;
-  for (; turn.stepsLeft > 0 && race.trails[pawn].length > 1; turn.stepsLeft--) {
-    const shown = stepBack(race, pawn);
+  if (!turn.reverse && !turn.backwards) return;
+  const draw = stream(s.streams, 'backwards', s.seed * 5897 + 1511);
+  for (; turn.stepsLeft > 0; turn.stepsLeft--) {
+    const onPath = race.trails[pawn].length > 1;
+    const ways = onPath || !turn.backwards ? [] : waysBack(race, pawn);
+    if (!onPath && !ways.length) break;
+    const shown = onPath ? stepBack(race, pawn) : stepInto(race, pawn, ways[uniform(draw, 0, ways.length - 1)]);
     turn.events.push({ type: 'back', to: race.pawns[pawn] });
     if (shown) revealNext(play);
   }
@@ -870,11 +934,17 @@ function setOff(play: Play): void {
 }
 
 /**
- * Nobody defended in time, so their items are kept and the attack takes effect. Or time to bet is over: then everyone
- * sees the bets, and after that the contest is played. Nothing else ever runs out.
+ * Nobody defended in time, so their items are kept and the attack takes effect. Or time to bid is over, and the auction
+ * is settled. Or time to bet is over: then everyone sees the bets, and after that the contest is played. Nothing else
+ * ever runs out.
  */
 function timeUp(s: MatchState, play: Play): void {
   const { choice, turn, betting } = play;
+  if (play.auction) {
+    turn.seen = turn.events.length;
+    closeAuction(s, play);
+    return proceed(s, play);
+  }
   if (betting) {
     turn.seen = turn.events.length;
     if (!betting.bets && closeBetting(s, play)) return;
@@ -894,6 +964,8 @@ function timeUp(s: MatchState, play: Play): void {
 function skipPlayback(s: MatchState): void {
   const turn = s.play?.turn;
   if (!turn || turn.readyAt === null) return;
+  // A reel that was going to start then has already started.
+  moveReel(s.play!, (s.pausedAt ?? s.now) - turn.readyAt);
   // Bets that were just revealed stay up for as long as they would have.
   if (s.endsAt !== null && !s.play!.betting?.bets) s.endsAt -= turn.readyAt - (s.pausedAt ?? s.now);
   turn.readyAt = null;
@@ -929,7 +1001,7 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
       note(s, `${teamName(s, team)} passed on the star`);
       return;
     case 'walk':
-      return setOff(play);
+      return setOff(s, play);
     case 'shop': {
       if (what === 'leave') return;
       buy(s, play, choice.shop, Number(first), replace);
@@ -943,6 +1015,13 @@ function settle(s: MatchState, play: Play, choice: Choice, option: string): void
       if (what === 'take') return takeFree(s, play, Number(first), replace);
       note(s, `${teamName(s, team)} left the free item`);
       return;
+    case 'bossCard':
+    case 'bossSwitch':
+      return answerBoss(s, play, choice.kind, option);
+    case 'nominate':
+      return nominate(s, play, option);
+    case 'reel':
+      return rule(false, 'invalid_option');
     case 'defend':
       return what === 'block' ? block(s, play, choice.attack, Number(first)) : strike(s, play, choice.attack);
     default:
@@ -1003,6 +1082,16 @@ function resolve(s: MatchState, play: Play, job: Todo): boolean {
         case 'solo':
           startSolo(s, play);
           return false;
+        case 'boss':
+          startBoss(s, play);
+          return play.choice !== null;
+        case 'trickster':
+          startTrickster(s, play);
+          // A trap on a lever may be going off.
+          return play.choice !== null;
+        case 'chance':
+          startChance(s, play);
+          return false;
         default:
           return false;
       }
@@ -1044,7 +1133,7 @@ function land(s: MatchState, play: Play, space: SpaceId): void {
 
 function offerStar(s: MatchState, play: Play): boolean {
   const { team, pawn } = currentMove(play);
-  const { price } = play;
+  const price = askingPrice(play);
   const cash = available(play.ledger, team);
   if (cash < price && !(holds(play.inv, pawn, ITEM.counterfeit) && cash >= halfPrice(price))) {
     play.turn.events.push({ type: 'star', result: 'short', price });
@@ -1060,7 +1149,9 @@ function buyStar(s: MatchState, play: Play, team: number, price: number, fake: b
   // The activation makes a second sale of the same star impossible.
   post(play.ledger, { id: `star/${race.star.activation}`, reason: 'star', from: team, amount: price });
   play.stars[team]++;
+  // Q253: any sale ends a Price Surge, and the ordinary price goes up as always.
   play.price += MATCH_RULES.starPriceRise;
+  play.surge = null;
   // The next star is a new one, so what a Star Compass showed is no longer a secret worth keeping.
   play.inv.compass = [];
   note(s, `${teamName(s, team)} bought a star for ${price} coins`);
@@ -1205,7 +1296,8 @@ function mayUse(s: MatchState, play: Play, playerId: PlayerId): boolean {
 function maySend(s: MatchState, play: Play): boolean {
   if (s.phase === 'awaitRoll' || s.phase === 'handoff') return true;
   const { choice, ledger } = play;
-  if (!choice || choice.kind === 'defend') return false;
+  // Passing one on changes what a decision is called, and a press on a reel must never miss because of that.
+  if (!choice || choice.kind === 'defend' || choice.kind === 'reel') return false;
   // A rival who only picks the road stops nobody from passing items (Q250).
   return choice.kind === 'route' || ledger.members[currentMove(play).team].includes(choice.seats[0]);
 }
@@ -1215,8 +1307,15 @@ function waitingFor(s: MatchState): PlayerId[] {
   if (!play) return [];
   if (s.phase === 'intro') return s.players.filter((p) => !p.ready).map((p) => p.id);
   if (s.phase === 'betting') return missingFromContest(s);
+  if (s.phase === 'auction') return missingFromAuction(s);
   if (s.phase === 'opening') return play.seats.filter((_, i) => play.rolled[i] < openingDice(play, i + 1).length);
   const { choice, offer } = play;
+  // Anyone on the team may name who stops the last reel, so whoever is here will do.
+  if (choice?.kind === 'nominate') {
+    const team = choice.seats.map((seat) => play.seats[seat - 1]);
+    const here = team.filter((id) => isConnected(s, id));
+    if (!offer) return here.length ? here : team;
+  }
   const next = s.phase === 'awaitRoll' ? [play.seats[currentMove(play).seat - 1]] : choice && choice.kind !== 'defend' ? [play.seats[choice.seats[0] - 1]] : [];
   if (!offer) return next;
   // An item waiting for room is the team's own business, until someone is missing. Then it is what has to go first.
@@ -1230,6 +1329,7 @@ function recovery(s: MatchState): MatchRecovery[] {
   if (!play || phase === 'intro') return [];
   const open = openDecision(play);
   if (phase === 'betting') return waitingFor(s).map((playerId) => ({ playerId, what: 'contest', helpers: [], allowed: false }));
+  if (phase === 'auction') return waitingFor(s).map((playerId) => ({ playerId, what: 'auction', helpers: [], allowed: false }));
   const what = phase === 'opening' ? 'openingRoll' : play.offer ? 'team' : open ? 'decision' : 'roll';
   return waitingFor(s)
     .filter((id) => !isConnected(s, id))
@@ -1295,10 +1395,23 @@ function timerRunning(s: MatchState): boolean {
   return (s.endsAt !== null || readyAt(s) !== null) && !pauseReason(s);
 }
 
+/** Whether a restart has to know what time it was: for a deadline, or for a reel, which runs without one. */
+const clockRunning = (s: MatchState): boolean => timerRunning(s) || (!!s.play?.chance?.reel && !pauseReason(s));
+
 const playbackOver = (s: MatchState, now: number) => now >= (readyAt(s) ?? Infinity);
 
 function timerDue(s: MatchState, now: number): boolean {
   return timerRunning(s) && (playbackOver(s, now) || now >= (s.endsAt ?? Infinity));
+}
+
+/**
+ * Moves the start of a running reel, so it stands still for as long as the match does. From then on another entry belongs
+ * to the same moment, so the reel gets a new edition: a press from before names the old one.
+ */
+function moveReel({ chance, choice }: Play, by: number): void {
+  if (!chance?.reel || !by) return;
+  chance.reel.startedAt += by;
+  choice!.edition++;
 }
 
 /** Freezes the running timers while paused by moving their deadlines on by the length of the pause. */
@@ -1309,6 +1422,7 @@ function syncPause(s: MatchState): void {
     const paused = s.now - s.pausedAt;
     if (s.endsAt !== null) s.endsAt += paused;
     if (s.play && s.play.turn.readyAt !== null) s.play.turn.readyAt += paused;
+    if (s.play) moveReel(s.play, paused);
     s.pausedAt = null;
   }
 }

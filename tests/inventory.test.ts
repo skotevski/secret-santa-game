@@ -108,9 +108,9 @@ describe('rules shared with the study', () => {
   it('works out a roll in the agreed order: die, bonuses, cap, and at least one step (Q251)', () => {
     for (let face = 1; face <= 6; face++)
       for (let bonus = -4; bonus <= 10; bonus++)
-        for (const capped of [false, true]) expect(stepsFor({ face, bonus, capped, drain: null })).toBe(finalRoll(face, { bonus, cap: capped }));
+        for (const capped of [false, true]) expect(stepsFor({ face, bonus, capped, slowed: false, drain: null })).toBe(finalRoll(face, { bonus, cap: capped }));
     // A Tripwire's cap survives a Relay Baton.
-    expect(stepsFor({ face: 2, bonus: 4, capped: true, drain: null })).toBe(3);
+    expect(stepsFor({ face: 2, bonus: 4, capped: true, slowed: false, drain: null })).toBe(3);
   });
 
   it('finds the same places for a Star Signal on every version of the board', () => {

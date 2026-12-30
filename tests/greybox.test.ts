@@ -10,6 +10,8 @@ import { GREYBOX_EV, type HealthReport, type MatchSnapshot } from '../src/shared
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
 import { MatchEngine } from '../src/engine/match';
 import { BET_RULES } from '../src/shared/betting';
+import { AUCTION_RULES } from '../src/shared/boss';
+import { cellAt, CHANCE_RULES } from '../src/shared/chance';
 import { ITEM } from '../src/shared/items';
 import { setUpMatch } from '../scripts/setup-match';
 import { towardsStar } from '../scripts/steer';
@@ -144,6 +146,7 @@ async function step({ host, phones }: Table, option = 'pass'): Promise<CommandRe
   if (phase === 'scheduledGame') return host.send({ type: 'finishRound', round });
   const phone = await phones.get(choice?.playerId ?? turn!.activePlayerId)!.sync();
   const mine = phone.me.choice;
+  if (mine?.kind === 'reel') return phone.send({ type: 'stopReel', reelId: mine.id, at: Date.now() });
   if (mine) return phone.send({ type: 'answer', choiceId: mine.id, option: mine.kind === 'star' ? option : towardsStar(host.pub) });
   return phone.send({ type: phone.me.actions[0], turnId: turn!.turnId });
 }
@@ -766,6 +769,173 @@ describe('betting, over the network', () => {
       expect(await views()).toEqual(before);
     }
   }, 20_000);
+});
+
+describe('Boss Auctions and reels, over the network', () => {
+  /** The first player takes card 1, which is the auction, and keeps it. */
+  const untilBids = async (t: Table): Promise<void> => {
+    for (let i = 0; i < 6 && (await t.host.sync()).pub.phase !== 'auction'; i++) expect(await step(t)).toEqual({ ok: true });
+    expect(t.host.pub.phase).toBe('auction');
+  };
+  const bid = (t: Table, amount: number) => ({ type: 'bid', auctionId: t.host.pub.auction!.id, amount });
+  /** One team, and everyone else who listens. */
+  const groups = (t: Table) => {
+    const [team] = t.host.pub.teams.map((x) => x.members);
+    return { team, others: [t.host, ...[...t.phones].filter(([id]) => !team.includes(id)).map(([, c]) => c)] };
+  };
+  const recovered = async (t: Table, dataDir: string, scenario: string): Promise<Table> => {
+    const srv = await serve(crashCopy(dataDir), true, scenario);
+    const host = await Client.open(srv, hostAuth);
+    const phones = new Map<string, Client>();
+    for (const [id, token] of t.tokens) phones.set(id, await Client.open(srv, seat(token)));
+    await host.sync();
+    expect(host.pub).toMatchObject({ paused: true, pauseReason: 'recovered' });
+    return { ...t, srv, host, phones };
+  };
+  const { windowMs } = AUCTION_RULES;
+  afterEach(() => void (AUCTION_RULES.windowMs = windowMs));
+
+  it('no message, time or fresh view tells anybody else that a team has bid', async () => {
+    const t = await opened(tmp(), 'auction-half', 8);
+    await untilBids(t);
+    const { team, others } = groups(t);
+    const [a, b] = team.map((id) => t.phones.get(id)!);
+    const quiet = [...others, await Client.open(t.srv, seat())];
+    // Nothing but the bids could move the clock now.
+    vi.spyOn(MatchEngine.prototype, 'tick').mockReturnValue(false);
+    const views = async () => (await Promise.all(quiet.map((c) => c.sync()))).map((c) => JSON.stringify(c.snap));
+    const before = await views();
+    await b.sync();
+    for (const c of [...quiet, b]) c.heard = [];
+    for (const [client, amount, answer] of [
+      [a, 5, { ok: true }],
+      [b, 9, { ok: true }],
+      [a, 999, { ok: false, error: 'bid_too_high' }],
+      [a, -1, { ok: false, error: 'invalid_bid' }],
+      [a, 0, { ok: true }],
+    ] as const) {
+      await new Promise((r) => setTimeout(r, 30));
+      expect(await client.send(bid(t, amount))).toEqual(answer);
+    }
+    await vi.waitFor(() => expect(b.heard).toHaveLength(3));
+    expect(b.heard.map((x) => (JSON.parse(x) as PlayerView).me.auction).map((x) => [x!.bid, x!.by])).toEqual([[5, team[0]], [9, team[1]], [0, team[0]]]);
+    for (const c of quiet) expect(c.heard).toEqual([]);
+    expect(await views()).toEqual(before);
+    // What the loser will get is already settled. Nobody is told that either, and least of all what it is.
+    for (const c of [...quiet, a, b]) for (const text of c.heard) expect(text).not.toMatch(/"penalty"|"bids"/);
+    expect(await t.host.send(bid(t, 3))).toMatchObject({ ok: false });
+  }, 20_000);
+
+  it('teammates who press at once leave one bid, and a crash keeps it, its time and the penalty', async () => {
+    AUCTION_RULES.windowMs = 3000;
+    const dataDir = tmp();
+    const t = await opened(dataDir, 'auction-coins');
+    await untilBids(t);
+    const { team, others } = groups(t);
+    const [a, b] = team.map((id) => t.phones.get(id)!);
+    const press = bid(t, 4);
+    expect(await Promise.all([a.send(press, 'press'), b.send(bid(t, 7))])).toEqual([{ ok: true }, { ok: true }]);
+    const mine = (await a.view()).me.auction!;
+    expect([4, 7]).toContain(mine.bid);
+    expect((await b.view()).me.auction).toEqual(mine);
+    expect(await others[1].send(bid(t, 2))).toEqual({ ok: true });
+
+    const r = await recovered(t, dataDir, 'auction-coins');
+    expect(r.host.pub.auction).toEqual(t.host.pub.auction);
+    expect((await r.phones.get(team[0])!.view()).me.auction).toEqual(mine);
+    expect(await r.phones.get(team[0])!.send(bid(t, 1))).toEqual({ ok: false, error: 'paused' });
+    expect(await r.host.send({ type: 'resume' })).toEqual({ ok: true });
+    // The press is known, so a phone that sends it again changes nothing.
+    expect(await r.phones.get(team[0])!.send(press, 'press')).toEqual({ ok: true, duplicate: true });
+    expect((await r.phones.get(team[0])!.view()).me.auction).toEqual(mine);
+    await vi.waitFor(async () => expect((await r.host.sync()).pub.auction).toBeNull(), { timeout: 6000 });
+    const events = r.host.pub.turn!.events;
+    const bids = r.host.pub.teams.map((_, i) => (i === 0 ? mine.bid : 2));
+    expect(events.find((e) => e.type === 'bids')).toMatchObject({ bids });
+    expect(events.filter((e) => e.type === 'penalty')).toEqual([{ type: 'penalty', team: 1, penalty: 'coins', fine: null }]);
+    expect(await r.phones.get(team[0])!.send({ ...press, amount: 1 })).toEqual({ ok: false, error: 'auction_closed' });
+  }, 30_000);
+
+  it('only a team with nobody left stops the clock, and the host may go on without it', async () => {
+    const t = await opened(tmp(), 'auction-coins');
+    await untilBids(t);
+    const { team, others } = groups(t);
+    expect(await t.phones.get(team[0])!.send(bid(t, 3))).toEqual({ ok: true });
+    t.phones.get(team[0])!.socket.close();
+    await vi.waitFor(async () => expect((await t.host.sync()).pub.players.filter((p) => !p.connected)).toHaveLength(1));
+    expect(t.host.pub).toMatchObject({ recovery: [], auction: { left: null } });
+    t.phones.get(team[1])!.socket.close();
+    await vi.waitFor(async () => expect((await t.host.sync()).pub.auction!.left).not.toBeNull());
+    expect(await others[1].send(bid(t, 5))).toEqual({ ok: false, error: 'auction_held' });
+    expect(t.host.pub.recovery.map((x) => x.what)).toEqual(['auction', 'auction']);
+    const goOn = { type: 'bidWithout', auctionId: t.host.pub.auction!.id, playerIds: team };
+    expect(await others[1].send(goOn)).toEqual({ ok: false, error: 'unknown_command' });
+    expect(await t.host.send(goOn)).toEqual({ ok: true });
+    expect((await t.host.sync()).pub).toMatchObject({ endsAt: expect.any(Number), recovery: [], auction: { left: null } });
+    // Coming back finds the bid as it was.
+    const back = await Client.open(t.srv, seat(t.tokens.get(team[1])));
+    expect((await back.view()).me).toMatchObject({ auction: { bid: 3, by: team[0] } });
+    expect(back.me.actions).toContain('bid');
+  }, 20_000);
+
+  it('a reel stops where the press says, once, for its player only, and a crash brings the same reel back', async () => {
+    const dataDir = tmp();
+    const t = await opened(dataDir, 'chance', 6);
+    for (let i = 0; i < 4 && (await t.host.sync()).pub.choice?.kind !== 'reel'; i++) expect(await step(t)).toEqual({ ok: true });
+    const reelOf = (s: MatchSnapshot['public']) => (s.choice?.kind === 'reel' ? s.choice.reel : null)!;
+    const reel = reelOf(t.host.pub);
+    const by = t.host.pub.choice!.playerId;
+    const page = t.phones.get(by)!;
+    const reelId = (await page.view()).me.choice!.id;
+    const stop = (at: number) => ({ type: 'stopReel', reelId, at });
+    const now = Date.now();
+    for (const [id, c] of t.phones) if (id !== by) expect(await c.send(stop(now))).toMatchObject({ ok: false });
+    expect(await page.send({ ...stop(now), value: 2, cell: 2 })).toMatchObject({ ok: true });
+    await vi.waitFor(async () => expect(reelOf((await t.host.sync()).pub)?.name).toBe('exchange'));
+    const choice = t.host.pub.choice!;
+    // It goes by the moment. Whatever else the press claims is ignored.
+    expect(choice.kind === 'reel' && choice.deal.from).toBe(reel.cells[cellAt(reel, now)]);
+    expect(await page.send(stop(now))).toMatchObject({ ok: false });
+
+    const r = await recovered(t, dataDir, 'chance');
+    expect(r.host.pub.choice).toEqual(t.host.pub.choice);
+    const next = (await r.phones.get(by)!.view()).me.choice!.id;
+    expect(await r.phones.get(by)!.send({ type: 'stopReel', reelId: next, at: Date.now() })).toEqual({ ok: false, error: 'paused' });
+    const { pausedAt } = r.host.pub;
+    const showing = cellAt(reelOf(r.host.pub), pausedAt!);
+    expect(await r.host.send({ type: 'resume' })).toEqual({ ok: true });
+    await r.host.sync();
+    // It runs on from the entry that everyone was looking at.
+    const moved = Math.floor((r.host.pub.serverNow - pausedAt!) / CHANCE_RULES.stepMs);
+    expect(moved).toBeGreaterThanOrEqual(0);
+    const resumed = reelOf(r.host.pub);
+    expect(resumed.cells).toEqual(reelOf(t.host.pub).cells);
+    expect(cellAt(resumed, resumed.startedAt + (pausedAt! - reelOf(t.host.pub).startedAt))).toBe(showing);
+  }, 30_000);
+
+  it('a reel that nobody touches keeps its time through a crash, and refuses what was pressed before it', async () => {
+    const dataDir = tmp();
+    const t = await opened(dataDir, 'chance', 6);
+    for (let i = 0; i < 4 && (await t.host.sync()).pub.choice?.kind !== 'reel'; i++) expect(await step(t)).toEqual({ ok: true });
+    const choice = t.host.pub.choice!;
+    const reel = (choice.kind === 'reel' ? choice.reel : null)!;
+    const id = (await t.phones.get(choice.playerId)!.view()).me.choice!.id;
+    // Long enough for several saves of the clock. No phone sends anything.
+    await new Promise((done) => setTimeout(done, reel.startedAt + 3500 - Date.now()));
+    const crashed = Date.now();
+    const r = await recovered(t, dataDir, 'chance');
+    expect(r.host.pub.choice).toEqual(choice);
+    const lost = crashed - r.host.pub.pausedAt!;
+    expect(lost).toBeGreaterThanOrEqual(0);
+    // A second between saves, and a little for the server's timer and this test's own.
+    expect(lost).toBeLessThan(1400);
+    expect(await r.host.send({ type: 'resume' })).toEqual({ ok: true });
+    const page = r.phones.get(choice.playerId)!;
+    expect(await page.send({ type: 'stopReel', reelId: id, at: Date.now() })).toEqual({ ok: false, error: 'press_late' });
+    const now = (await page.view()).me.choice!;
+    expect(now.kind === 'reel' && now.deal).toEqual(choice.kind === 'reel' && choice.deal);
+    expect(await page.send({ type: 'stopReel', reelId: now.id, at: Date.now() })).toEqual({ ok: true });
+  }, 30_000);
 });
 
 describe('joining and connection health', () => {

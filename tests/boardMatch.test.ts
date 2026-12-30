@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { towardsStar } from '../scripts/steer';
 import { MatchEngine, type MatchInput, type MatchState } from '../src/engine/match';
 import { gameStream, planGames, settleGame } from '../src/engine/foundation/games';
@@ -18,7 +18,24 @@ const study = require('../docs/round-39/historical.cjs')(40);
 const { run } = require('../docs/round-39/match.cjs');
 const { scheduleGames } = require('../docs/round-39/competition.cjs');
 
+/** That study only moves pawns, so while it is replayed the Boss, the Trickster and Chance leave everything where it is. */
+const still = vi.hoisted(() => ({ on: false }));
+vi.mock('../src/engine/boss', async (real) => {
+  const boss = await real<typeof import('../src/engine/boss')>();
+  return { ...boss, startBoss: (...a: Parameters<typeof boss.startBoss>) => (still.on ? undefined : boss.startBoss(...a)) };
+});
+vi.mock('../src/engine/trickster', async (real) => {
+  const trickster = await real<typeof import('../src/engine/trickster')>();
+  return { ...trickster, startTrickster: (...a: Parameters<typeof trickster.startTrickster>) => (still.on ? undefined : trickster.startTrickster(...a)) };
+});
+vi.mock('../src/engine/chance', async (real) => {
+  const chance = await real<typeof import('../src/engine/chance')>();
+  return { ...chance, startChance: (...a: Parameters<typeof chance.startChance>) => (still.on ? undefined : chance.startChance(...a)) };
+});
+
 describe('the live match against the verified study', () => {
+  beforeAll(() => void (still.on = true));
+  afterAll(() => void (still.on = false));
   /** Makes the study's own choices on the phones, with wallets too full to matter, and compares every turn. */
   function replay(players: number, trio: boolean, seed: number) {
     const theirs = run({ players, trio, rounds: 40, seed, regional: false });
@@ -122,13 +139,13 @@ describe('settling a move', () => {
   });
 
   it.each([{ cash: 15, offered: true }, { cash: 14, offered: false }])('passing a star pays nothing first ($cash coins)', ({ cash, offered }) => {
-    const t = setUp({ at: into('t0'), face: 2, star: 't0', cash });
+    const t = setUp({ at: into('t7'), face: 2, star: 't7', cash });
     t.roll();
     expect(t.pub.choice?.kind === 'star').toBe(offered);
     if (!offered) return expect(kinds(t.events)).toContain('star short');
     expect(t.pub.turn!.stepsLeft).toBe(1);
     t.answer('pass');
-    expect(t.pub).toMatchObject({ phase: 'handoff', star: { site: 't0', price: 15 } });
+    expect(t.pub).toMatchObject({ phase: 'handoff', star: { site: 't7', price: 15 } });
     expect(kinds(t.events).filter((k) => k !== 'preview')).toEqual(['roll', 'step', 'star passed', 'step', 'land']);
   });
 
@@ -147,7 +164,7 @@ describe('settling a move', () => {
   });
 
   it('spaces for later stages do nothing yet', () => {
-    for (const space of SPACES.filter((s) => !['blue', 'red', 'item', 'duel', 'solo'].includes(kindOf(s)))) {
+    for (const space of SPACES.filter((s) => !['blue', 'red', 'item', 'duel', 'solo', 'boss', 'trickster', 'chance'].includes(kindOf(s)))) {
       const t = setUp({ at: into(space), face: 1 });
       t.roll();
       if (t.pub.choice?.kind === 'route') t.answer(space);

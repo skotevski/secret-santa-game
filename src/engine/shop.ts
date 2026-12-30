@@ -24,6 +24,14 @@ export function canBuy(play: Play, { price, left }: ShopOffer): boolean {
 
 /** Opens the shop beside the next step. Returns whether there is something to decide. */
 export function visitShop(s: MatchState, play: Play, shop: ShopId): boolean {
+  const { team } = currentMove(play);
+  if (play.inv.missShop[team]) {
+    // A Boss Auction took this one away. Any shop counts, also one that would have had nothing for them.
+    play.inv.missShop[team] = false;
+    play.turn.events.push({ type: 'shop', shop, open: false, missed: true });
+    note(s, `${teamName(s, team)} had to miss the shop`);
+    return false;
+  }
   const open = offersAt(play, shop).some((o) => canBuy(play, o));
   play.turn.events.push({ type: 'shop', shop, open });
   if (open) ask(s, play, { kind: 'shop', shop });

@@ -20,10 +20,7 @@ import { drawCreditGame, drawGame, isCreditRisk, playCredit, playGame, playTicke
 /** The step that leads through the casino. */
 export const CASINO = STOPS.find((stop) => stop.id === 'casino')!;
 
-/**
- * What a star costs without any temporary change, which is what stakes go by. Price Surge doesn't exist yet. When it
- * does, this has to keep returning the price underneath it.
- */
+/** What a star costs without a Price Surge. Stakes, bets and Duels all go by this (Q253). `askingPrice` is what the star itself costs. */
 export const ordinaryPrice = (play: Play): number => play.price;
 
 /** What the casino road would cost this team, or null if it can't go in. */

@@ -41,6 +41,12 @@ const GREYBOX_ERRORS: Record<string, string> = {
   bet_too_high: 'Your team no longer has that many coins free. Your bet has not changed.',
   invalid_bet: 'That bet isn’t possible any more. Your bet has not changed.',
   no_bet: 'You have no bet to take back.',
+  auction_closed: 'Bidding is over. That came too late, so nothing changed.',
+  auction_held: 'Bids are on hold until someone from every team is back.',
+  invalid_bid: 'That bid isn’t possible. Your team’s bid has not changed.',
+  bid_too_high: 'Your team doesn’t have that many coins. Your bid has not changed.',
+  press_late: 'That press took too long to arrive. The reel is still running, so press again.',
+  invalid_press: 'That press didn’t count. The reel is still running, so press again.',
   still_moving: 'Watch the TV. The move is still being shown.',
   item_waiting: 'An item is waiting for room in a full bag. That comes first.',
   item_window_closed: 'You can use one item each turn, before your pawn walks.',
@@ -112,11 +118,12 @@ export function TeamMark({ team, pawn }: { team: Pick<MatchPublicTeam, 'color' |
 export const introCards = (s: MatchPublicState) => [
   { title: 'Win with stars', text: `The team with the most stars after ${s.totalRounds || s.settings.rounds} rounds wins. Coins break ties.` },
   { title: 'One star at a time', text: `Reach the star and you can buy it. It costs ${s.star?.price ?? 15} coins. Then it moves somewhere new and costs 2 more.` },
-  { title: 'Pick your road', text: 'Roll, then choose which way to go at each fork. Land on blue to gain 3 coins, or on red to lose 3. Orange levers change the roads for everyone.' },
-  { title: 'Buy and use items', text: 'Walk past a shop to buy items, or land on an Item space for a free one. Each pawn carries three. Use one each turn, before or after you roll.' },
-  { title: 'Dare the casino', text: 'Its road is one step longer, and you have to bet if you take it. You can win big, or lose every coin your team has.' },
+  { title: 'Pick your road', text: 'Roll, then choose your way at each fork. Blue gives 3 coins, and red costs 3. Orange levers change the roads for everyone.' },
+  { title: 'Buy and use items', text: 'Buy items in a shop you pass, or land on an Item space for a free one. Each pawn carries three. Use one each turn.' },
+  { title: 'Dare the casino', text: 'Its road is one step longer, and you have to bet there. Win big, or lose every coin your team has.' },
   { title: 'Take on a rival', text: 'A Duel space makes you challenge a rival team. A Solo space brings a challenge of your own.' },
   { title: 'Bet on the others', text: 'Not in a Duel or a challenge? You have ten seconds to bet team coins on who wins, if you like.' },
+  { title: 'Expect a surprise', text: 'The Boss deals hidden cards. The Trickster spins a wheel. At Chance, players stop reels that make two teams trade.' },
   { title: 'Play as a team', text: 'Your team shares its coins and stars. You have two pawns, A and B. They take turns, and so do you.' },
 ];
 

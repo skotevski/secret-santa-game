@@ -48,7 +48,7 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     if (choice?.kind === 'route') return routeShot(choice.from, options, quarter);
     if (choice?.kind === 'lever') return leverShot(choice.lever);
     // Something offered on the spot has nothing to do with where the pawn stands.
-    const here = choice && !['walk', 'item', 'defend'].includes(choice.kind) && !isEncounterStep(choice.kind) && !(choice.kind === 'credit' && choice.later);
+    const here = choice && !['walk', 'item', 'defend', 'bossCard', 'bossSwitch', 'reel', 'nominate'].includes(choice.kind) && !isEncounterStep(choice.kind) && !(choice.kind === 'credit' && choice.later);
     return here ? around(spot(scene.pawns[pawn], quarter), FOLLOW_W) : FULL_CAMERA;
   }
   // Following is movement in itself, so someone who asked for less gets the overview.
@@ -81,6 +81,28 @@ export function shotFor({ scene, event, progress, busy }: Playback, pawn: number
     case 'drain':
     case 'drained':
     case 'steps':
+    case 'boss':
+    case 'bossShown':
+    case 'bossCard':
+    case 'survival':
+    case 'surge':
+    case 'bounty':
+    case 'donation':
+    case 'purge':
+    case 'fizzle':
+    case 'auction':
+    case 'bids':
+    case 'tosses':
+    case 'penalty':
+    case 'slowed':
+    case 'missShop':
+    case 'trickster':
+    case 'backwards':
+    case 'bags':
+    case 'chance':
+    case 'reel':
+    case 'nominated':
+    case 'exchange':
       return FULL_CAMERA;
     case 'star':
       // First the sale, then the whole board to show where the star went.

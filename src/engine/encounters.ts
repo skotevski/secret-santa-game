@@ -1,4 +1,5 @@
 import { LEVERS, type LeverId } from '../shared/board';
+import { BOSS_RULES } from '../shared/boss';
 import { SOLO_RULES, type Contest, type EncounterDecision, type EncounterStep, type Side, type SoloPrize, type Stake, type StakeKind } from '../shared/encounters';
 import { isPowerful, ITEM, ITEM_RULES, ITEMS } from '../shared/items';
 import { pawnLetter, type MatchQuestion } from '../shared/match';
@@ -141,6 +142,16 @@ function answerReply(s: MatchState, play: Play, accepted: boolean): void {
   play.encounter!.next = 'locked';
 }
 
+/** Q384 A: the bank pays whoever beats a marked team, once for each contest. Marked teams can't collect from each other. */
+function payBounty(s: MatchState, play: Play, winner: number, loser: number): void {
+  const { bounty, ledger, turn } = play;
+  if (!bounty?.marked.includes(loser) || bounty.marked.includes(winner)) return;
+  const amount = BOSS_RULES.bountyCoins;
+  post(ledger, { id: `bounty/${contestNow(play).id}`, reason: 'bounty', to: winner, amount });
+  turn.events.push({ type: 'coins', why: 'bounty', changes: [{ team: winner, coins: amount }] });
+  note(s, `${teamName(s, winner)} collected the bounty on ${teamName(s, loser)}`);
+}
+
 /** Moves the stake of a Duel that has been played, or asks the winner what to do with it. */
 function settleDuel(s: MatchState, play: Play): void {
   const encounter = play.encounter!;
@@ -149,6 +160,7 @@ function settleDuel(s: MatchState, play: Play): void {
   const [winner, loser] = contest.won ? [a, b] : [b, a];
   const { ledger, inv, turn } = play;
   note(s, `${teamName(s, winner.team)} won the Duel against ${teamName(s, loser.team)} (simulated)`);
+  payBounty(s, play, winner.team, loser.team);
   encounter.next = 'end';
   const stake = contest.stake!;
   switch (stake.kind) {
@@ -199,6 +211,7 @@ function settleChallenge(s: MatchState, play: Play): void {
   settleBets(s, play);
   const [winner, loser] = contest.won ? [a, b] : [b, a];
   note(s, `${teamName(s, winner.team)} won the Star Challenge (simulated)`);
+  payBounty(s, play, winner.team, loser.team);
   play.encounter!.next = 'end';
   threaten(s, play, { item, by: a.team, team: loser.team, pawn: null, stoppedBy: ITEM.insurance, loss: 'star', coins: 0, lever: null, winner: winner.team });
 }

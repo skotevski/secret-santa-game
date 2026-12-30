@@ -97,13 +97,15 @@ async function demo(dataDir: string) {
     await shown();
     const { phase, round, turn, choice } = (await tv.view()).public;
     if (choice?.kind === 'star') break;
-    // Nobody has to bet. The match goes on by itself after ten seconds.
-    if (phase === 'betting') await new Promise((resolve) => setTimeout(resolve, 100));
+    // Nobody has to bet or bid. The match goes on by itself when time is up.
+    if (phase === 'betting' || phase === 'auction') await new Promise((resolve) => setTimeout(resolve, 100));
     else if (phase === 'scheduledGame') await tv.send({ type: 'finishRound', round });
     else {
-      const phone = phones.get(turn!.activePlayerId)!;
+      const phone = phones.get(choice?.playerId ?? turn!.activePlayerId)!;
       const { me } = await phone.view();
-      if (me.choice) await phone.send({ type: 'answer', choiceId: me.choice.id, option: towardsStar((await tv.view()).public) });
+      // A reel of Chance takes a press at the right moment instead of an answer.
+      if (me.choice?.kind === 'reel') await phone.send({ type: 'stopReel', reelId: me.choice.id, at: (await tv.view()).public.serverNow });
+      else if (me.choice) await phone.send({ type: 'answer', choiceId: me.choice.id, option: towardsStar((await tv.view()).public) });
       else await phone.send({ type: me.actions[0], turnId: turn!.turnId });
     }
   }
@@ -152,10 +154,14 @@ async function demo(dataDir: string) {
   assert.equal(show(), after);
   say(`The purchase is sent twice more. Nothing changes: ${after}.`);
 
-  // The walk may go on to a fork, a lever or the next star. Take the road, and pass on the rest.
+  // The walk may go on to a fork, a lever, the next star or any other decision. Take the road, and pass on the rest.
   await shown();
-  for (let me = (await phone.view()).me; me.choice; me = (await phone.view()).me) {
-    await phone.send({ type: 'answer', choiceId: me.choice.id, option: me.choice.options.at(-1) });
+  for (let { phase, choice } = (await tv.view()).public; phase !== 'handoff'; { phase, choice } = (await tv.view()).public) {
+    const by = choice && phones.get(choice.playerId)!;
+    const mine = by && (await by.view()).me.choice;
+    if (!mine) await new Promise((resolve) => setTimeout(resolve, 100));
+    else if (mine.kind === 'reel') await by.send({ type: 'stopReel', reelId: mine.id, at: (await tv.view()).public.serverNow });
+    else await by.send({ type: 'answer', choiceId: mine.id, option: mine.options.at(-1) });
     await shown();
   }
   assert.deepEqual(await phone.send({ type: 'endTurn', turnId }, 'end'), { ok: true });

@@ -1,10 +1,97 @@
-# Party board handoff · Q1–382
+# Party board handoff · Q1–389
 
-**Milestone 2 Stages 1 to 5B are merged. Stage 5C, spectator betting, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks) and [Stage 5C](greybox-guide.md#stage-5c-checks) is still outstanding. Steve handles it separately. Stage 5D needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5C are merged. Stage 5D, Boss, Boss Auction, Trickster and Chance, is built and awaits independent review.** Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks) and [Stage 5D](greybox-guide.md#stage-5d-checks) is still outstanding. Steve handles it separately. Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 5C · Spectator betting · Built, awaiting review
+## Stage 5D · Boss, auction, Trickster and Chance · Built, awaiting review
+
+The last big encounters work in a real match. The Boss deals hidden cards. In a Boss Auction, every team makes one secret bid. The Trickster spins a wheel. At Chance, players stop the reels themselves, and their timing decides. The [reference](greybox-stage-5d/spaces.md) has every rule, share, fallback and safeguard.
+
+![A Boss Auction with bidding open](greybox-stage-5d/tv-auction.png)
+
+**Decided in this stage** ([reasons and alternatives](board-design.md#stage-5d--q383-to-q389))
+
+| | |
+| --- | --- |
+| **Q383 A** | Survival: each team gets through or fails on its own, and pays up to 8 coins once |
+| **Q384 A** | Bounty: 10 coins from the bank for each win against a marked team, for two circuits |
+| **Q385 A** | Mystery Purchase: Stride, Second Chance or Shield, for the full 5 coins |
+| **Q386 A** | The Trickster does nothing if its whole group is impossible |
+| **Q387 A** | Reels run at 235 ms and stop exactly where the player presses |
+| **Q388 A** | The auction clock stops only for a team with nobody connected |
+| **Q389 C** | Whether items can change hands never depends on what they are, because everyone would see it |
+
+No product question of this stage is open. The next one is Q390. **One scope gap needs Steve:** [Lucky, Unlucky and Event spaces](roadmap.md#spaces-without-a-stage) belong to no approved stage and still do nothing.
+
+**Temporary.** Only Survival's result is made up. Look at its real difficulty again in Stage 6.
+
+**Also changed**
+
+- **Phones' board view** still said that Duel and Solo spaces weren't in this version. It says what they do now.
+- **What is for sale near the end** rules out less, because the new spaces can upset nearly everything (Q254).
+- **Winning a Duel or Star Challenge** can now also pay a bounty.
+- **The TV's introduction** has a ninth card and three columns.
+
+**Saves and open pages.** The rules version is now `greybox-17`. Older greybox saves won't load. Their files are kept, and a new room opens. Finish or drop any match first, then reload every TV and phone page.
+
+### After the first review
+
+Astra reviewed commit `10df200` and found five problems. Four were faults, and all of them came up only around a pause, after a crash or near the end of a match.
+
+| Finding | Now |
+| --- | --- |
+| **A press from before a pause** could stop the reel on another entry | It is refused, and the player presses again |
+| **A running reel went back to its start** after a crash | Its time is saved every second, so about a second at most is lost |
+| **Miss a shop** did nothing if no shop could be reached | It costs up to 15 coins instead |
+| **Slow pawns** did nothing if the roll couldn't get any shorter | The same |
+| **Useless items could change hands** | They still can. Steve decided that secrecy comes first (Q389 C). |
+
+- **Found along the way.** Losing an item after the last turn of the match cost nothing, so it costs coins now. A phone whose picture was stuck sent the current time instead of what it showed. It sends what it showed now.
+- **Tests.** `tests/stage5dReview.test.ts` has the review's cases and those next to them. 1,500 random presses meet pauses, delays and clocks that disagree. Random late matches are played on to check that nobody who paid coins instead passes a shop afterwards.
+
+### Evidence for Stage 5D
+
+| Kind | Result |
+| --- | --- |
+| **Automated** | 1,521 unit and network tests and 83 Round 39 tests pass, with typecheck, build and the foundation demo. |
+| **Browser** | 93 of 93 pass on the final code, in one run, one test at a time with nothing else running (32.9 minutes). |
+| **Screens** | Checked in Chromium only, at 720p, 1080p and on small phones, with ten long names. [Screenshots](greybox-stage-5d/spaces.md) |
+| **Physical** | Nothing has been tested on real phones or a TV. |
+
+What the new tests compare with something independent:
+
+- **The study.** Hands, shares, groups and possible exchanges match its own code, except for the [listed differences](greybox-stage-5d/spaces.md#differences-from-the-study).
+- **The clock.** Every entry of a reel is hit from its first to its last millisecond. Other random numbers, waiting and message delay don't change the result.
+- **The messages.** Network tests read everything each device receives. A bid sends nothing to the TV, rivals or a page that joins later.
+- **Recovery.** Whole matches for every roster, with random play and restarts, and a second set in which phones keep dropping out. Restarts during a hand, an auction and a reel bring back exactly the same one.
+- **What shops leave out.** 900 late positions are played on. Nothing that was held back could have been used.
+
+**The browser runs before the review**
+
+- **First run,** one test at a time with nothing else running: 91 of 93 passed. The two that failed were right. The ninth introduction card pushed the first row over the TV's top bar at 720p and 1080p. The cards now stand in three columns with shorter texts.
+- **Second run,** on commit `10df200`, with the original game first and then the greybox on four servers at once: 92 of 93 passed, including those two. A camera test allows 2,100 ms for the TV to go back to the game and measured 2,137. It had passed in the first run, and it then passed 6 of 6 alone. The test was left as it is.
+- **Astra's run** of that commit: 92 of 93. Tap Frenzy failed, and failed the same way on `main`, so it was left alone. It passed in the final run here.
+
+**Older tests that changed.** None was relaxed to hide a fault.
+
+- **Test drivers** know the new decisions, wait for the 15 seconds and stop reels. The browser helpers' longest wait went from 30 to 45 seconds for the same reason.
+- **Nine tests about late shops** switch the new spaces off, so they still check the older rules exactly. New tests cover the same moments with the spaces on.
+- **The comparison with the study's board** skips the start of the new spaces, because that study walked past them.
+- **Two groups of tests** (passing on the star, Counterfeit Coin) use another star site. The old one is followed by Chance, which now does something.
+- **Late positions** are 900 instead of 700, and two thirds start away from the new spaces. Otherwise few would still have anything to rule out.
+
+**Risks to watch**
+
+- **Fair timing.** A reel on an old phone or a TV with a picture delay is untested. The phone's own picture counts.
+- **Skill.** A practised player will often hit what they aim for at Chance (Q387 A).
+- **Pace.** An auction takes at least 15 seconds and its reveal.
+- **A changed phone page** could pick among about six reel entries. [Why](greybox-stage-5d/spaces.md#limits)
+- **Late shops** may offer more that turns out useless.
+
+**For Stage 6.** The [motion decision](roadmap.md#motion-decision-before-stage-6) and the scope gap come first. Survival then needs a game that every team plays, where `simulateSurvival` is called now.
+
+## Stage 5C · Spectator betting · Merged, physical test outstanding
 
 Whoever isn't in a Duel, a Solo challenge or a Star Challenge can bet on it for ten seconds, in private. Then the TV shows all the bets, the result is drawn, and the bets are paid. Who wins is still made up. The [reference](greybox-stage-5c/betting.md) has the rules, the formula with worked examples, and every safeguard.
 
@@ -229,7 +316,7 @@ A match now has three shops, two bags per team, free items, transfers, 29 workin
 ### Temporary
 
 - A Heist for a star and a Star Challenge have made-up winners: 17.5% for the Heist's defender and 50/50 for the challenge. They come from the study and aren't rules.
-- Lucky, Unlucky, Event, Chance, Boss and Trickster spaces still do nothing. Scheduled games still have made-up results.
+- Lucky, Unlucky, Event, Chance, Boss and Trickster spaces still did nothing in this stage. Scheduled games still have made-up results.
 
 **Saves and open pages.** Stage 4 used rules version `greybox-10`. Saved matches hold bags, stock, new decisions and permissions, and the last change to what shops sell would make an older save replay differently. Saves from earlier greybox versions won't load. Their files are kept and a new room opens. Finish or drop any match first, then reload every TV and phone page. Test scenarios use their own folder, `.data-greybox-test`.
 

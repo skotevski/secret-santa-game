@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { currentMove } from '../src/engine/play';
+import { toUpset } from '../src/engine/upsets';
 import { worthHaving } from '../src/engine/worth';
 import { exitsFrom, SPACES, START, type SpaceId } from '../src/shared/board';
 import { ITEM } from '../src/shared/items';
@@ -150,13 +151,16 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
   let x = players;
   const int = (n: number) => ((x = (x * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
   const near: SpaceId[] = ['f', 'p53', 'p54', 'p53', 'p54', 'p68', 'p67', 'p66', 'p67', 'p68', 'p28', 'p29', 'p43', 'B', 'E', 'p62', 'p34', START];
+  // From here no single roll reaches the Boss, the Trickster or Chance. After one of those hardly anything is ruled out.
+  const calm = near.filter((space) => toUpset(space) > 6);
   const teams = Math.ceil(players / 2);
   const bases = [18, 19, 20].flatMap((round) => Array.from({ length: teams }, (_, i) => setUp({ at: 'p43', face: 1, star: 't7', round, players, turn: (round - 1) * teams + 1 + i })));
   const tested = { heldBack: 0, debt: 0, starDuels: 0, bets: 0 };
-  for (let i = 0; i < 700; i++) {
+  for (let i = 0; i < 900; i++) {
     const base = bases[int(bases.length)];
+    const places = int(3) ? calm : near;
     const t = base.with((play, s) => {
-      play.race.pawns = play.race.pawns.map(() => near[int(near.length)]);
+      play.race.pawns = play.race.pawns.map(() => places[int(places.length)]);
       play.race.trails = play.race.pawns.map((space) => trailTo(play, space));
       play.race.star.site = (['t7', 't0', 't3'] as const)[int(3)];
       play.ledger.cash = play.ledger.cash.map(() => int(int(2) ? 8 : 30));
@@ -170,7 +174,7 @@ it.each([4, 5, 6])('nothing that is held back could still have been used: %i pla
     // Somewhere on the walk, or at the end of it.
     for (let n = int(4); n > 0 && t.pub.phase === 'choice'; n--) {
       const by = t.pub.players.find((p) => t.me(p.id).choice);
-      if (!by) t.step();
+      if (!by || t.pub.choice?.kind === 'reel') t.step();
       else {
         const { options } = t.me(by.id).choice!;
         t.show();

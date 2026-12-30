@@ -4,7 +4,7 @@ import { ordinaryPrice } from './casino';
 import { rule } from './foundation/errors';
 import { available, held, post, reserve } from './foundation/ledger';
 import { evidenceOf, quoteFor } from './foundation/odds';
-import { contestNow, note, showFirst, teamName, type Betting, type MatchState, type Play } from './play';
+import { contestNow, holdWindow, note, showFirst, teamName, type Betting, type MatchState, type Play } from './play';
 
 /**
  * Spectator bets, around the contest in progress (Stage 5C). `encounters.ts` opens betting once nothing about the contest
@@ -55,24 +55,10 @@ export function missingFromContest(s: MatchState): PlayerId[] {
   return s.players.filter((p) => !p.connected && players.includes(p.id) && !betting.without.includes(p.id)).map((p) => p.id);
 }
 
-/**
- * Q330 A: time to bet stands still while somebody who plays is disconnected. A missing spectator stops nothing. Call
- * this after anything that changes who is here. A pause has its own way of moving deadlines, so this counts from when it
- * began.
- */
+/** Q330 A: time to bet stands still while somebody who plays is disconnected. A missing spectator stops nothing. */
 export function holdClock(s: MatchState): void {
-  const { play } = s;
-  const betting = openNow(play);
-  if (!play || !betting) return;
-  const from = Math.max(s.pausedAt ?? s.now, play.turn.readyAt ?? 0);
-  const missing = missingFromContest(s).length > 0;
-  if (missing && betting.left === null) {
-    betting.left = Math.max(0, s.endsAt! - from);
-    s.endsAt = null;
-  } else if (!missing && betting.left !== null) {
-    s.endsAt = from + betting.left;
-    betting.left = null;
-  }
+  const betting = openNow(s.play);
+  if (betting) holdWindow(s, betting, missingFromContest(s).length > 0);
 }
 
 /**

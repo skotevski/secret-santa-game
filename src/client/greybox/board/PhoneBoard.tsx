@@ -7,9 +7,11 @@ import { pawnLetter, type MatchPrivateState, type MatchPublicState } from '../..
 import { centerCamera } from '../../board/cameraMath';
 import { usePanZoom, ZOOM_STEP } from '../../board/usePanZoom';
 import { nameOf, TeamMark } from '../parts';
+import { BossAnswer, isBossQuestion } from '../Boss';
 import { CasinoAnswer, isCasinoQuestion } from '../Casino';
 import { EncounterAnswer, isEncounterQuestion } from '../Encounters';
 import { ForMate, ItemDecision } from '../PhoneItems';
+import { isChanceQuestion, Nominate } from '../Wheels';
 import { doorText, pawnName } from '../words';
 import { Board } from './Board';
 import { leverShot, routeShot } from './camera';
@@ -61,6 +63,8 @@ export function Decision({ s, me, choice, disabled, onAnswer }: { s: MatchPublic
   }
   if (isCasinoQuestion(choice)) return <CasinoAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   if (isEncounterQuestion(choice)) return <EncounterAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
+  if (isBossQuestion(choice)) return <BossAnswer s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
+  if (isChanceQuestion(choice)) return <Nominate s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   if (choice.kind !== 'route') return <ItemDecision s={s} me={me} choice={choice} disabled={disabled} onAnswer={onAnswer} />;
   const scene = sceneOf(s);
   const picture = { scene, teams: s.teams, doubled: s.doubled, active: choice.pawn };

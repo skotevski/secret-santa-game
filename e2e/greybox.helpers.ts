@@ -15,14 +15,16 @@ export interface GreyboxPhone {
 }
 
 /** The TV's line while it waits for the player whose turn it is. */
-const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard|make room)| won: (?=swap places|pull a lever)| rolled \d+: | is at the .* shop$| picks a free item$)/;
+const TURN = /^(.+?)(?: to roll$|: (?=buy the star|pull the|which way|how much|bet |which vault|keep vault|how to bet|which rival|what is the Duel for|raise it, or|agree to |standard or hard|make room|pick a card|keep the card|stop the reel)| won: (?=swap places|pull a lever)| rolled \d+: | is at the .* shop$| picks a free item$)/;
 
 const CASINO = ['wager', 'invite', 'vault', 'swap', 'again', 'credit'] as const;
 /** These can be for a rival of whoever moves, as a bet on credit can. */
 const CONTEST = ['rival', 'stake', 'raise', 'reply', 'solo', 'places', 'remote', 'room'] as const;
-type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk' | (typeof CASINO)[number] | (typeof CONTEST)[number];
+/** At the Boss and at Chance, where anyone may have to stop the last reel. */
+const SPACES = ['boss', 'bossSwitch', 'reel', 'nominate'] as const;
+type Stop = 'star' | 'lever' | 'route' | 'shop' | 'item' | 'walk' | (typeof CASINO)[number] | (typeof CONTEST)[number] | (typeof SPACES)[number];
 /** The button that changes nothing, or as little as it can, for each kind of choice except a road or a bet. */
-const NOTHING: Record<Exclude<Stop, 'route' | 'wager' | 'rival' | 'stake'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk', invite: 'decline-star', vault: 'vault-1', swap: 'keep-vault', again: 'stop-stars', credit: 'credit-1', raise: 'no-raise', reply: 'refuse-raise', solo: 'solo-standard', places: 'keep-places', remote: 'leave-levers', room: 'leave-prize' };
+const NOTHING: Record<Exclude<Stop, 'route' | 'wager' | 'rival' | 'stake' | 'nominate'>, string> = { star: 'pass', lever: 'leave', shop: 'leave-shop', item: 'no-item', walk: 'walk', invite: 'decline-star', vault: 'vault-1', swap: 'keep-vault', again: 'stop-stars', credit: 'credit-1', raise: 'no-raise', reply: 'refuse-raise', solo: 'solo-standard', places: 'keep-places', remote: 'leave-levers', room: 'leave-prize', boss: 'pick-0', bossSwitch: 'keep-card', reel: 'stop-reel' };
 
 /** A real greybox server in its own process, so tests can stop and restart it like the host's laptop. */
 export class Greybox {
@@ -173,15 +175,15 @@ export class Greybox {
   async finishTurn(name: string, { stopAt, towards }: { stopAt?: Stop; towards?: SpaceId } = {}): Promise<boolean> {
     const mover = this.phone(name);
     const [roll, end] = ['roll', 'end-turn'].map((id) => mover.getByTestId(id));
-    const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk', ...CASINO, ...CONTEST];
+    const kinds: Stop[] = ['star', 'lever', 'route', 'shop', 'item', 'walk', ...CASINO, ...CONTEST, ...SPACES];
     /** The phone that is asked something now, and what. In a Duel it can be a rival's. */
     const find = async () => {
-      for (const { page } of this.phones) for (const kind of page === mover ? kinds : [...CONTEST, 'credit' as const]) if (await page.getByTestId(`${kind}-choice`).isVisible()) return { page, kind };
+      for (const { page } of this.phones) for (const kind of page === mover ? kinds : [...CONTEST, ...SPACES, 'credit' as const]) if (await page.getByTestId(`${kind}-choice`).isVisible()) return { page, kind };
       return null;
     };
     for (;;) {
-      // Six steps, an item and a new star can take longer to show than the usual five seconds, and bets take ten more.
-      await expect.poll(async () => (await end.isVisible()) || (await roll.isVisible()) || !!(await find()), { timeout: 30_000 }).toBe(true);
+      // Six steps, an item and a new star can take longer to show than the usual five seconds, and bets take ten more. A Boss Auction takes 15 and the reveal.
+      await expect.poll(async () => (await end.isVisible()) || (await roll.isVisible()) || !!(await find()), { timeout: 45_000 }).toBe(true);
       if (await end.isVisible()) {
         await end.click();
         await expect(end).toBeHidden();
@@ -199,7 +201,7 @@ export class Greybox {
       const leave = page.getByTestId('leave-casino');
       const first = page.getByTestId(`${kind}-choice`).getByRole('button').first();
       const bet = async () => ((await leave.isVisible()) ? leave : first);
-      const answer = kind === 'route' ? await this.road(page, towards) : kind === 'wager' ? await bet() : kind === 'rival' || kind === 'stake' ? first : page.getByTestId(NOTHING[kind]);
+      const answer = kind === 'route' ? await this.road(page, towards) : kind === 'wager' ? await bet() : kind === 'rival' || kind === 'stake' || kind === 'nominate' ? first : page.getByTestId(NOTHING[kind]);
       const left = await page.getByTestId(`${kind}-choice`).elementHandle();
       await answer.click();
       // The next question can be of the same kind, so wait for this one to go.

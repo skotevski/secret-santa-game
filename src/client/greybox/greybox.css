@@ -67,11 +67,10 @@
 .gb-team .gb-empty { color: #8a93a0; font-weight: 400; }
 .gb-total { margin-left: auto; font-size: 1.3em; font-weight: 900; }
 
-.gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.25fr); }
+.gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.9fr); }
 .gb-intro > section:first-child { padding: 0.3em; min-height: 0; }
-.gb-intro-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6em; align-content: center; }
+.gb-intro-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6em; align-content: center; }
 .gb-intro-cards .gb-card { padding: 0.4em 0.8em; }
-.gb-intro-cards .gb-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .gb-intro-cards h3 { font-size: 1.2em; margin: 0 0 0.15em; }
 .gb-intro-cards p { margin: 0; line-height: 1.3; }
 
@@ -98,7 +97,7 @@
 .gb-price span { color: #d99b00; -webkit-text-stroke: 1px var(--ink); font-size: 1.3em; }
 .gb-price b { font-size: 1.3em; }
 .gb-double { font-weight: 900; color: #8a1c20; }
-.gb-scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45em; align-content: start; overflow: auto; }
+.gb-scores { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45em; align-content: start; overflow: auto; }
 .gb-scores li { border-width: 4px; padding: 0.35em 0.6em; }
 .gb-scores li.active { background: #ffe9a8; }
 .gb-scores h3 { font-size: 1.05em; margin: 0; flex-wrap: wrap; }
@@ -115,6 +114,10 @@
 .gb-scores.many h3 .gb-name { flex: 1 1 4em; }
 .gb-scores.many h3 [data-testid^='stars'], .gb-scores.many h3 [data-testid^='coins'] { margin-left: 0; }
 .gb-side:has(.many) .gb-race { padding: 0.15em 0.8em; }
+.gb-side:has(.many) .gb-race:has(.gb-lasting) { line-height: 1.2; }
+.gb-side:has(.many) .gb-race:has(.gb-lasting) .gb-price { font-size: 1.1em; line-height: 1; }
+.gb-scores.many .gb-members { flex-wrap: nowrap; gap: 0.6em; }
+.gb-scores.many .gb-member { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gb-member.active { font-weight: 900; text-decoration: underline; }
 .gb-play footer { min-height: 4.6em; }
 .gb-play footer > .gb-mark { width: 3em; height: 3em; }
@@ -281,6 +284,47 @@ button.gb-vault { cursor: pointer; }
 .gb-bet-grid .btn { min-height: 3.2em; padding: 0.3em; font-size: 1.1em; }
 .gb-bet-grid .btn small { display: block; font-weight: 600; }
 .gb-bet-grid .btn.on { background: #1c7a50; color: #fff; opacity: 1; }
+
+/* ---------- the Boss, its auction, the Trickster and Chance ---------- */
+.gb-moment.boss { border-color: #1d1418; border-width: 5px; min-width: 24em; max-width: 38em; }
+.gb-moment.boss.good { border-color: #1c7a50; }
+.gb-moment.auction.last { border-color: #b3261e; }
+.gb-moment.trickster { border-color: #8a4a14; border-width: 5px; min-width: 20em; }
+.gb-moment.chance { border-color: #b13173; border-width: 5px; width: 36em; max-width: calc(100% - 19em); }
+.gb-moment.boss .gb-stakes { margin: 0.35em 0; flex-wrap: wrap; }
+.gb-hand { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4em; margin: 0.6em 0; padding: 0; }
+.gb-boss-card { font: inherit; display: grid; place-items: center; align-content: center; width: 6.4em; height: 7.4em; padding: 0.2em; border: 4px solid var(--ink); border-radius: 0.6em; background: #1d1418; color: #fff; text-align: center; }
+.gb-boss-card b { font-size: 2em; line-height: 1.1; }
+.gb-boss-card.open { background: #fff; color: #8a1c20; }
+.gb-boss-card.open b { font-size: 0.8em; }
+.gb-boss-card.gift { color: #14623e; background: #d9f2e3; }
+.gb-boss-card.picked { outline: 5px solid #ffe600; box-shadow: 0 0 0 8px var(--ink); }
+.gb-boss-card small { font-weight: 800; }
+.gb-phone .gb-boss-card { cursor: pointer; font-size: 1.05em; }
+.gb-tosses { list-style: none; margin: 0.4em 0; padding: 0; }
+.gb-tosses li { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2em 0.6em; padding: 0.15em 0; border-top: 2px solid var(--card-2); }
+.gb-tosses span { white-space: nowrap; padding: 0 0.5em; border: 2px solid var(--ink); border-radius: 999px; background: #d9f2e3; font-weight: 700; }
+.gb-tosses span.tails { background: #ffd4d4; }
+.gb-bids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; margin: 0.5em 0; }
+.gb-bids.fine { grid-template-columns: 1fr 1fr; }
+.gb-bids .btn { min-height: 2.9em; padding: 0.2em; font-size: 1.1em; }
+.gb-bids .btn.on { background: #1c7a50; color: #fff; opacity: 1; }
+[data-testid='auction-controls'] p { margin: 0.3em 0; }
+.gb-lasting { font-size: 0.85em; font-weight: 700; border-top: 2px solid var(--card-2); }
+.gb-lasting b { background: #b3261e; color: #fff; border-radius: 0.3em; padding: 0 0.35em; }
+.gb-lasting .gb-mark { width: 1.2em; height: 1.2em; }
+.gb-trick-wheel { display: block; width: 13em; height: 14em; margin: 0 auto; }
+.gb-reels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6em; margin: 0.5em 0; }
+.gb-reel { display: grid; grid-template-rows: 1fr 2.3em 1fr; height: 5.6em; overflow: hidden; align-items: center; justify-items: center; border: 4px solid var(--ink); border-radius: 0.6em; background: #fff; }
+.gb-reel > * { max-width: 100%; box-sizing: border-box; padding: 0 0.3em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gb-reel > b { grid-row: 2; align-content: center; text-align: center; width: 100%; height: 100%; }
+.gb-reel.running > b { background: #ffe600; border-block: 3px solid var(--ink); }
+.gb-reel.stopped { background: #d9f2e3; }
+.gb-reel > small { opacity: 0.6; }
+.gb-reel .rare { color: #a01f5f; }
+.gb-phone .gb-reel { color: var(--ink); font-size: 1.35em; margin: 0.4em 0; }
+/* The press counts from when the finger comes down, so it must never begin a scroll. */
+.gb-phone .gb-stop { width: 100%; min-height: 5.5em; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
 /* ---------- the 84-space board ---------- */
 .gbb { width: 100%; height: 100%; display: block; background: #dfeedd; border-radius: 0.5em; --later: #6b5b95; }

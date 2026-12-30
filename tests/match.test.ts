@@ -5,7 +5,7 @@ import { towardsStar } from '../scripts/steer';
 import { exitsFrom, initialBoard, START } from '../src/shared/board';
 import { MATCH_RULES } from '../src/shared/match';
 import { playbackMs } from '../src/shared/turnEvents';
-import { closeBetting } from './table';
+import { closeAuction, closeBetting } from './table';
 
 let ids = 0;
 afterEach(() => vi.restoreAllMocks());
@@ -53,8 +53,9 @@ const show = (m: MatchEngine): void => {
   const { readyAt } = m.publicState().turn ?? {};
   if (readyAt) m.tick(readyAt);
   // Spectators may bet, and never have to. The match goes on by itself.
-  if (m.publicState().phase !== 'betting') return;
+  if (!['betting', 'auction'].includes(m.publicState().phase)) return;
   closeBetting(m);
+  closeAuction(m);
   show(m);
 };
 const active = (m: MatchEngine) => m.publicState().turn!.activePlayerId;
@@ -67,6 +68,7 @@ function step(m: MatchEngine, buy: (choiceId: string) => boolean = () => true) {
   if (s.phase === 'scheduledGame') return host(m, { type: 'finishRound', round: s.round });
   const me = m.privateState(s.choice?.playerId ?? active(m))!;
   const { choice } = me;
+  if (choice?.kind === 'reel') return play(m, me.playerId, { type: 'stopReel', reelId: choice.id, at: m.clock });
   if (choice) {
     // Every third lever is pulled, so later play runs on boards in every state.
     const pull = choice.kind === 'lever' && s.turn!.turnId % 3 === 0;
@@ -100,7 +102,7 @@ describe('a team turn', () => {
     const path = [from, ...events.flatMap((e) => (e.type === 'step' ? [e.to] : []))];
     expect(path).toHaveLength(roll! + 1);
     path.slice(1).forEach((to, i) => expect(exitsFrom(initialBoard(), path[i])).toContain(to));
-    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START, items: 0, bonus: 0, tripwire: false, detour: null, drain: null })));
+    expect(s.teams[team].pawns).toEqual([2 * team, 2 * team + 1].map((id) => ({ id, space: id === pawn ? path.at(-1) : START, items: 0, bonus: 0, tripwire: false, detour: null, drain: null, slowed: false, backwards: false })));
     const landings = events.flatMap((e) => (e.type === 'land' ? [e] : []));
     expect(landings).toMatchObject([{ space: path.at(-1) }]);
     expect(s.teams[team].coins).toBe(15 + landings[0].coins);
@@ -153,13 +155,19 @@ describe('a team turn', () => {
     let bothBought = 0;
     for (let seed = 1; seed <= 10; seed++) {
       const { m } = started({ rounds: 40, seed });
-      while (m.publicState().phase !== 'finished') step(m);
+      // The Boss, Chance and Duels move stars as well, and every such move is an event of its turn.
+      const moved = new Map<number, number[]>();
+      while (m.publicState().phase !== 'finished') {
+        const { turn, teams } = m.publicState();
+        if (turn) moved.set(turn.turnId, teams.map((_, team) => turn.events.flatMap((e) => (e.type === 'stars' ? e.changes : e.type === 'starWager' ? [e] : [])).reduce((n, c) => n + (c.team === team ? c.stars : 0), 0)));
+        step(m);
+      }
       const { ledger, opening, stars } = m.checkpoint().play!;
       opening.teams.forEach((_, team) => {
         const mine = ledger.entries.filter((e) => e.from === team || e.to === team);
         expect(wallet(m, team)).toBe(mine.reduce((sum, e) => sum + (e.to === team ? e.amount : -e.amount), 15));
         const sales = mine.filter((e) => e.reason === 'star');
-        expect(sales).toHaveLength(stars[team]);
+        expect(sales).toHaveLength(stars[team] - [...moved.values()].reduce((n, by) => n + by[team], 0));
         if (new Set(sales.map((e) => moveAt(opening, e.turn).seat)).size === 2) bothBought++;
       });
     }
@@ -354,7 +362,7 @@ it('no view reveals the hidden star, seed, random sequences, saved commands or r
   const { m } = untilStar();
   const chooser = m.publicState().choice!.playerId;
   const pub = m.publicState();
-  expect(Object.keys(pub.star!).sort()).toEqual(['next', 'price', 'site']);
+  expect(Object.keys(pub.star!).sort()).toEqual(['next', 'ordinary', 'price', 'site']);
   expect(Object.keys(pub.choice!).sort()).toEqual(['cover', 'kind', 'options', 'pawn', 'playerId', 'playerIds', 'price']);
   const views = [pub, ...pub.players.map((p) => m.privateState(p.id))];
   const keys = new Set<string>();

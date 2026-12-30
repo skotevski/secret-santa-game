@@ -31,8 +31,14 @@ export interface Inventory {
   tripped: boolean[];
   /** By pawn: who chooses its next fork. */
   detours: (null | { team: number; seat: number })[];
-  /** By pawn: the pawn that gets up to three steps of its next roll, won in a Duel. */
+  /** By pawn: the pawn that gets up to three steps of its next roll, won in a Duel or through Borrowed Time. */
   drains: (number | null)[];
+  /** By pawn: a Boss Auction caps its next roll. Unlike a Tripwire, that leaves the die alone. */
+  slowed: boolean[];
+  /** By pawn: the Trickster turns its next roll around. */
+  backwards: boolean[];
+  /** By team: it has to walk past the next shop. */
+  missShop: boolean[];
   /** Oldest first. Several teams may have trapped the same lever, each of them once (Q375). */
   traps: { lever: LeverId; team: number }[];
   /** Teams that know where the next star will be. Forgotten when the star is sold. */
@@ -52,6 +58,9 @@ export function openInventory(pawns: number): Inventory {
     tripped: each(() => false),
     detours: each(() => null),
     drains: each(() => null),
+    slowed: each(() => false),
+    backwards: each(() => false),
+    missShop: Array.from({ length: pawns / 2 }, () => false),
     traps: [],
     compass: [],
     capsules: [],
