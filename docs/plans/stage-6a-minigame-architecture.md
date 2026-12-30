@@ -78,16 +78,16 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 
 **It holds up in a first trial.** Two tiny games from the same starting commit merged in both orders without a conflict, and gave the same files. Today's way, adding a line to one shared list, gave a conflict.
 
-**What you would approve next:** PR 1 and PR 2 of the [five below](#the-pull-requests), and the two [questions](#questions-for-steve). The first game that friends can play is PR 3.
+**What you would approve next:** only **PR 1**, the kit. It changes nothing in a match. The other [pull requests](#the-pull-requests) and the [questions](#questions-for-steve) can follow later. The first game that friends can play is PR 3.
 
 ## From a blank folder to phones and TV
 
-*Every `game:` command is proposed.*
+*Every `game:` command is proposed. Which PR brings which command is in [the table](#the-pull-requests).*
 
 1. **Create it.** `npm run game:new -- parcel-recall "Parcel Recall"` makes a small working game in its own folder. It starts as a draft, so it can't turn up in a match.
 2. **Change it.** Write what happens in `server.ts`, and the two screens in `Phone.tsx` and `Tv.tsx`.
 3. **Check it.** `npm run game:check -- parcel-recall` plays it hundreds of times with pretend players and lists what is wrong.
-4. **Play it.** `npm run game:play -- parcel-recall --players 4 --bots 3` opens the TV page with a QR code. Scan it with one phone, and bots fill the other seats. There is no board round to play first.
+4. **Play it** (from PR 2B). `npm run game:play -- parcel-recall --players 4 --bots 3` opens the TV page with a QR code. Scan it with one phone, and bots fill the other seats. There is no board round to play first.
 5. **Hand it in.** Set `status: 'ready'` and open a PR that contains only that folder. Once merged, new matches can pick it.
 
 ## What a game author writes
@@ -96,6 +96,7 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 src/minigames/parcel-recall/
   game.ts            name, formats, length, how to play     may reach phones
   server.ts          the rules and every secret             laptop only
+  server/            more rules or question lists (optional) laptop only
   Phone.tsx          the phone screen
   Tv.tsx             the TV screen
   shared.ts          shapes both halves use (optional)      may reach phones
@@ -145,7 +146,7 @@ export interface Setup {
   practice: boolean;
 }
 export interface Outcome<Details> {
-  winners: number[]; // places in `sides`. More than one is a tie
+  winners: number[] | 'none'; // places in `sides`. More than one is a tie. 'none' must be said outright
   scores: Record<string, number | null>; // null: didn't take part
   details: Details; // public once the result is up
   stats?: Record<string, Record<string, number>>; // by player
@@ -158,6 +159,8 @@ export interface GameRules<State, Tv, Phone, Details> {
   /** The next moment something happens by itself, or null. `advance` is called then. */
   nextAt(state: State): number | null;
   advance(state: State, t: number): State;
+  /** The host went on without this player, or they came back. Never undo what they did, and never wait for them. */
+  away(state: State, player: string, gone: boolean, t: number): State;
   finished(state: State): boolean;
   tvView(state: State, t: number): Tv;
   phoneView(state: State, player: string, t: number): Phone; // for the people playing
@@ -169,6 +172,8 @@ export interface GameRules<State, Tv, Phone, Details> {
 - **Time.** Games only see milliseconds since GO. The match stops that clock in a pause, so authors never have to think about pauses.
 - **One way in.** Phones call `send(data)`, whether it is one final answer or ten finger positions a second. The match adds the player, a number and the time.
 - **`nextAt`** lets a game change by itself, such as showing the next parcel, without saving anything while nothing happens.
+- **`away`** says that the host went on without someone, or that they are back. The game keeps what they did, gives them nothing new, and stops waiting for them.
+- **No winner must be said outright,** with `'none'`. An empty list is a mistake. The match never guesses from a zero, because zero can be the best score in another game.
 - **The match checks the outcome:** real sides, a score or `null` for everyone, and plain data. A game that breaks this can't pay anybody (see [When something goes wrong](#when-something-goes-wrong)).
 - **Formats** use today's names. `individual`: everyone for themselves. `team`: team against team. `alliance`: two mixed sides. `asymmetric`: one against the rest. `onePerTeam`: one player from each team.
 
@@ -188,10 +193,11 @@ Five parcels appear on the TV, one a second. Then everyone taps the order on the
 | --- | --- | --- |
 | 2.0 s | The third parcel shows | TV: `{ parcel: 1, place: 2, done: [] }`. Ana's phone: `{ open: false, mine: null }`, so no parcel at all. |
 | 2.4 s | A changed phone page sends Ben's guess early | Refused: `still_showing` |
-| 9.1 s | Ana sends `3 0 1 2 2` | Ana's phone: her own answer. TV: `done: ["Ana"]`. Nobody else gets what she sent. |
+| 9.1 s | Ana sends `3 0 1 2 2` | Ana's phone: Ana's own answer. TV: `done: ["Ana"]`. Nobody else gets what Ana sent. |
 | 9.2 s | Ana sends another order | Refused: `already_sent`. The first one stands. |
 | 10.2 s | Cy sends `3 1 1 3 2` | TV: `done: ["Ana", "Cy"]` |
 | 11.0 s | Dot's phone drops out | The clock stops for everyone. Dot returns and still has an empty answer to fill in. The hidden order stays the same. |
+| | *If Dot doesn't return:* the host goes on without Dot | Dot has no answer and no score. The round no longer waits for Dot. |
 | 12.7 s | Dot has sent, and Ben sends last | Everyone is done, so the result is locked. Then all answers appear at once. |
 
 **Prize.** Ana 5, Ben 5, Dot 4, Cy 3. Ana and Ben tie, so Red and Blue each get 4 coins: 15 → 19 for both. **If Ana and Cy had tied instead,** Red would get 4 coins once, not 8. I ran both through today's `settleGame`.
@@ -200,7 +206,7 @@ Five parcels appear on the TV, one a second. Then everyone taps the order on the
 
 A marker follows your finger from side to side. Eight gates pass, one every two seconds, for all runners at the same time. Most gates win.
 
-**Round 4, one player per team.** Cy last played in round 1, so Cy has missed two games in a row and goes first for Red. For Blue, Ben last played in round 2 and Dot in round 3, so Ben has the better chance (2 in 3) and gets picked. Ana and Dot watch.
+**Round 4, one player per team.** Everyone played round 1. Rounds 2 and 3 had one player per team: Ana twice for Red, then Ben and Dot once each for Blue. So Cy has missed two games in a row and goes first for Red. Ben and Dot have both played twice, but Ben has waited longer. That gives Ben 2 chances in 3, and Ben gets picked. Ana and Dot watch.
 
 | Time | What happens | What the screens get |
 | --- | --- | --- |
@@ -208,12 +214,13 @@ A marker follows your finger from side to side. Eight gates pass, one every two 
 | 6.0 s | Cy's marker is at 0.40, the middle of gate 3 | TV, both runners and both spectators: every gate and marker. Nothing here is secret. |
 | 6.0 s | A repeated position from 5.9 s arrives | Ignored. A message the match already has is confirmed again and not counted twice. |
 | 6.1 s | Cy's phone claims position 7 | Refused: `off_the_track` |
-| 8.0 s | Ben's positions arrive 0.4 s late | They count at the time Ben moved. A gate waits one second before it counts as missed. |
+| 8.0 s | Ben's positions arrive 0.4 s late | They count at the time Ben moved. A gate waits one second for late positions before it is settled. |
 | 9.0 s | Dot's phone, a spectator, drops out | Nothing stops |
 | 11.0 s | Cy's phone drops out | Play stops for both. After Cy is back: 3, 2, 1, and on from the same moment. |
-| 18.0 s | All gates are done | Cy 7, Ben 6 |
+| | *If Cy doesn't return:* the host goes on without Cy | Cy keeps the gates so far and misses the rest. With 5 gates, Cy still beats Ben's 4. |
+| 17.0 s | All gates are settled | Cy 7, Ben 6 |
 
-**Prize.** Red gets 4 coins, Blue nothing. In a tie, both teams would get 4. A phone that claims to jump across the whole track only moves as far as a finger could.
+**Prize.** Red gets 4 coins, Blue nothing. In a tie, both teams would get 4. If nobody passes a gate, nobody wins. A phone that claims to jump across the whole track only moves as far as a finger could. A gate only counts with a position from the last quarter second before it, so a silent phone earns nothing for long.
 
 **What selection does with other teams**
 
@@ -261,7 +268,9 @@ I ran these through today's `pickRepresentative`. Games for everyone need no pic
 
 | File | May import |
 | --- | --- |
-| `server.ts` | Its own `game.ts` and `shared.ts`, and the kit's server half. No engine, no Node, no screens. |
+| `game.ts` | The kit's types only. It holds plain values and no code, because phones may get all of it. |
+| `shared.ts` | The kit's types only. Shapes and fixed numbers, never an answer. |
+| `server.ts` | Its own `shared.ts` and `server/` files, and the kit's server half. Not `game.ts`, no engine, no Node, no screens. |
 | `Phone.tsx`, `Tv.tsx` | Its own `game.ts`, `shared.ts`, styles and assets, React, and the kit's screen half |
 | `bots.ts`, tests | Anything in the folder. Never part of the game itself. |
 | Any file | Nothing from another game |
@@ -270,7 +279,11 @@ I ran these through today's `pickRepresentative`. Games for everyone need no pic
 
 1. **Imports**, by following them from each entry file. Tried: it caught another game, the engine, Node and the rules.
 2. **The finished files.** The build lists everything that went into the screens and stops if a laptop file is among them. Tried with a planted answer: once a screen imported the rules, the build failed. Otherwise the answer was in no public file, and the ordinary picture was there.
-3. **What is sent.** Three separate views, for the TV, a player and a spectator. The match has no way to send the whole state. A **twin test** changes only the secrets, such as the hidden order and Cy's answer. Every other screen must get exactly the same until the result. Tried by hand with Parcel Recall.
+3. **What is sent.** Three separate views, for the TV, a player and a spectator. The match has no way to send the whole state. The **twin test** compares two games that differ only in something **not shown yet at that moment**. Every screen must be identical.
+   - **At 2.0 s,** changing the fourth or fifth parcel must change nothing on any screen.
+   - **Control:** changing the third parcel, which is showing, must change the TV and no phone. Without this, a blank TV would pass.
+   - **After Cy has sent,** changing Cy's answer must change only Cy's phone, until the result.
+   - Tried on paper with Parcel Recall. The author lists each secret and when it is revealed.
 4. **Where else it could leak.** The shared tests also look at the snapshot after a reconnect, the public log, refusals and the server's printed messages. All get only the round, the title and, at the end, the result.
 
 **Two limits**
@@ -282,39 +295,88 @@ I ran these through today's `pickRepresentative`. Games for everyone need no pic
 
 ## One round, step by step
 
-Today [`playScheduledGame`](../../src/engine/match.ts#L1216) picks players, makes up a winner and pays, all in one step. **The split:** the pick moves to the start, the payment to the end, and a new phase called `contest` goes between them. [`settleGame`](../../src/engine/foundation/games.ts#L79) keeps paying, and [`finishRound`](../../src/engine/match.ts#L1242) still starts the next round.
+Today [`playScheduledGame`](../../src/engine/match.ts#L1216) picks players, makes up a winner and pays, all in one step. **The split:** the pick moves to the start, the payment to the end, and a new phase called `contest` goes between them. [`finishRound`](../../src/engine/match.ts#L1242) still starts the next round.
 
 | Stage | Who can act | Clock | Saved | Next |
 | --- | --- | --- | --- | --- |
-| **Pick** | Nobody. Later: any teammate names a player. | None | Game, players, sides, attempt 1 | Brief |
-| **Brief** | Players: Ready, once the game has loaded. Host: start anyway. | None | Who is ready | Countdown |
+| **Pick** | Nobody. From PR 6: any teammate names a player. | None | Game, players, sides, attempt 1 | Brief |
+| **Brief** | Players: Ready, once the game has loaded. Host: go on without someone who is missing or can't load it. | None | Who is ready, who is left out | Countdown |
 | **Countdown** | Nobody | 3 s | Start | Live |
 | **Live** | Players only. Host: pause. | The game's length, plus 1 s for late messages | Every accepted input | Locked |
 | **Locked** | Host: skip the show | 5 s | The outcome. **No coins yet.** | Paid |
-| **Paid** | Host: continue | 12 s, as today | Coins, attendance, result, all in one step | Next round |
+| **Paid** | Host: continue | 12 s, as today | Result, attendance and coins, all in one step | Next round |
 
-The coins move only after the reveal, so no phone can give the result away through a wallet. The 3, 1 and 5 seconds are proposals.
+- **Nobody starts a scored round without the game on their phone.** The host can wait or go on without that person. They then have no score and haven't played, so they still count as waiting.
+- **Coins move only after the reveal,** so no phone can give the result away through a wallet.
+- The 3, 1 and 5 seconds are proposals.
 
-**Names.** Every message says which attempt and which **stretch** it belongs to, plus its own number: room, round 4, attempt 1, stretch 2, message 57. A stretch ends at each pause.
+### Settling a round once
 
-**What the match refuses, before the game hears of it**
+[`settleGame`](../../src/engine/foundation/games.ts#L79) refuses a round without a winner today. Its only guard against doing something twice is the payment. **So the round gets its own record,** `scheduled/4`, whether or not anyone is paid. Result, attendance, coins and this record are saved together. If the record exists, everything is refused as `already_settled`.
+
+**Attendance** counts once for everyone who was in the game at GO, including somebody who dropped out later.
+
+| Best score | Red (Ana, Cy) | Blue (Ben, Dot) | Last round of the match |
+| --- | --- | --- | --- |
+| Ana and Ben | 4 | 4 | 6 and 6 |
+| Ana and Cy | 4, once | 0 | 6, once |
+| Nobody | 0 | 0 | 0 and 0 |
+
+**No winner:** the TV says "No winner. Nobody got a parcel in the right place." and shows the answer. Phones say "No winner this round. No coins." Then the match goes on as usual, with no replay.
+
+### What the match refuses
+
+Every message says which attempt and which **stretch** it belongs to, plus its own number: round 4, attempt 1, stretch 2, message 57. A stretch ends at each pause, and numbers start again at 1.
 
 | Message | Answer |
 | --- | --- |
 | Someone who isn't playing | `not_playing` |
 | An earlier attempt, or from before a pause | `stale`. The phone throws it away. |
-| Already received | Confirmed again, never counted twice |
-| Over 1 s old, or over 0.3 s in the future | `too_late` or `invalid_time`. Chance uses [the same limits](../../src/shared/chance.ts#L15). |
-| After the end | Counts only if it was done before the end and arrives within 1 s |
-| More than 20 a second, or over 500 characters | Dropped, and the phone is told to slow down |
+| Already saved | Confirmed again with the same answer, never counted twice |
+| A number that skips one | "Send 56 first." So a confirmation never covers a message that got lost. |
+| Arrived over 1 s after the moment it claims, or claims over 0.3 s in the future | `too_late` or `invalid_time`. Chance uses [the same limits](../../src/shared/chance.ts#L15). |
+| Claims a moment after the end | `after_end` |
+| More than 20 a second, or over 500 characters | Not taken, and the number stays free. The phone slows down. |
+
+### Two clocks and one order
+
+**Each message has two times:** when the player says it happened, and when the laptop received it. The laptop writes down the second one at once. **The claimed time decides what the move does. The received time decides whether it was in time.** Neither depends on when it gets saved.
+
+**The order is always the same:**
+
+1. Messages in the order received. If two have the same moment: by player id, then by number.
+2. Before each message, everything that was due **before** it arrived, such as a gate closing.
+3. At exactly the same moment, the message goes first.
+4. At the end of a batch, everything due up to the batch's own time.
+5. A pause, "go on without" or restart comes last, in the same saved line.
+6. When the game is finished, or 1 s after its time is up, the outcome locks. Anything later in the order is refused as `locked`.
+
+**This needs one exception in today's code.** [`apply`](../../src/engine/match.ts#L177) settles a passed deadline *before* the command that follows it. In a live game, only batches may move the clock, or the case below would go wrong.
+
+**Each batch goes through four steps:** try it on a copy, save the line, make the copy live, confirm to the phones. The line holds the batch's end time, every message with both times and its number, and what came last. The saved state holds each player's last number and the refusals of this stretch. Replaying the lines gives exactly the same game.
+
+**Traces.** Gate 4 is at 8.0 s and closes at 9.0 s. Cy's phone sends the position of 7.99 s.
+
+| Case | What happens |
+| --- | --- |
+| **Received at 8.98, batch at 9.05** | The message goes first, then the gate closes at 9.0. Cy passes. |
+| **The confirmation gets lost,** and the phone sends it again at 9.10 | Confirmed again. Still four gates settled, not five. |
+| **Paused at 9.20,** and a message from before arrives | `stale`. Messages received before the pause are already in its line. |
+| **Saving fails at 8.99 and 9.09, and works at 9.19** | Nothing changes in between, and the gate stays open. Then the message received at 8.98 still goes before the gate at 9.0. Cy passes, once. |
+| **Received at 9.01** | The gate has closed, and the message is over 1 s old: `too_late` |
+
+I ran these five on paper. I also cut the same 316 messages into batches at random, 500 times, with repeats and failed saves. All 500 ended with the same gates, scores and finish time, and replaying the saved lines gave the same game. PR 2A and PR 4 should each include this as a test.
+
+**What counts as safe**
+
+- **Confirmed means saved.** It survives a crash of the server program.
+- **Not confirmed can be lost.** Normally that is a tenth of a second of movement. It can be longer after a slow moment, failed saves or a bad connection.
+- **Not covered:** power loss. The save goes to the system, not straight to the disk. That is true today as well.
+- **After a crash** the game continues, paused, from the last saved moment. The clock is saved at least once a second while saving works.
 
 ### Saving fast input
 
-**Collect inputs for a tenth of a second, then save them together, then use them, then confirm them.** The server already has that beat ([`TICK_MS`](../../src/server/room.ts#L75)). A phone shows its own movement at once, and keeps each position until it is confirmed.
-
-- **"Accepted" means saved.** A phone never gets a confirmation for something a crash could undo.
-- **If the server crashes,** at most the last unconfirmed tenth of a second is gone, and the player continues from their last confirmed position.
-- **Not covered:** the save goes to the system, not straight to the disk. Losing power could cost more. That is true today as well.
+A single answer closes a batch by itself, at once. PR 4 adds fast input: **collect for a tenth of a second, then close the batch.** It is the same line and the same order, so only the timing of batches is new. The server already has that beat ([`TICK_MS`](../../src/server/room.ts#L75)). A phone shows its own movement at once.
 
 **Why together? Not because of the laptop.** I measured a real ten-player match in round 30:
 
@@ -330,16 +392,19 @@ The coins move only after the reveal, so no phone can give the result away throu
 
 | What | What happens |
 | --- | --- |
-| **A save fails** | Nothing changes and nothing is confirmed. Phones send again. After one second without a successful save, the TV tells the host. |
+| **A save fails** | Nothing changes and nothing is confirmed. The messages wait with their times. After one second, the server takes no new messages and the TV tells the host. The first save that works ends at that moment, and pauses the game there. |
 | **A player drops out** | Everything stops (Q330 A). The host waits, restarts, or goes on without them ([Q401](#questions-for-steve)). |
+| **A phone goes silent** | The server only notices a lost connection after up to [10 s](../../src/server/app.ts#L49), which would cost several gates. So phones send a small sign of life four times a second during live play. After 1 s of silence, the player counts as missing. |
+| **A player returns after the host went on** | They can play again from that moment. Nothing is filled in for the time away. An answer they had sent still counts. |
 | **A spectator drops out** | Nothing stops |
 | **They come back** | The phone gets its current view, the last confirmed number and the time left. Nothing is drawn again. |
 | **Crash just before paying** | The locked result is saved. The match returns paused. After **Continue**, the show ends and the prize is paid once. |
-| **Crash just after paying** | The match returns to the result, with the coins already there. A second payment is refused as `already_settled`, which I checked. |
-| **A message from before the pause arrives after it** | Refused as `stale` |
+| **Crash just after paying** | The match returns to the result, with the coins already there. A second attempt is refused as `already_settled`. |
 | **The host restarts the game** (Q336 D) | Only before the result is locked. Attempt 1 is void and keeps no scores. Attempt 2 has the same game, players and prize. Parcel Recall gets a new order, Ribbon Run the same gates. |
-| **The game itself has a bug** | The match stays as last saved, and the round stops. The host restarts it, or takes a simulated result that says so. |
+| **The game itself has a bug** | The match stays as last saved, and the round stops. The host can restart it. What if it fails again? That is [Q403](#questions-for-steve). |
 | **The server restarts** | Never a new draw, and never a restart by itself |
+
+**A host can't swap a game for a simulated result.** Otherwise a bad score could be replaced after seeing it.
 
 **While play is stopped,** every screen covers the game. Otherwise a pause would give extra time to look at a parcel.
 
@@ -347,40 +412,56 @@ The coins move only after the reveal, so no phone can give the result away throu
 
 ## Choosing games, and keeping old matches safe
 
-**Choosing.** Today's plan still decides which rounds are for everyone (60%, and always the last). New is which game fills each round: one that fits, not used yet if possible, otherwise the one used longest ago (Q301). It uses its own random numbers, so dice, stars and shops stay as they are.
+**Choosing.** Today's plan still decides which rounds are for everyone (60%, and always the last). New is which game fills each round: one that fits, not used yet if possible, otherwise the one used longest ago (Q301). Candidates are always sorted by id, letter by letter, before anything is drawn. The choice uses its own random numbers, so dice, stars and shops stay as they are. It is saved before anyone sees it.
 
-**If no real game fits,** the round is simulated as today, and says so. When the match starts, the TV tells the host: "6 of 10 round games are real. 4 are simulated, because no game for one player per team is ready." A development flag, `--simulate-games` (proposed), simulates all of them. The party-ready version should refuse to start with simulated rounds.
+**If no real game fits,** the round is simulated as today, and says so. When the match starts, the TV tells the host: "6 of 10 round games are real. 4 are simulated, because no game for one player per team is ready." This is decided before the round, never after play. A development flag, `--simulate-games` (proposed), simulates all of them. The party-ready version should refuse to start with simulated rounds.
 
-**A saved match keeps its games.** The room's save file lists the ready games and their rules versions from the moment it opened. A match restored later uses that list, not what is installed now. So a third game never changes a running match. The match engine is handed that list and the rules, as it is handed the seed today, and never looks in the folders itself.
+### What a match remembers
 
-| Change | A saved match |
-| --- | --- |
-| A new game is added | Continues unchanged |
-| A game's look changes | Continues unchanged |
-| A game's rules change, and `rules` goes up | Isn't opened. The file is kept, and the message names the game and version. |
-| A game is removed | The same |
-| Rules change, but the author forgot to raise `rules` | Caught before merging: each game keeps a few recorded plays, and the check replays them |
+- **In the first line of its save file,** from the moment the room opens: every game it may use, sorted by id. For each: `id`, `kit`, `rules`, `formats`, `players`, `controls`, `seconds`, `restart`, `skill` and a **fingerprint**. Also which games the host switched off, and the version of the code.
+- **In the saved state:** the game of each round so far, the attempt, and where each random sequence stands. Each attempt has its own sequence, named after round and attempt. Reconnecting reads nothing from it.
 
-- **Save version.** PR 2 changes what a match saves, so `greybox-18` becomes `greybox-19`. As with earlier stages, older matches then aren't opened and their files are kept. **Later games don't change the version.**
-- **An existing weak spot.** When a save can't be opened, the server starts a new room, and only the newest five files are kept. After five more rooms, the old match is deleted. PR 2 should leave files it couldn't open out of that count.
-- **Random numbers.** Each attempt has its own sequence, named after round and attempt. Reconnecting reads nothing from it.
+**The fingerprint** is calculated at every build from the text of `server.ts`, every file it imports (also from the kit), and the values above. **If any of it changes, the fingerprint changes,** even for a scoring rule that no test ever reaches. Nobody has to remember anything. The `rules` number is only for people, so a message can say "Parcel Recall 2".
+
+| Change | A saved match | A new match |
+| --- | --- | --- |
+| A game is added | Opens, and never uses it | Can use it |
+| Only the look: `Phone.tsx`, `Tv.tsx`, styles, assets | Opens | New look |
+| Title, how to play, or `status` | Opens | New text, or no longer chosen |
+| Rules, or a kit file that they use | **Isn't opened** | New rules |
+| Formats, players, length or skill | **Isn't opened** | New choice |
+| A folder is removed | **Isn't opened** | Can't choose it |
+
+- **"Isn't opened"** means: the file stays, a new room opens, and the message names the game and the code version that can still open it.
+- **It is strict on purpose.** Even tidying up a rules file closes old matches. A party match lasts one evening, so that is a fair price.
+- **Why the look is safe:** screens only draw the views that the rules give them. They can't decide anything, and replaying a match never runs them. That is also why `server.ts` may not import `game.ts`, where the title is.
+- **The match engine gets this list handed to it,** as it gets the seed today. It never looks in the folders itself.
+- **Tried in the throwaway copy:** a changed style, screen and title kept the fingerprint. One added rule that nothing uses changed it. Windows line endings didn't matter.
+- **Checks for PR 1 and 2A:** each row of the table, once with an old match and once with a new one.
+
+**Taking back a game safely.** Set `status: 'draft'` and leave the folder. New matches don't choose it, and saved ones can finish. Delete the folder later, once no saved match needs it.
+
+**Other effects**
+
+- **Save version.** PR 2A changes what a match saves, so `greybox-18` becomes `greybox-19`. As with earlier stages, older matches then aren't opened and their files are kept. **Adding games never changes the version.**
+- **An existing weak spot.** Only the newest five save files are kept. So after five more rooms, a match that couldn't be opened is deleted. PR 2A should leave such files out of that count.
 - **Untouched:** the original game, Lantern Bay, Tap Frenzy, Number Guess, the current kit commands and all studies.
 
-**One change to the odds.** A round result holds exactly one winning side today, and spectator odds (Q366 B) read it. With ties, I propose that tied sides share the win: two winners count half each. With one winner nothing changes.
+**One change to the odds** needs your approval: ties, in [Q402](#questions-for-steve).
 
 ## What today's code gives us
 
 | Today | Keep | Change |
 | --- | --- | --- |
 | [Generator](../../scripts/new-minigame.ts), [runner](../../scripts/minigame.ts) | The idea and the friendly messages | They write three files in three folders, and load a test file by name. The new ones use one folder. |
-| [Tester](../../scripts/minigameBench.ts) | Same seed gives the same game, plain data, nonsense input, a missing player, 3 to 10 players with both layouts | It knows no privacy, two sides, one per team, pauses, repeats or restore. PR 1 and 2 add those. |
+| [Tester](../../scripts/minigameBench.ts) | Same seed gives the same game, plain data, nonsense input, a missing player, 3 to 10 players with both layouts | It knows no privacy, two sides, one per team, pauses, repeats or restore. PR 1 and 2A add those. |
 | [Game contract](../../src/engine/minigames/types.ts) | Rules without side effects, separate views | It exposes the real time, one public view for everyone, and match rules |
 | [Two hand-kept lists](../../src/engine/minigames/registry.ts), [the other](../../src/client/minigames/index.tsx) | For the original game only | They caused the conflict in my trial |
 | [Scoring](../../src/engine/minigames/scoring.ts) | For the original game only | It averages teams and pays by place. The board pays each winning team one prize. |
 | [Tap Frenzy](../../src/engine/minigames/tapFrenzy.ts) | Instant feedback, then a report five times a second. A limit on what is humanly possible. | Copied as an idea, not as code |
 | [Shared clock](../../src/client/clock.ts), [saving first](../../src/engine/match.ts#L189), [holding a clock](../../src/engine/play.ts#L432) | Used as they are | The game's clock joins them |
 | [Scripts](../../package.json), [Vite and Vitest](../../vite.config.ts), [TypeScript](../../tsconfig.json) | One Vite build for the screens, one esbuild file for the server | PR 1 runs the finder before each, adds the tests inside game folders, and type-checks `scripts/games.ts` too |
-| [Simulated results](../../src/engine/simulatedGames.ts), [match state](../../src/shared/match.ts) | Used when no real game fits | Winners become a list of sides everywhere. The public result says which game it was, and whether it was simulated. |
+| [Simulated results](../../src/engine/simulatedGames.ts), [match state](../../src/shared/match.ts) | Used when no real game fits | The winning side becomes a list of sides, which can be empty. The public result says which game it was, and whether it was simulated. |
 | [Room](../../src/server/room.ts), [save file](../../src/server/journal.ts) | One path for every command: check, save, use, confirm. A half-written line is cut off. | A combined line for fast input, a small message for the live view, and the list of games in the file's first line |
 | [Phone](../../src/client/greybox/GreyboxPhone.tsx), [TV](../../src/client/greybox/GreyboxTv.tsx) | Everything around the round | Both show the game's screen during `contest`. The TV's "Simulated result" text stays for simulated rounds only. |
 | [Test scenarios](../../src/engine/scenarios.ts) | The pattern for `game:play` | It opens the same server, room and match, and goes straight to one contest |
@@ -409,7 +490,8 @@ If you need something the kit doesn't have, stop and write down what and why.
 | `npm ci` | Finishes without errors |
 | `npm run game:new -- parcel-recall "Parcel Recall"` | Lists the new files, all in one folder |
 | `npm run game:check -- parcel-recall` | Imports, types, your tests, the shared tests and secrets each say `ok` with a count |
-| `npm run game:play -- parcel-recall --players 4 --bots 3 --port 4101` | TV link, QR code, and a game with one real phone |
+| `npm run game:list` | Your game, its formats and its fingerprint |
+| `npm run game:play -- parcel-recall --players 4 --bots 3 --port 4101` | TV link, QR code, and a game with one real phone (from PR 2B) |
 | `git diff --name-only <kit commit>...HEAD` | Only `src/minigames/parcel-recall/` |
 
 **Before handing in**
@@ -424,75 +506,106 @@ If you need something the kit doesn't have, stop and write down what and why.
 
 ## The rehearsal with two agents
 
-*For later, after PR 4. Not run, and it needs your approval.* Two fresh agents build two **new** games, not the examples. `<kit>` is one full commit id.
+*For later, as PR 7. Not run, and it needs your approval.* Two fresh agents build two **new** games, not the examples. Run everything from the project folder. `game-a` and `game-b` stand for the real ids.
 
 **1. Build, at the same time**
 
 ```sh
-git worktree add ../game-a -b game/a <kit>
-git worktree add ../game-b -b game/b <kit>
+export REPO="$(git rev-parse --show-toplevel)" KIT=<full commit id> A=game-a B=game-b
+export WORK="$(mktemp -d)"
+git worktree add "$WORK/$A" -b "game/$A" "$KIT"
+git worktree add "$WORK/$B" -b "game/$B" "$KIT"
 ```
 
-Each agent runs the commands from its assignment, with ports 4101 and 4102. Both servers stay up together, and each QR code opens its own game.
+Each agent runs the commands from its assignment in its own folder, with ports 4101 and 4102. Both servers stay up together, and each QR code opens its own game. Test results go to `test-results/<id>-<port>/`.
 
 **2. Check each alone**
 
 ```sh
-git diff --name-only <kit>...game/a
-npm run game:check -- <id>
+for G in "$A" "$B"; do (
+  cd "$WORK/$G"
+  git diff --name-only "$KIT"...HEAD | grep -v "^src/minigames/$G/" && echo "FAIL: $G changed a shared file"
+  npm run game:check -- "$G"
+); done
 ```
 
-Test results go to `test-results/<id>-<port>/`. In a copy, break one of the game's own tests on purpose. `game:check` must fail and name it.
+Then break one of the game's own tests on purpose, in a copy. `game:check` must fail and name it.
 
-**3. Merge both ways, in throwaway copies**
+**3. Merge both ways, in throwaway copies.** The brackets keep each command in its own folder, so the second copy comes from the project and not from the first copy.
 
 ```sh
-git clone . ../both-ab && cd ../both-ab && git switch -c ab <kit> && git merge --no-edit origin/game/a && git merge --no-edit origin/game/b
+merge() (
+  set -e
+  git clone -q "$REPO" "$WORK/$1" && cd "$WORK/$1" && git switch -qc "$1" "$KIT"
+  git merge -q --no-edit "origin/game/$2" && git merge -q --no-edit "origin/game/$3"
+  git rev-parse 'HEAD^{tree}' > "$WORK/$1.tree"
+  npm ci && npm run game:check
+  npm run --silent game:list -- --seed 4242 --players 4 --rounds 10 > "$WORK/$1.list"
+)
+merge both-ab "$A" "$B"
+merge both-ba "$B" "$A"
+cmp "$WORK/both-ab.tree" "$WORK/both-ba.tree" && cmp "$WORK/both-ab.list" "$WORK/both-ba.list"
 ```
+
+`game:list --seed` prints ids, formats, fingerprints and the game chosen for each round. Both `cmp` must print nothing. The same seed twice in one copy must also match.
+
+**4. Play each game inside a match**, in both copies
 
 ```sh
-git clone . ../both-ba && cd ../both-ba && git switch -c ba <kit> && git merge --no-edit origin/game/b && git merge --no-edit origin/game/a
+for C in both-ab both-ba; do for G in "$A" "$B"; do
+  (cd "$WORK/$C" && npm run game:play -- "$G" --in-match --players 4 --bots 3 --port 4103)
+done; done
 ```
 
-In each copy, run `npm ci` first. Then play each game in a real scheduled round, reconnect a phone, stop and restart the server, and check one payment:
+`--in-match` (proposed) forces that game at the end of a round, then returns to the board. Each time: reconnect a phone, stop and start the server, and check for one payment. Then run the full [checks](../../AGENTS.md#verify-and-hand-off) in each copy, browser tests alone.
+
+**5. Remove one, then copy one**
 
 ```sh
-npm run game:play -- <id> --in-match --players 4 --bots 3 --port 4103
+(cd "$WORK/both-ab" && git rm -rq "src/minigames/$A" && npm run game:check -- "$B" && npm run build && npm run game:list)
+(cd "$WORK/both-ba" && cp -R "src/minigames/$A" "src/minigames/$A-copy" && npm run game:check; test $? -ne 0 && echo "stopped, as it should")
 ```
-
-`--in-match` (proposed) starts at the end of a round with that game next, then returns to the board. Then run `npm run game:check` for all games, the full [checks](../../AGENTS.md#verify-and-hand-off) with browser tests alone, and `git rev-parse HEAD^{tree}`.
 
 | Must be true | Fails if |
 | --- | --- |
-| Both copies have the same tree, game list, test count and seeded choice of games | Anything differs |
+| Both copies have the same files, list, choices and number of tests | Anything differs |
 | Each game plays a round in the match, with TV and phone screens | A blank or broken screen |
 | Privacy, reconnect, crash and restart pass for both | One leak, or one lost or doubled prize |
 | Without one game, the other still builds and plays | Any leftover |
-| A copy of a game under another folder name stops the build | It builds |
+| A copied game stops the check with a message that names both folders | It passes |
 | 3 to 10 players, both layouts at 7 and 9. 11 stays in simulation. | A group that can't play |
 | **Nobody edited a shared file, repaired a merge or coached an agent** | **Any of these. Then the test has failed, however well the games work.** |
 
-**Before inviting parallel work:** steps 1 to 3 pass. **Kept separate:** your own test with real phones, and the Q357 D test with an independent developer after several games exist.
+**Before inviting parallel work:** steps 1 to 5 pass. **Kept separate:** your own test with real phones, and the Q357 D test with an independent developer after several games exist.
 
 ## The pull requests
 
-| PR | Adds | Replaces | Still simulated | Accepted when | Undo |
-| --- | --- | --- | --- | --- | --- |
-| **1 · Kit** | Contract, finding games, import and secret checks, `game:new`, `game:check`, guide | Nothing. No effect on matches or saves. | Everything | A test-only game passes. Every mistake in the tables above is caught. | Revert |
-| **2 · One live round** | The `contest` phase, saving, pause, recovery, restart, and `game:play` | `playScheduledGame`, when a real game fits | All rounds, as no game is ready yet. Everything outside round games. | Every row under [When something goes wrong](#when-something-goes-wrong) has a test. Phones and TV checked in a browser. | Revert. Matches saved with `greybox-19` then stay closed. |
-| **3 · Parcel Recall** | One folder | Rounds for everyone | Rounds with one player per team | Four real phones, one full round | Remove the folder |
-| **4 · Ribbon Run** | One folder | Rounds with one player per team | Encounters and casino | The same, plus the Q362 C load test with ten scripted players | Remove the folder |
-| **5 · Rehearsal** | Two new games by two agents | | | The table above | Remove the folders |
+**Recommendation:** approve only PR 1 now. Each later one gets its own go-ahead.
 
-**The smallest useful step is PR 1 to 3.** PR 2 is the big one, and carries the risk. Each needs your approval, except that you could approve 1 and 2 together.
+| PR | Adds | Authors can now use | Still simulated | Accepted when |
+| --- | --- | --- | --- | --- |
+| **1 · Kit** | Contract, finding games, fingerprints, import and secret checks, guide | `game:new`, `game:check`, `game:list` | Everything. No effect on matches or saves. | A test-only game passes, and every mistake in the tables above is caught |
+| **2A · Round engine** | The `contest` phase, order of messages, saving, recovery, restart, settling once, automatic pick. Single answers only. | `game:list --seed` | Everything, as no game is ready | All cases under [Two clocks and one order](#two-clocks-and-one-order), [Settling a round once](#settling-a-round-once) and [When something goes wrong](#when-something-goes-wrong) pass without any screen, for everyone and for one per team |
+| **2B · Screens** | Messages, phone and TV, reconnect, signs of life, on the same engine | `game:play`, `--in-match` | Everything | A test-only game with one answer runs in browsers, with privacy, reconnect and a server restart |
+| **3 · Parcel Recall** | One folder | | Rounds with one player per team | Four real phones, one full round |
+| **4 · Fast input** | Batches of a tenth of a second, a small live view | Moving controls | As before | The 500 random cuts, and a load test with scripted players |
+| **5 · Ribbon Run** | One folder | | Encounters and casino | Four real phones, and Q362 C as described below |
+| **6 · Choose and practise** | A team names its player for half of these rounds, and practice rounds | Practice content | As before | Anyone in the team can name. A missing teammate, and a repeated or late name, are tested. Practice pays and records nothing. |
+| **7 · Rehearsal** | Two new games by two agents | | As before | The table above |
 
-**Later kit work, only when a game needs it:** choosing your own player (half of the one-per-team games, as in today's plan), practice rounds, shared buttons and timers, two-sided formats, switching off single games, and motion.
+- **Until PR 6,** the match picks the player in every one-per-team round, as today.
+- **How to undo:** PR 1, 2B, 4 and 6: revert. PR 3, 5 and 7: [set the game to draft](#what-a-match-remembers), don't delete it. PR 2A: revert, but keep the fix that protects old save files. Matches in a newer save version then stay closed, and their files stay.
+- **PR 6 changes what a match saves,** so it needs its own save version.
+- **Q362 C is three separate things:** four real phones, ten scripted players together, and extra connections above ten only to find the limit. Above ten is a load test, not a bigger match.
+- **Counting towards 3 to 5 prototypes:** Parcel Recall and Ribbon Run are two. The two rehearsal games make four, if they pass review and you like them. Otherwise they are thrown away and don't count.
+
+**Later kit work, only when a game needs it:** shared buttons and timers, two-sided formats, switching off single games, and motion.
 
 **Later coverage**
 
-| Contest | What it needs beyond PR 2 |
+| Contest | What it needs beyond PR 2B |
 | --- | --- |
-| **3 to 5 prototypes** | More folders. Add spotting a difference, a pair that talks, and a timed press. |
+| **3 to 5 prototypes** | More folders. For the rehearsal: spotting a difference, and a pair that talks. |
 | **Duels, Star Challenges, Heists for a star** | Two sides chosen by the board. The result goes to [`carryOnEncounter`](../../src/engine/encounters.ts#L364) or [`simulateContest`'s caller](../../src/engine/powers.ts#L260). |
 | **Solo** | One player against a target, standard or hard |
 | **Spectator odds** | Real skills replace Q381 A's labels. Q366 B stays. **First a rule for bets when a game restarts.** |
@@ -502,28 +615,43 @@ npm run game:play -- <id> --in-match --players 4 --bots 3 --port 4103
 
 ## Questions for Steve
 
-Q400 and Q401 are the next unused numbers. Neither blocks PR 1.
+None of these blocks PR 1. Q400, Q401 and Q403 are needed for PR 2A, and Q402 before the first real game.
 
-**Q400 · What if nobody scores?** Example: all four get every parcel wrong, so everyone ties at zero.
+**For Q400 and Q401,** both agents recommend A, and [Astra asked](https://github.com/skotevski/secret-santa-game/pull/21#issuecomment-8214003432) for the design to use it. The design does. You haven't confirmed either yet, and can still change them.
 
-- **A · Nobody wins (recommended).** No coins this round, and the TV says so. The original game pays nothing if nobody taps, but if everyone takes part and scores zero, all share first place. It changes one rule in the code, which always expects a winner today. *Objection:* a round without a prize can feel flat.
+**Q400 · What if nobody scores?** Example: all four get every parcel wrong.
+
+- **A · Nobody wins (recommended).** No coins, "No winner" on the TV, and the match goes on. Each game says itself when this applies. The original game pays nothing if nobody taps, but if everyone takes part and scores zero, all share first place. *Objection:* a round without a prize can feel flat.
 - **B · Everyone ties and wins.** Every team gets 4 coins. *Objection:* pays for nothing, and makes stars a little easier to afford.
 - **C · Play it again.** *Objection:* can take forever, and nobody enjoyed it the first time.
 
-**Q401 · What if you go on without a missing player?** Example: Cy has passed 5 gates, the phone dies, and you press "Go on without Cy".
+**Q401 · What if you go on without a missing player?** Example: Cy has passed 5 gates, the phone dies, and you press "Go on without Cy". Only for round games.
 
-- **A · Cy keeps the 5 gates (recommended).** Cy can still win if Ben does worse. It keeps what was already done, as the match does elsewhere. *Objection:* someone well ahead could leave on purpose.
+- **A · Cy keeps the 5 gates (recommended).** Cy misses the rest, but still beats Ben's 4. A sent answer also counts. *Objection:* someone well ahead could leave on purpose.
 - **B · Cy's result is void.** Red can't win this round. *Objection:* hard on Red for a flat battery.
 - **C · You can only wait or restart.** *Objection:* a phone that never returns holds up everyone.
 
-**Also yours to approve, as they touch agreed rules:** tied sides share the win in the odds (Q366 B). Nothing here needs a new package, service or network change.
+**Q402 · How does a tie count in the spectator odds?** This adds to Q366 B. It never changes the prizes. Today, with four players, a win counts +0.75 and a loss −0.25.
+
+- **A · Tied winners share one win (recommended).** Ana and Ben each get half: +0.25. Cy and Dot: −0.25. Rounds without a winner don't count at all. *Objection:* a tied win looks weaker than it felt.
+- **B · Leave tied rounds out.** *Objection:* games with many ties would teach the odds nothing.
+- **C · Every tied winner counts as a full win.** *Objection:* games with many ties would make everyone look good.
+
+**Q403 · What if a game breaks, and breaks again after a restart?** Example: a bug stops Parcel Recall twice at the same point.
+
+- **A · End the round without a winner (recommended).** The button appears only after the match itself has recorded an error, so it can't be used to escape a bad score. No coins, and nobody counts as having played. *Objection:* someone who was ahead gets nothing.
+- **B · Play another game for the same prize.** *Objection:* changes the game after people have seen it, which the restart rule (Q336 D) doesn't allow today.
+- **C · Only restarting is possible.** *Objection:* one bug can end the whole match.
+
+Nothing here needs a new package, service or network change.
 
 ## Risks
 
-- **PR 2 touches the heart of the match.** That is why it brings no game and gets the most tests.
+- **PR 2A touches the heart of the match.** That is why it brings no game and no screens, and gets the most tests.
+- **A second of silence may be too strict.** On weak Wi-Fi, the game could stop too often. PR 2B should measure it.
 - **"Independent" is only shown for two tiny games so far.** The rehearsal is the real test.
 - **Pretend players can't judge** whether a game is fun, readable or fair.
-- **The twin test only covers secrets that the author lists.** Reviewers should compare that list with the game's state.
+- **The twin test only covers secrets that the author lists,** with the moment each is revealed. Reviewers should compare that list with the game's state.
 - **With two games, a match repeats them a lot.** In a ten-round match, six rounds are for everyone, and Parcel Recall would fill all six.
 - **Fast input over real Wi-Fi is untested.** So is loading a game on an older phone.
 
@@ -533,9 +661,10 @@ Q400 and Q401 are the next unused numbers. Neither blocks PR 1.
 | --- | --- |
 | **Read** | The files linked here, at `6a2baa5` |
 | **Tried in a throwaway copy** | Finding games in every tool, both merge orders, removal, clashes, imports, planted secrets, styles, tests, and the conflict with today's list. Vite 8.3.1, esbuild 0.28.2, Vitest 5.0.2, Node 26.10. |
-| **Run on paper** | Both examples against the contract, with their refusals, the twin comparison, and prizes and picks through today's code. This was a small script, not a server. |
+| **Run on paper** | Both examples against the contract, the twin test with its control, and prizes and picks through today's code. The five timing traces, going on without a player, and 500 random cuts of the same messages with 7,944 failed saves. The random cuts had no pauses. These were small scripts, not a server. |
+| **Tried after the first review** | The fingerprint. The Git commands of the rehearsal, with only the ids filled in, for two tiny games: both copies had the same files. Its `npm` commands were only stand-ins, as they don't exist yet. |
 | **Measured** | Time per input and size of updates, on this laptop with no phones |
-| **Assumed** | Load on real Wi-Fi, the 3, 1 and 5 seconds, and 20 messages a second |
+| **Assumed** | Load on real Wi-Fi, the 3, 1 and 5 seconds, 20 messages a second, a sign of life four times a second, and 1 s of silence |
 | **Not run** | The full test suites, as only this file changed. Anything on a phone. The rehearsal. Any part of the live round, because it doesn't exist yet. |
 
 **Failures and reruns.** My first trial build of the server failed because of a mistake in my shell script, and the type check rejected the trial script because it was plain JavaScript. Both worked after I corrected them. The first import guard missed one game importing another, so check 1 above follows the imports instead.
