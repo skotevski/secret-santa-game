@@ -1,10 +1,13 @@
 import type { Rules } from '../shared/config';
 import {
   appendFileSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -14,6 +17,7 @@ import {
 import path from 'node:path';
 import type { MatchInput, MatchState } from '../engine/match';
 import type { HostCommand, PlayerCommand, PlayerId } from '../shared/types';
+import type { RememberedGames } from './catalogue';
 
 /**
  * Journal: one JSON-lines file per room, replayed on startup so a server crash or restart
@@ -35,6 +39,8 @@ export interface JournalHeader {
   rules?: Partial<Rules>;
   /** Greybox match rooms only: the `MATCH_RULES.version` that wrote the entries. Absent for the original game. */
   matchVersion?: string;
+  /** Greybox match rooms only: the minigames the room may use, and the code that opened it. */
+  minigames?: RememberedGames;
   /** The test scenario the room was opened with. Absent for ordinary play. */
   scenario?: string;
   /** Command ids of recent new-room requests, ending with the one that opened this room. Absent in older saves. */
@@ -59,6 +65,11 @@ export type JournalEntry =
 export type JournalLine = JournalHeader | JournalEntry | MatchJournalEntry;
 
 const KEEP_JOURNALS = 5;
+/**
+ * Saves that this version can't open. They are in a folder of their own because every version of the game, also an older
+ * one, only ever deletes files directly in `journals/`. Nothing here is deleted by itself.
+ */
+const KEPT_DIR = 'kept';
 
 export function journalsDir(dataDir: string): string {
   return path.join(dataDir, 'journals');
@@ -107,8 +118,11 @@ export class Journal {
   }
 }
 
-/** Starts a fresh journal file for a new room and makes it the "current" one, pruning old journals. */
-export function startNewJournal(dataDir: string, header: Omit<JournalHeader, 'kind' | 'format'>): Journal {
+/**
+ * Starts a fresh journal file for a new room and makes it the "current" one, pruning old journals. `opens` says whether
+ * this version could open a save. One that it can't is kept.
+ */
+export function startNewJournal(dataDir: string, header: Omit<JournalHeader, 'kind' | 'format'>, opens?: (header: JournalHeader) => boolean): Journal {
   ensureDataDir(dataDir);
   const file = `${header.roomCode}-${header.createdAt}.jsonl`;
   const full = path.join(journalsDir(dataDir), file);
@@ -118,16 +132,19 @@ export function startNewJournal(dataDir: string, header: Omit<JournalHeader, 'ki
   const pointer = currentPointerPath(dataDir);
   writeFileSync(`${pointer}.tmp`, JSON.stringify({ file }));
   renameSync(`${pointer}.tmp`, pointer);
-  pruneJournals(dataDir);
+  pruneJournals(dataDir, KEEP_JOURNALS, opens);
   return journal;
 }
 
 /** Keeps the most recent journals (by embedded timestamp) and deletes the rest. Ignores `.bad` files. */
-export function pruneJournals(dataDir: string, keep = KEEP_JOURNALS): void {
+export function pruneJournals(dataDir: string, keep = KEEP_JOURNALS, opens?: (header: JournalHeader) => boolean): void {
   const dir = journalsDir(dataDir);
   if (!existsSync(dir)) return;
+  const locked = new Set(opens ? readdirSync(dir).filter((f) => f.endsWith('.jsonl') && !canOpen(path.join(dir, f), opens)) : []);
+  for (const f of locked) keepAside(path.join(dir, f));
   const withTime = readdirSync(dir)
-    .filter((f) => f.endsWith('.jsonl'))
+    // Even if one couldn't be moved, it neither counts nor goes.
+    .filter((f) => f.endsWith('.jsonl') && !locked.has(f))
     .map((f) => {
       const m = /-(\d+)\.jsonl$/.exec(f);
       return { f, t: m ? Number(m[1]) : statSync(path.join(dir, f)).mtimeMs };
@@ -139,6 +156,47 @@ export function pruneJournals(dataDir: string, keep = KEEP_JOURNALS): void {
     } catch {
       /* ignore */
     }
+  }
+}
+
+/** Reads only the first line. A file without a proper one was never going to open, so it is treated like any other. */
+function canOpen(filePath: string, opens: (header: JournalHeader) => boolean): boolean {
+  try {
+    const header = JSON.parse(firstLine(filePath)) as JournalHeader;
+    return header.kind !== 'header' || opens(header);
+  } catch {
+    return true;
+  }
+}
+
+function firstLine(filePath: string): string {
+  const file = openSync(filePath, 'r');
+  try {
+    const parts: Buffer[] = [];
+    for (;;) {
+      const part = Buffer.alloc(16_384);
+      const size = readSync(file, part);
+      const end = part.subarray(0, size).indexOf(0x0a);
+      parts.push(part.subarray(0, end < 0 ? size : end));
+      if (end >= 0 || size === 0) return Buffer.concat(parts).toString('utf8');
+    }
+  } finally {
+    closeSync(file);
+  }
+}
+
+/** Moves a save that this version can't open to where nothing deletes it. Returns where it is now. */
+export function keepAside(filePath: string): string {
+  const kept = path.join(path.dirname(filePath), KEPT_DIR, path.basename(filePath));
+  // Already there: an older version was told to open it from there.
+  if (path.basename(path.dirname(filePath)) === KEPT_DIR) return filePath;
+  try {
+    mkdirSync(path.dirname(kept), { recursive: true });
+    if (existsSync(kept)) return filePath;
+    renameSync(filePath, kept);
+    return kept;
+  } catch {
+    return filePath;
   }
 }
 

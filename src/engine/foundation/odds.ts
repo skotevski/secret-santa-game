@@ -25,12 +25,12 @@ export const ODDS = {
 export const DIFFICULTY = { duel: 0.5, solo: 0.6, hardSolo: 0.35 };
 export const difficultyOf = ({ type, hard }: Pick<Contest, 'type' | 'hard'>): number => (type !== 'solo' ? DIFFICULTY.duel : hard ? DIFFICULTY.hardSolo : DIFFICULTY.solo);
 
-/** A finished round game, as everyone saw it. `won` is the place of the winning side. */
+/** A finished round game with a winner, as everyone saw it. `won` has the places of all winning sides. */
 export interface GameResult {
   round: number;
   skill: Skill;
   sides: PlayerId[][];
-  won: number;
+  won: number[];
 }
 
 /** How one side did in one finished game. Everyone on it gets the same. */
@@ -38,7 +38,7 @@ interface Evidence {
   round: number;
   players: PlayerId[];
   skill: Skill;
-  /** Won or not, less how often anyone would have. */
+  /** Its share of the win, less how often anyone would have won. */
   score: number;
   shared: boolean;
 }
@@ -53,7 +53,8 @@ export function evidenceOf(contests: readonly Contest[], games: readonly GameRes
   const fromGames = games.flatMap(({ round, skill, sides, won }) => {
     // One side with teammates makes it a shared game for everyone in it.
     const shared = sides.some((s) => s.length > 1);
-    return sides.map((players, i): Evidence => ({ round: round + 0.5, players, skill, score: Number(i === won) - 1 / sides.length, shared }));
+    // Q402 A: sides that tie share one win, so a game that often ends in a tie doesn't make everyone look strong.
+    return sides.map((players, i): Evidence => ({ round: round + 0.5, players, skill, score: (won.includes(i) ? 1 / won.length : 0) - 1 / sides.length, shared }));
   });
   return [...fromContests, ...fromGames].sort((a, b) => a.round - b.round);
 }

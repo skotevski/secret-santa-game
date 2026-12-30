@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CODE_VERSION } from '../../.generated/code-version';
+import { SERVER_GAMES } from '../../.generated/server-games';
 import { SCENARIOS } from '../engine/scenarios';
 import { startGameServer } from './app';
 import { localCertificate } from './cert';
@@ -46,6 +48,8 @@ const server = await startGameServer({
   fresh,
   greybox,
   scenario,
+  minigames: SERVER_GAMES,
+  codeVersion: CODE_VERSION,
   tls,
 });
 

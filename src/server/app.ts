@@ -5,6 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Server } from 'socket.io';
+import type { MatchGame } from '../engine/minigames';
 import type { Rules } from '../shared/config';
 import { RoomManager } from './room';
 
@@ -37,6 +38,12 @@ export interface GameServerOptions {
   greybox?: boolean;
   /** Greybox only: open every match as this test scenario. */
   scenario?: string;
+  /** Greybox only: every minigame there is. A room uses the ready ones. Without any, all round games are made up. */
+  minigames?: readonly MatchGame[];
+  /** Greybox only: ids of ready minigames that new rooms leave out. */
+  excludeMinigames?: readonly string[];
+  /** Which code this is, for the first line of a save. */
+  codeVersion?: string;
   /** Serve over https with this certificate. */
   tls?: { key: Buffer; cert: Buffer };
 }
@@ -61,6 +68,9 @@ export async function startGameServer(opts: GameServerOptions) {
     rules: opts.rules,
     greybox: opts.greybox,
     scenario: opts.scenario,
+    minigames: opts.minigames,
+    excludeMinigames: opts.excludeMinigames,
+    codeVersion: opts.codeVersion,
   });
   await rooms.start();
 

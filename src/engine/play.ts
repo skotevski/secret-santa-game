@@ -6,6 +6,7 @@ import type { Deal, Reel } from '../shared/chance';
 import type { Contest, EncounterStep, Side, Stake } from '../shared/encounters';
 import type { Counter, ItemId } from '../shared/items';
 import { MATCH_RULES, type BoardScene, type GreyboxSettings, type MatchPhase, type MatchPublicGame, type MatchThreat } from '../shared/match';
+import type { RoundRecord } from '../shared/minigame';
 import { playbackMs, type TurnEvent } from '../shared/turnEvents';
 import type { PlayerId } from '../shared/types';
 import { rule } from './foundation/errors';
@@ -14,6 +15,7 @@ import type { Inventory } from './foundation/inventory';
 import type { Ledger } from './foundation/ledger';
 import type { GameResult } from './foundation/odds';
 import type { Race } from './foundation/race';
+import type { GamePick, Minigame } from './minigames';
 import { moveAt, pawnControllers, type Move, type Opening } from './foundation/schedule';
 import type { StreamState } from './foundation/streams';
 
@@ -260,7 +262,13 @@ export interface Play {
   turn: Turn;
   /** Who plays the scheduled game of each round, drawn at the start and hidden until then. */
   games: GameSlot[];
+  /** The real minigame of each round, or null where the result is made up. Hidden as well. */
+  picks: (GamePick | null)[];
   attendance: Attendance[];
+  /** The real minigame in progress, from its players being picked until it is paid. */
+  minigame: Minigame | null;
+  /** Every round that is over. No round can be settled again. */
+  records: RoundRecord[];
   /** The scheduled game whose result is on screen. */
   game: MatchPublicGame | null;
   choice: Choice | null;
@@ -275,7 +283,7 @@ export interface Play {
   boss: BossHand | null;
   auction: Auction | null;
   chance: Chance | null;
-  /** Every round game so far, as everyone saw it end. */
+  /** Every round game with a winner so far, as everyone saw it end. */
   results: GameResult[];
   /** Formats of the ordinary Duels to come, of the pair that is being used up. True is two against two. */
   formats: boolean[];
@@ -302,6 +310,8 @@ export interface MatchState {
   hostConnected: boolean;
   pausedByHost: boolean;
   recovered: boolean;
+  /** Saving failed for too long during a minigame. The host has to confirm before it goes on. */
+  saveFailed: boolean;
   pausedAt: number | null;
   /** Everyone who ever joined, so an id is never given out twice. */
   joined: number;

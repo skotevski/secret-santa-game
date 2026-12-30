@@ -3,13 +3,17 @@ import type { Server, Socket } from 'socket.io';
 import QRCode from 'qrcode';
 import { GameEngine } from '../engine/game';
 import { MatchEngine, type MatchInput, type MatchState } from '../engine/match';
+import type { MatchGame } from '../engine/minigames';
 import { scriptedRng, seededRng, type Rng } from '../engine/rng';
 import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import { validateCameraMessage } from '../shared/camera';
 import { GREYBOX_EV, MATCH_RULES, MOTION_RESULTS, type MatchSnapshot, type MotionResult } from '../shared/match';
+import type { MoveAnswer } from '../shared/minigame';
+import { findRemembered, rememberGames } from './catalogue';
 import { HealthMonitor } from './health';
 import {
   Journal,
+  keepAside,
   loadCurrentJournal,
   quarantine,
   startNewJournal,
@@ -63,6 +67,11 @@ export interface RoomManagerOptions {
   greybox?: boolean;
   /** Open every greybox match as this test scenario. Never set for ordinary play. */
   scenario?: string;
+  /** Every minigame there is. A new greybox room remembers the ones that are ready, and uses no others. */
+  minigames?: readonly MatchGame[];
+  /** Ids of ready minigames that new rooms leave out. */
+  excludeMinigames?: readonly string[];
+  codeVersion?: string;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -111,32 +120,83 @@ export class RoomManager {
 
   constructor(private io: Server, private opts: RoomManagerOptions) {
     io.on('connection', (socket) => this.onConnection(socket));
-    this.ticker = setInterval(() => {
-      if (!this.engine) return;
-      const now = Date.now();
-      const before = this.engine.version;
-      let changed: boolean;
-      try {
-        changed = this.engine.tick(now);
-      } catch (err) {
-        // An engine bug must not take the server (and every phone) down with it. The tick may have
-        // changed state before throwing, so it is still journaled when the version moved: replaying it
-        // throws at the same point and reaches the same state (see `replay`).
-        this.logEngineError('tick', err);
-        changed = this.engine.version !== before;
-      }
-      if (changed) {
-        // A tick that changed nothing needn't be replayed.
-        this.record({ kind: 'tick', now });
-        this.broadcast();
-      }
-    }, TICK_MS);
+    this.ticker = setInterval(() => this.tick(), TICK_MS);
     // Don't keep the process alive just for the clock.
     this.ticker.unref();
     if (opts.greybox) {
       this.prober = setInterval(() => void this.probeAll(), PROBE_EVERY_MS);
       this.prober.unref();
     }
+  }
+
+  private tick(): void {
+    if (!this.engine) return;
+    const now = Date.now();
+    const before = this.engine.version;
+    let changed: boolean;
+    try {
+      changed = this.engine.tick(now);
+    } catch (err) {
+      // An engine bug must not take the server (and every phone) down with it. The tick may have
+      // changed state before throwing, so it is still journaled when the version moved: replaying it
+      // throws at the same point and reaches the same state (see `replay`).
+      this.logEngineError('tick', err);
+      changed = this.engine.version !== before;
+    }
+    // The TV has to say so when a minigame can't be saved any more, and when it can again.
+    const notSaving = this.engine instanceof MatchEngine && this.engine.notSaving;
+    if (changed) {
+      // A tick that changed nothing needn't be replayed.
+      this.record({ kind: 'tick', now });
+    }
+    if (changed || notSaving !== this.saidNotSaving) this.broadcast();
+    this.saidNotSaving = notSaving;
+  }
+
+  private saidNotSaving = false;
+  private soon: ReturnType<typeof setTimeout> | null = null;
+
+  /** Saves what waits in a live minigame as soon as its millisecond is over, instead of at the next tick. */
+  private tickSoon(): void {
+    const at = this.engine instanceof MatchEngine ? this.engine.waitsUntil : null;
+    if (at === null || this.soon) return;
+    this.soon = setTimeout(() => {
+      this.soon = null;
+      this.tick();
+      // Timers can be early. If it still waits after that, saving fails, and the ordinary tick tries again.
+      if (Date.now() < at) this.tickSoon();
+    }, Math.max(1, at - Date.now()));
+    this.soon.unref();
+  }
+
+  /**
+   * One move of this player in the live minigame. `reply` hears of it once it is saved. PR 2B gives phones a way to call
+   * this. The player is always the one whose seat it is, never one that the message names.
+   */
+  play(playerId: PlayerId, message: unknown, reply: (answer: MoveAnswer) => void): void {
+    const now = Date.now();
+    if (!(this.engine instanceof MatchEngine) || !this.engine.hasPlayer(playerId)) return;
+    this.engine.receive(playerId, message, now, reply);
+    this.tickSoon();
+  }
+
+  /** Whether this player's phone is there, as far as the room can tell. PR 2B calls it when a phone goes silent. */
+  setPresent(playerId: PlayerId, present: boolean): void {
+    const now = Date.now();
+    this.engine.setPlayerConnected(playerId, present, now);
+    this.record({ kind: 'playerConnected', now, playerId, connected: present });
+    this.tickSoon();
+    this.broadcast();
+  }
+
+  /** Gives the engine a command. A live minigame answers a moment later, which is the only time this is a promise. */
+  private command(what: string, run: (reply: (result: CommandResult) => void) => CommandResult): CommandResult | Promise<CommandResult> {
+    let answer!: (result: CommandResult) => void;
+    const later = new Promise<CommandResult>((resolve) => (answer = resolve));
+    const result = this.guarded(what, () => run(answer));
+    if (!result.ok || !result.queued) return result;
+    this.tickSoon();
+    return later;
   }
 
   /**
@@ -185,8 +245,9 @@ export class RoomManager {
     this.health.clear();
     this.seatSockets.clear();
     if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
-    this.engine = this.opts.greybox
-      ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario })
+    const minigames = this.opts.greybox ? rememberGames(this.opts.minigames ?? [], { code: this.opts.codeVersion, exclude: this.opts.excludeMinigames }) : undefined;
+    this.engine = minigames
+      ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario, games: findRemembered(minigames, this.opts.minigames ?? []).games })
       : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
     const openedBy = overrides.commandId ? [...this.openedBy, overrides.commandId].slice(-REMEMBERED_ROOM_REQUESTS) : this.openedBy;
@@ -197,10 +258,11 @@ export class RoomManager {
       debug: !!this.opts.debug,
       rules: ruleOverrides,
       matchVersion: this.opts.greybox ? MATCH_RULES.version : undefined,
+      minigames,
       scenario: this.opts.scenario,
       openedBy,
       createdAt,
-    });
+    }, this.opts.greybox ? (header) => this.incompatible(header) === null : undefined);
     this.openedBy = openedBy;
     this.saveMatchInputs();
     this.engine.setHostConnected(hostWasConnected, createdAt);
@@ -297,6 +359,14 @@ export class RoomManager {
     console.error(`Engine error during ${what}:`, err);
   }
 
+  /** Why this version can't open a greybox save, or null. Asked before anything of it is replayed. */
+  private incompatible({ matchVersion, minigames }: JournalHeader): string | null {
+    if (matchVersion !== MATCH_RULES.version) return `it was saved by a different version of the game (${matchVersion ?? 'the original game'}, and this is ${MATCH_RULES.version})`;
+    if (!minigames) return 'it does not say which minigames it uses';
+    const { problems } = findRemembered(minigames, this.opts.minigames ?? []);
+    return problems.length ? `${problems.join(', and ')}. Code version ${minigames.code} can still open it` : null;
+  }
+
   /** Tries to replay the journal the "current" pointer names. Returns false to fall back to a fresh room. */
   private async restoreLatest(): Promise<boolean> {
     const current = loadCurrentJournal(this.opts.dataDir);
@@ -307,8 +377,12 @@ export class RoomManager {
         console.log(`Skipping restore of room ${loaded.header.roomCode}: its dice were scripted for a test and can't be replayed.`);
         return false;
       }
-      const expected = this.opts.greybox ? MATCH_RULES.version : undefined;
-      if (loaded.header.matchVersion !== expected) {
+      const problem = this.opts.greybox ? this.incompatible(loaded.header) : null;
+      if (problem) {
+        console.log(`Room ${loaded.header.roomCode} can't be opened: ${problem}. A new room opens, and the old one is kept in ${keepAside(file)}`);
+        return false;
+      }
+      if (!this.opts.greybox && loaded.header.matchVersion !== undefined) {
         console.log(`Skipping restore of room ${loaded.header.roomCode}: it was saved by a different version of the game. Its journal is kept.`);
         return false;
       }
@@ -409,6 +483,7 @@ export class RoomManager {
       roomCode: header.roomCode,
       seed: header.seed!,
       scenario: header.scenario,
+      games: findRemembered(header.minigames!, this.opts.minigames ?? []).games,
       state: checkpoint?.kind === 'checkpoint' ? checkpoint.state : undefined,
     });
     const tokens = new Map<string, PlayerId>();
@@ -519,7 +594,14 @@ export class RoomManager {
           }
         } else {
           const now = Date.now();
-          result = this.guarded('host command', () => this.engine.hostCommand(hostCmd, now));
+          const given = this.command('host command', (reply) => this.engine.hostCommand(hostCmd, now, reply));
+          // Whatever it changed was already sent to everyone, together with the moves it had to wait for.
+          if (given instanceof Promise) {
+            reply((result = await given));
+            if (!result.ok) this.sendSnapshot(socket);
+            return;
+          }
+          result = given;
           // Rejected commands are journaled too: the engine's duplicate-command map records
           // failures, so a replay has to see them to reproduce the same "duplicate" answers.
           this.record({ kind: 'hostCommand', now, commandId: hostCmd.commandId, command: hostCmd.command });
@@ -527,7 +609,13 @@ export class RoomManager {
         }
       } else if (session?.role === 'player') {
         const now = Date.now();
-        result = this.guarded('player command', () => this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now));
+        const given = this.command('player command', (reply) => this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now, reply));
+        if (given instanceof Promise) {
+          reply((result = await given));
+          if (!result.ok) this.sendSnapshot(socket);
+          return;
+        }
+        result = given;
         this.record({
           kind: 'playerCommand',
           now,
@@ -602,6 +690,7 @@ export class RoomManager {
         const now = Date.now();
         this.engine.setHostConnected(false, now);
         this.record({ kind: 'hostConnected', now, connected: false });
+        this.tickSoon();
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
@@ -610,6 +699,7 @@ export class RoomManager {
         const now = Date.now();
         this.engine.setPlayerConnected(session.playerId, false, now);
         this.record({ kind: 'playerConnected', now, playerId: session.playerId, connected: false });
+        this.tickSoon();
         this.broadcast();
       }
     });
@@ -631,6 +721,7 @@ export class RoomManager {
     const now = Date.now();
     this.engine.setHostConnected(true, now);
     this.record({ kind: 'hostConnected', now, connected: true });
+    this.tickSoon();
     this.broadcast();
     this.sendHealth();
   }
@@ -642,6 +733,7 @@ export class RoomManager {
     const now = Date.now();
     this.engine.setPlayerConnected(playerId, true, now);
     this.record({ kind: 'playerConnected', now, playerId, connected: true });
+    this.tickSoon();
     this.broadcast();
   }
 
@@ -659,7 +751,7 @@ export class RoomManager {
   private snapshotFor(session: Session): Snapshot | MatchSnapshot | null {
     const pub = this.engine.publicState();
     const view = () => {
-      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId }) } };
+      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId, minigame: this.engine.tvMinigame() }) } };
       if (session.role === 'player') {
         const me = this.engine.privateState(session.playerId);
         return me ? { kind: 'player', public: pub, me } : null;
@@ -687,6 +779,7 @@ export class RoomManager {
   /** Stops the clock; the server calls this when shutting down. */
   close(): void {
     clearInterval(this.ticker);
+    if (this.soon) clearTimeout(this.soon);
     if (this.prober) clearInterval(this.prober);
   }
 

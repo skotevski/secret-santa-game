@@ -11,6 +11,8 @@ import bot from '../src/minigame-kit/template/bots';
 import rules, { type State } from '../src/minigame-kit/template/server';
 import { computerPlayer } from '../src/minigame-kit/players';
 import { winShares } from '../src/minigame-kit/strategy';
+import { asGame, Round } from './roundGames';
+import { Table } from './table';
 import { checkGame, checkOutcome, draws, isPlain, playGame, sidesFor, whoNotices, type TestGame } from '../src/minigame-kit/testing';
 
 const repo = process.cwd();
@@ -307,6 +309,14 @@ describe('the shared tester', () => {
     ['never ending', () => broken({ finished: () => false }), 'everyone had made their moves'],
     ['taking back what somebody did', () => broken({ away: (s, p, gone, t) => { const { [p]: _, ...picks } = s.picks; return { ...rules.away(s, p, gone), picks }; } }), 'away took back what'],
     ['a clock that stands still', () => broken({ nextAt: () => 500 }), 'nextAt still says 500'],
+    ['a win for somebody who was left out', () => broken({
+      // The lowest score wins, and somebody who never took part has 0.
+      outcome: (s) => {
+        const scores = Object.fromEntries(s.sides.flat().map((p) => [p, s.picks[p] ?? 0]));
+        const sums = s.sides.map((side) => side.reduce((sum, p) => sum + scores[p], 0));
+        return { winners: sums.flatMap((sum, i) => (sum === Math.min(...sums) ? [i] : [])), scores, details: null };
+      },
+    }), 'the outcome counts on them'],
     ['an empty list of winners', () => broken({ outcome: (s) => ({ ...rules.outcome(s), winners: [] }) }), "Say 'none' if nobody won"],
     ['a player without a score', () => broken({ outcome: (s) => ({ ...rules.outcome(s), scores: {} }) }), 'one score for each player'],
     ['a crash', () => broken({ phoneView: () => { throw new Error('oops'); } }), 'the game crashed: Error: oops'],
@@ -435,6 +445,21 @@ describe('the shared tester', () => {
   });
 });
 
+it('the starter plays through a real match, unchanged', () => {
+  const t = Table.open(5, { games: [{ ...asGame('starter', rules), card: { ...card, status: 'ready' } }], rounds: 3, seed: 4 });
+  for (let round = 1; round <= 3; round++) {
+    const r = Round.live(t);
+    expect(r.mg).toMatchObject({ round, game: { id: 'starter' } });
+    const { prize } = r.secret.state as State;
+    r.players.forEach((p, i) => expect(r.move(p, { door: i === 0 ? prize : (prize % 3) + 1 }, 8_000 + i)).toMatchObject({ ok: true }));
+    const [winner] = r.players;
+    r.pay();
+    expect(t.pub.game).toMatchObject({ simulated: false, ended: 'won', winners: [winner] });
+    t.step();
+  }
+  expect(t.pub.phase).toBe('finished');
+});
+
 describe('the commands', () => {
   it('refuses a bad name or a folder that exists', () => {
     const root = project('game-a');
@@ -446,6 +471,49 @@ describe('the commands', () => {
     const root = project();
     expect(run(root, 'game-new.ts', 'game-a', title).status).toBe(0);
     expect(findGames(root).map(({ card }) => card.title)).toEqual([title]);
+  });
+
+  it('lists what a match with this seed plays, the same as the match itself', { timeout: 60_000 }, () => {
+    const root = project('game-a', 'game-b', 'game-c');
+    const list = (...args: string[]) => run(root, 'game-list.ts', ...args);
+    const rows = (text: string) => text.trim().split('\n').slice(2, -1).map((line) => line.split(/ {2,}/));
+    const args = (seed: number, players: number, rounds: number, ...more: string[]) => ['--seed', `${seed}`, '--players', `${players}`, '--rounds', `${rounds}`, ...more];
+    // Only drafts: everything is made up, and says so.
+    const drafts = list(...args(4242, 4, 10));
+    expect(drafts.status).toBe(0);
+    expect(rows(drafts.text)).toHaveLength(10);
+    expect(rows(drafts.text).every(([, , game, why]) => game === 'simulated' && why === 'no ready game fits')).toBe(true);
+
+    for (const id of ['game-a', 'game-c']) edit(root, `${id}/game.ts`, "status: 'draft'", "status: 'ready'");
+    edit(root, 'game-c/game.ts', "formats: ['individual', 'onePerTeam']", "formats: ['individual']");
+    const cases: [number, number, number, boolean][] = [[4242, 4, 10, false], [7, 7, 20, false], [7, 7, 20, true], [99, 9, 12, true], [4242, 3, 1, false]];
+    for (const [seed, players, rounds, trio] of cases) {
+      const command = args(seed, players, rounds, ...(trio ? ['--trio'] : []));
+      const first = list(...command);
+      expect(first.status, first.text).toBe(0);
+      if (seed === 4242) expect(list(...command)).toEqual(first);
+      const found = findGames(root);
+      const games = found.map(({ card: c, fingerprint }) => ({ card: c, fingerprint, rules }));
+      const t = Table.open(players, { seed, rounds, trio, games: games.filter((g) => g.card.status === 'ready').reverse() });
+      expect(rows(first.text).map(([round, who, game, format]) => [Number(round), who, game, format]), command.join(' ')).toEqual(
+        t.play.picks.map((pick, i) => [i + 1, t.play.games[i].everyone ? 'everyone' : 'one per team', pick?.game ?? 'simulated', pick?.format ?? 'no ready game fits']),
+      );
+      for (const [, , game, , , fingerprint] of rows(first.text)) if (game !== 'simulated') expect(fingerprint).toBe(found.find((g) => g.card.id === game)!.fingerprint);
+      expect(first.text).not.toContain('game-b');
+      expect(t.play.picks.at(-1)).not.toBeNull();
+    }
+
+    for (const [bad, says] of [
+      [['--seed', '1'], '--players is missing'],
+      [args(1, 2, 5), '--players must be a whole number from 3 to 10'],
+      [args(1, 11, 5), '--players must be a whole number from 3 to 10'],
+      [args(1, 4, 0), '--rounds must be a whole number from 1 to 100'],
+      [args(1, 4, 101), '--rounds must be'],
+      [args(4294967296, 4, 5), '--seed must be'],
+      [['--seed', '1.5', '--players', '4', '--rounds', '5'], '--seed must be'],
+      [args(1, 8, 5, '--trio'), '--trio is only for 7 or 9 players'],
+      [args(1, 4, 5, '--games'), '--games'],
+    ] as const) expect(list(...bad), bad.join(' ')).toMatchObject({ status: 1, text: expect.stringContaining(says) });
   });
 
   it('shows the same games in every tool, runs the tests of a game and notices when they fail', { timeout: 60_000 }, async () => {
@@ -460,7 +528,6 @@ describe('the commands', () => {
 
     const list = run(root, 'game-list.ts');
     expect(list.text.trim().split('\n').map((line) => line.split('  ')[0])).toEqual(['game-a', 'game-b']);
-    expect(run(root, 'game-list.ts', '--seed', '1')).toMatchObject({ status: 1, text: expect.stringContaining('PR 2A') });
     writeFileSync(path.join(root, 'ids.ts'), "import { SERVER_GAMES } from './.generated/server-games';\nconsole.log(SERVER_GAMES.map((g) => `${g.card.id} ${g.fingerprint}`).join());\n");
     await bundle({ absWorkingDir: root, entryPoints: ['ids.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: 'dist/ids.mjs' });
     const node = (...args: string[]) => execFileSync(process.execPath, args, { cwd: root, encoding: 'utf8' }).trim();

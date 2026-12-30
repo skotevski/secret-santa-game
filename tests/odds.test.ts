@@ -15,7 +15,7 @@ const contest = (type: Contest['type'], sides: string[][], { hard = false, skill
   id: 1, type, turn: 1, round, format: 'individual', hard, skill, won, stake: null, raise: null, prize: null, simulated: true, settled: null,
   sides: sides.map((players, team) => ({ team, players })),
 });
-const game = (sides: string[][], won: number, skill = 0, round = 1): GameResult => ({ sides, won, skill, round });
+const game = (sides: string[][], won: number | number[], skill = 0, round = 1): GameResult => ({ sides, won: [won].flat(), skill, round });
 const times = <T,>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
 
 describe('the payout rates (Q366 B)', () => {
@@ -91,6 +91,41 @@ describe('the payout rates (Q366 B)', () => {
 
   it('a contest that hasn’t been played is no evidence', () => {
     expect(evidenceOf([contest('duel', [['a'], ['b']]), { ...contest('duel', [['a'], ['b']], { won: true }), skill: null }], [])).toEqual([]);
+  });
+
+  it('shares one win between the sides that tie (Q402 A)', () => {
+    const four = [['a'], ['b'], ['c'], ['d']];
+    const scores = (sides: string[][], won: number[]) => evidenceOf([], [game(sides, won)]).map((e) => e.score);
+    expect(scores(four, [0])).toEqual([0.75, -0.25, -0.25, -0.25]);
+    expect(scores(four, [0, 1])).toEqual([0.25, 0.25, -0.25, -0.25]);
+    expect(scores(four, [0, 1, 2, 3])).toEqual([0, 0, 0, 0]);
+    for (let n = 2; n <= 10; n++)
+      for (let k = 1; k <= n; k++) {
+        const all = scores(times(n, (i) => [`p${i}`]), times(k, (i) => i));
+        expect(all.reduce((a, b) => a + b, 0)).toBeCloseTo(0, 12);
+        expect(all[0]).toBeCloseTo(1 / k - 1 / n, 12);
+      }
+  });
+
+  it('counts a tie as played, and a tie moves the odds less than a win of one’s own', () => {
+    const four = [['a'], ['b'], ['c'], ['d']];
+    const after = (won: number[], n = 6) => ratingOf(evidenceOf([], times(n, () => game(four, won))), 'a', 0);
+    expect(after([0])).toBeGreaterThan(after([0, 1]));
+    expect(after([0, 1])).toBeGreaterThan(1);
+    expect(after([0, 1, 2, 3])).toBe(1);
+    expect(after([1, 2])).toBeLessThan(1);
+    // Four ties and two wins: with the ties left out it would look like two wins out of two.
+    const wins = times(2, () => game(four, 0));
+    expect(ratingOf(evidenceOf([], [...wins, ...times(4, () => game(four, [0, 1, 2, 3]))]), 'a', 0)).toBeLessThan(ratingOf(evidenceOf([], wins), 'a', 0));
+    expect(after([0, 1], 1)).toBe(1);
+  });
+
+  it('weighs a tie between teams like any shared game, and never counts Luck', () => {
+    const teams = [['a', 'x'], ['b', 'y'], ['c', 'z']];
+    const tie = (n: number, skill = 0) => ratingOf(evidenceOf([], times(n, () => game(teams, [0, 1], skill))), 'a', skill);
+    expect(tie(5)).toBe(1);
+    expect(tie(6)).toBeGreaterThan(1);
+    expect(tie(9, LUCK)).toBe(1);
   });
 
   it('agrees with the approved study in 3,000 made-up histories', () => {

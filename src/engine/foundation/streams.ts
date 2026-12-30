@@ -13,3 +13,15 @@ export function stream(state: StreamState, name: string, initial: number): () =>
     return s.value / 4294967296;
   };
 }
+
+/**
+ * A sequence of its own for each name. `stream` alone starts wherever `initial` says and ignores the name, so everything
+ * that tells two sequences apart has to be mixed into it.
+ */
+export function namedStream(state: StreamState, name: string, seed: number, content = name): () => number {
+  let x = 2166136261;
+  for (const c of `${seed}/${content}`) x = Math.imul(x ^ c.charCodeAt(0), 16777619);
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
+  return stream(state, name, x ^ (x >>> 16));
+}

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -126,6 +127,16 @@ function put(file: string, text: string): void {
   renameSync(part, file);
 }
 
+/** The commit this code is from, so a message about an old save can say which code opens it. `+` means with changes. */
+function codeVersion(root: string): string {
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    return git('rev-parse', '--short=12', 'HEAD') + (git('status', '--porcelain', '--', 'src', 'scripts') ? '+' : '');
+  } catch {
+    return 'unknown';
+  }
+}
+
 /** Writes both lists into .generated/, which Git ignores. */
 export function writeGameLists(root = process.cwd()): FoundGame[] {
   const games = findGames(root);
@@ -140,6 +151,7 @@ export function writeGameLists(root = process.cwd()): FoundGame[] {
 export const SERVER_GAMES: { card: GameCard; rules: GameRules<any, any, any, any>; fingerprint: string }[] = [
 ${games.map(({ fingerprint }, i) => `  { card: card${i}, rules: rules${i}, fingerprint: '${fingerprint}' },\n`).join('')}];\n`,
   );
+  put(path.join(out, 'code-version.ts'), `${note.replace('from the folders in src/minigames', 'as the code is built')}export const CODE_VERSION = '${codeVersion(root)}';\n`);
   put(
     path.join(out, 'screen-games.ts'),
     `${note}import type { ComponentType } from 'react';\nimport type { GameCard, PhoneProps, TvProps } from '../src/minigame-kit/contract';\n${imports('game', 'card')}
