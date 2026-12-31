@@ -1,0 +1,164 @@
+.game {
+  display: grid;
+  gap: 0.5em;
+  text-align: center;
+}
+
+.game p {
+  margin: 0;
+}
+
+.title {
+  font-size: 1.6em;
+  font-weight: 900;
+}
+
+/* The place with the parcel is much wider than the others. Its size never changes, so nothing jumps. */
+.belt {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 9.6em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+}
+
+.open {
+  composes: belt;
+  height: 5.5em;
+}
+
+.belt li {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 0.5em;
+}
+
+.place {
+  width: 4em;
+  height: 4em;
+  border: 4px dashed #7a828c;
+  color: #59616b;
+  font-size: 1em;
+  font-weight: 800;
+}
+
+.here {
+  width: 9.6em;
+  height: 9.6em;
+  border: 6px solid #10243a;
+  background: #fff;
+}
+
+.here > span {
+  width: 6.4em;
+}
+
+.here > span > span {
+  font-size: 1.5em;
+}
+
+.done {
+  min-height: 1.4em;
+  font-weight: 700;
+}
+
+.result {
+  display: grid;
+  gap: 0.6em;
+  font-size: 0.8em;
+}
+
+.order,
+.few > li,
+.many > li {
+  display: grid;
+  align-items: center;
+  gap: 0.6em;
+}
+
+.few,
+.many {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25em 1.6em;
+  justify-content: center;
+}
+
+.few {
+  grid-template-columns: 38em;
+}
+
+.many {
+  grid-template-columns: repeat(2, minmax(0, 32em));
+}
+
+/* With one column of players, every answer stands right under the order. */
+.order,
+.few > li {
+  grid-template-columns: minmax(0, 1fr) 19em 6em;
+}
+
+.order {
+  justify-self: center;
+  width: 38em;
+}
+
+.order > b {
+  text-align: right;
+}
+
+.many > li {
+  grid-template-columns: minmax(0, 1fr) 13em 1.6em;
+}
+
+.few li li,
+.many li li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.05em;
+}
+
+.few li li > span,
+.many li li > span {
+  width: 1.4em;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.none {
+  font-style: italic;
+}
+
+.points {
+  font-size: 1.4em;
+  text-align: center;
+}
+
+/* In line with its answer, not in the middle of the free space. */
+.few .points {
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .here > span {
+    animation: land 160ms ease-out;
+  }
+}
+
+@keyframes land {
+  from {
+    transform: translateY(-0.8em);
+  }
+}
