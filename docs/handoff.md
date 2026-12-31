@@ -8,7 +8,20 @@
 
 **One person with one phone can now play a whole board match,** in a team with a computer player, from the opening dice to the final standings. A second person can take any other seat. Built to the [plan](plans/board-playtest.md). Steve's recipe is in the [play guide](greybox-guide.md#try-a-whole-match). [How it works](board-playtest.md) has the map of every command and what a computer player does with it.
 
-EVIDENCE
+| Kind | Result |
+| --- | --- |
+| **All unit and network tests** | 2,289 of 2,289 on `6fd6ab8`, of which 75 are new. An earlier run had one new test over its limit of 5 seconds while other matches kept the laptop busy, so it now has more time. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 123 of 124 on `6fd6ab8`, in one run, one test at a time with no other test running (45.4 minutes). All 3 new tests pass. Only Tap Frenzy of the original game failed, with 0 coins instead of 4. Repeated three times each, it fails once here and once on `main`. Later commits change only documents. |
+| **Whole matches on the built game, with simulated phones over the network** | Three of 10 rounds with one person and seven computer players (9 to 14 minutes each), one of 10 rounds with two people and two computer players, and one of 40 rounds with a team of three (32 minutes). They ran on `96d94f3`, before the last changes to the TV's introduction, except the one with two people, which used a slightly older version of the decisions. 866 decisions by computer players: none refused, none stuck. The host only pressed **Start**. |
+| **Whole matches in memory, on a clock that jumps** | All ten layouts from 3 to 10 players, matches of 1 and 100 rounds, and 24 matches of 40 rounds: no refused press. |
+| **Physical** | Nothing has been tested on real phones, a TV or real Wi-Fi. |
+
+- **In browsers:** one phone and seven computer players from the code on the TV to the standings, once also with 10 rounds (6.7 minutes). Two people in one team play a real round of Parcel Recall that the test was given, get paid once and go on. A match stopped and continued with the same command while another runs beside it.
+- **Computer players bought and used things for real.** In the 10 rounds with seed 1 they bought three stars and four items, used one and passed four on.
+- **Money after a restart.** The program is stopped while a computer player decides about a shop or a star, and again after it paid. It pays once.
+- **Secrets.** If only a rival's bag changes, what a computer player knows and decides stays the same, to the letter. The files that phones load contain none of its reasoning and no keys.
+- **Three questions came up rarely or never in whole matches:** the invitation to play for stars, playing on for more, and credit. Fixed positions test those, as well as every other kind of answer that depends on the situation.
+- **Pace.** In simulations of eight players, the whole table bought about 1 star in 10 rounds, 4 in 20 and 11 in 40. That is how the board is, and nothing was changed.
 
 **Limits**
 
