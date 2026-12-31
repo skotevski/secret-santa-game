@@ -68,7 +68,7 @@ Both games use port 3000, so stop one before you start the other, or add `--port
 | One prize per winning team after each round | The result itself. The TV says it was simulated. |
 | Standings by stars, then coins | Awards and sudden death |
 
-This version can't open older greybox saves. Finish or drop that match first, and reload every open page. The old save isn't deleted. It moves to `.data-greybox/journals/kept/`, and the terminal says which version can open it. [How to open it again](handoff.md#stage-6a--round-engine--built-awaiting-review).
+This version can't open older greybox saves. Finish or drop that match first, and reload every open page. The old save isn't deleted. It moves to `.data-greybox/journals/kept/`, and the terminal says which version can open it. [How to open it again](handoff.md#stage-6a--round-engine--merged).
 
 ## Reach a situation on purpose
 
@@ -363,6 +363,60 @@ About 40 minutes. Skip any you have already verified. Steps 1 to 6 and 17 to 20 
 - [ ] **20. Motion, optional.** Follow the next section on each phone. A failure here doesn't hold up Stage 5.
 
 Also note how long a round takes, and any moment when people were bored or lost.
+
+## Try one minigame
+
+No minigame is finished yet, so this makes a small practice one with three doors. You need the laptop, one phone and about ten minutes. Nothing here touches your saved matches.
+
+Run this once in the project folder:
+
+```sh
+npm ci
+```
+
+```sh
+npm run game:new -- door-test "Door Test"
+```
+
+**1. Alone, with one phone**
+
+```sh
+npm run game:play -- door-test --players 4 --bots 3 --port 4101
+```
+
+1. Open the TV link from the terminal on the laptop. If macOS asks about incoming connections, allow it.
+2. Scan the code on the screen. Enter a name, tap a seat and tap **Join**.
+3. Press **Start** on the laptop, then **I'm ready** on the phone.
+4. Watch the laptop. It shows a door for one second. Then tap that door on the phone. It should say **✓ Counted**.
+5. See who won, and tap **Play again** on the phone. You shouldn't have to scan again.
+6. In the middle of a round, lock the phone. The laptop should say within about a second that it waits for you. Unlock it, and the game should count down and go on.
+7. Press Ctrl+C in the terminal, run the same command again and press **Continue** on the laptop.
+
+**2. With a second person**
+
+```sh
+npm run game:play -- door-test --players 4 --bots 2 --port 4102
+```
+
+Both of you scan. Choose **One player from each team** on the laptop. Sit in one team first: you should take turns, and whoever watches gets no buttons.
+
+**3. Inside a match**
+
+```sh
+npm run game:play -- door-test --in-match --players 4 --bots 3 --port 4103
+```
+
+The board shows for five seconds, then the game comes. After the result, round 2 starts on the board. Play a turn or two.
+
+**What to report:** the phone and browser, which step went wrong and what both screens said. Also say if the game ever stopped although nobody had put a phone away, if a tap felt slow, and if anything was hard to read from the sofa.
+
+When you are done, stop everything with Ctrl+C and remove the practice game:
+
+```sh
+rm -r src/minigames/door-test .data-minigame/door-test-*
+```
+
+All options are in the [kit guide](game-kit.md#play-it).
 
 ## Test motion on a real phone
 

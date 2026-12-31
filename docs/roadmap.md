@@ -1,6 +1,6 @@
 # A game night with friends
 
-**Approved through Q403 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5E are merged, with physical testing of Stages 3 to 5E outstanding. Of Stage 6A, the [minigame kit](handoff.md#stage-6a--minigame-kit--merged) is merged, and the [round engine](handoff.md#stage-6a--round-engine--built-awaiting-review) is built and awaits independent review.
+**Approved through Q403 · Milestone 1 complete.** The first release remains a laptop-hosted game for 3–10 friends. The [Milestone 2 stages](#approved-greybox-stages) are approved. Stages 1 to 5E are merged, with physical testing of Stages 3 to 5E outstanding. Of Stage 6A, the [minigame kit](handoff.md#stage-6a--minigame-kit--merged) is merged, and the [round engine](handoff.md#stage-6a--round-engine--merged) is built and awaits independent review.
 
 **The aim** — Make the race for one active star easy to follow from the couch. Give teammates reasons to plan together, take risks and laugh about the consequences. A team that falls behind should still have a reason to care. Aim for 90 minutes from team selection to results, with two hours at the upper end.
 
@@ -423,6 +423,6 @@ Q370 A kept http joining until here. These were the questions:
 
 ## First assignment for the next agent
 
-The round engine is built. Read its [outcome and limits](handoff.md#stage-6a--round-engine--built-awaiting-review), then wait for Steve to merge it and authorise [PR 2B](plans/stage-6a-minigame-architecture.md#the-pull-requests), the screens and `game:play`. To make a game, read only the [guide](game-kit.md). Steve still has to run the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
+The minigame screens and `game:play` are built. Read their [outcome and limits](handoff.md#stage-6a--minigame-screens-and-gameplay--built-awaiting-review), then wait for Steve to merge them and authorise [PR 3](plans/stage-6a-minigame-architecture.md#the-pull-requests), the first real game. To make a game, read only the [guide](game-kit.md). Steve still has to run the [minigame test](greybox-guide.md#try-one-minigame) and the [four-phone test](greybox-guide.md#your-four-phone-test). Preserve previous studies, Lantern Bay, Tap Frenzy and Number Guess.
 
 If evidence exposes a genuine product conflict, ask **Q404** with lettered options, tradeoffs and a recommendation before changing an agreed rule.
