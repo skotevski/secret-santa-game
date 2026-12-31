@@ -428,7 +428,7 @@ describe('restarting', () => {
     expect(back.secret.state).toEqual(state);
     back.go();
     expect(back.t.m.checkpoint().streams).toEqual(r.t.m.checkpoint().streams);
-    expect(back.move(a, { points: 1 }, 2_600)).toEqual({ ...no('already_sent'), n: 1 });
+    expect(back.move(a, { points: 1 }, 2_600)).toEqual({ ...no('already_sent'), n: 1, saved: true });
   });
 });
 
@@ -745,9 +745,9 @@ describe('who may know what', () => {
     const r = live(quiz(['onePerTeam']), 5);
     const [a] = r.players;
     r.move(a, { points: 5 }, 3_500);
-    expect(r.t.me(a).minigame).toEqual({ playing: true, last: 1, view: { mine: 5 } });
+    expect(r.t.me(a).minigame).toEqual({ playing: true, last: 1, covered: false, view: { mine: 5 } });
     const watcher = r.t.pub.players.map((p) => p.id).find((id) => !r.players.includes(id))!;
-    expect(r.t.me(watcher).minigame).toEqual({ playing: false, last: 0, view: { done: 1 } });
+    expect(r.t.me(watcher).minigame).toEqual({ playing: false, last: 0, covered: false, view: { done: 1 } });
   });
 
   it('never sends the game’s state, the random numbers, what was refused or how the match was planned', () => {

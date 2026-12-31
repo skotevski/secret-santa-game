@@ -64,7 +64,7 @@ describe('1 · somebody who is away takes no part (Q401 A)', () => {
     expect(r.move(b, { x: at[0] }, 1_995)).toMatchObject(ok);
     back(r, a, 2_200);
     const from = r.t.saved.length - 1;
-    const late = { ok: false, n: 1, error: 'was_away' };
+    const late = { ok: false, n: 1, error: 'was_away', saved: true };
     expect(r.move(a, { x: at[0] }, 2_202, { at: 1_990 })).toEqual(late);
     // The same answer again, and the number is used up.
     expect(r.move(a, { x: at[0] }, 2_204, { at: 1_990, n: 1 })).toEqual(late);
@@ -101,7 +101,7 @@ describe('1 · somebody who is away takes no part (Q401 A)', () => {
     expect(r.move(a, { points: 7 }, 400)).toEqual({ ok: true, n: 1 });
     without(r, a, 500);
     back(r, a, 900);
-    expect(r.move(a, { points: 9 }, 902, { at: 450, n: 1 })).toEqual({ ok: false, n: 1, error: 'was_away' });
+    expect(r.move(a, { points: 9 }, 902, { at: 450, n: 1 })).toEqual({ ok: false, n: 1, error: 'was_away', saved: true });
     expect((r.secret.state as Quiz).points).toEqual({ [a]: 7 });
   });
 });

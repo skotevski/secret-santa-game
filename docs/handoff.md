@@ -50,8 +50,8 @@
 
 | Kind | Result |
 | --- | --- |
-| **All unit and network tests** | 2,111 of 2,111, of which 95 are new. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
-| **Browser** | 118 of 120 on `8072cdd`, in one run, one test at a time with nothing else running (44.2 minutes). All 9 new tests pass. The two failures are below. |
+| **All unit and network tests** | 2,127 of 2,127, of which 111 are new. Two runs just before had one and two tests over their limit of 5 seconds, while other programs kept the laptop very busy. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 120 of 121 on `4ca6e18`, in one run, one test at a time with no other test running (44.4 minutes). All 10 new tests pass. Only Tap Frenzy failed. Later commits change only older unit tests and documents. |
 | **Physical** | Nothing has been tested on real phones, a TV or real Wi-Fi. |
 
 - **In browsers,** each with its own TV and phones: one person and three computer players, two and two, only people, one player per team with others watching, ten seats with long names, two different games at once, and one game inside a match.
@@ -60,12 +60,19 @@
 - **Secrets.** Two matches that differ only in the hidden answer send every phone exactly the same, to the byte, until the TV shows it. What the TV shows differs for exactly that second. The files that phones can load contain none of the rules' words.
 - **Computer players.** One that sees another answer on the TV makes another move, and up to then does the same. Without seeing the TV, the starter's strategy is right about one time in three, and more than three in four with it. In 24 whole matches they never got stuck.
 
-**The two browser failures**
+**Browser failures**
 
-- **The Boss, after a restart.** This was the test, not the game. While a match is paused, a banner on the phone moves the buttons 89 pixels down. The test tapped just as the banner went, so the tap came too early and nothing was taken. `main` behaves the same. The test then passed 10 of 10 on `main` and here, before any change. It now waits for the banner to go, and every test that uses that step was run again: 9 of 9.
+- **The Boss, after a restart,** failed once in the run on `8072cdd`, before the review. This was the test, not the game. While a match is paused, a banner on the phone moves the buttons 89 pixels down. The test tapped just as the banner went, so the tap came too early and nothing was taken. `main` behaves the same. The test then passed 10 of 10 on `main` and here, before any change. It now waits for the banner to go, and every test that uses that step was run again: 9 of 9.
 - **Tap Frenzy** of the original game: Blue gets 0 coins instead of 4. Known, and it comes and goes on `main` as well.
 
-**Older tests that changed.** The simulated phones in `roundRoom.test.ts` now say that they are there, as real ones do. The step after a restart in the browser tests waits as described. No expected result was relaxed.
+**After Astra's review of `7853144`.** Each case was reproduced first, with a test that failed.
+
+- **A phone could say "Sending…" for ever** if a game refused a move with one of the match's own words, such as `slow_down`. The answer now says whether the refusal is saved, also when it is asked again.
+- **A game with nothing to show (`null`) stopped every computer player,** and hid the buttons on phones. Screens now hear whether they are covered, so empty is something else.
+- **Computer players never got ready in a new room.** They forget everything when their room closes, and still remember through a pause.
+- **A test counted the repeats** of a computer player that hadn't yet seen its own answer. It now looks at what each one says.
+
+**Older tests that changed.** Tests that compare a whole answer or view now name `saved` and `covered`, so they also check which refusals use up a number. The simulated phones in `roundRoom.test.ts` now say that they are there, as real ones do. The step after a restart in the browser tests waits as described. No expected result was relaxed.
 
 **Next.** Astra reviews this, and Steve merges. PR 3, the first real game, needs its own go-ahead.
 
