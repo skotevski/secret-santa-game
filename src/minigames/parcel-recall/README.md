@@ -2,7 +2,7 @@
 
 **The brief.** Five parcels appear on the TV, one each second. Each is one of four designs, and the same one can come again. Then the TV hides them, and everyone has 15 seconds to enter the order on their own phone and send it once. Each parcel in exactly the right place is a point. The highest score wins, and everyone who has it. If nobody has a point, nobody wins.
 
-**Status.** A draft. No ordinary match picks it. Only `game:play` does.
+**Status.** A draft. No ordinary match picks it. Only `game:play` does, and a [whole test match](../../../docs/greybox-guide.md#try-a-whole-match) that names it.
 
 ## Try it
 

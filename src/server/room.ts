@@ -9,7 +9,7 @@ import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import { validateCameraMessage } from '../shared/camera';
 import { GREYBOX_EV, MATCH_RULES, MOTION_RESULTS, type MatchSnapshot, type MotionResult } from '../shared/match';
 import type { MoveAnswer } from '../shared/minigame';
-import type { PlaytestSetup } from '../shared/playtest';
+import { BOT_STEPS, type BotStep, type PlaytestSetup } from '../shared/playtest';
 import { findRemembered, rememberGames } from './catalogue';
 import { HealthMonitor } from './health';
 import { SignsOfLife } from './signs';
@@ -17,6 +17,9 @@ import {
   Journal,
   keepAside,
   loadCurrentJournal,
+  readCurrentJournal,
+  repairTail,
+  UnreadableSave,
   quarantine,
   startNewJournal,
   type JournalEntry,
@@ -126,6 +129,8 @@ export class RoomManager {
   private openedBy: string[] = [];
   private health = new HealthMonitor();
   private signs = new SignsOfLife();
+  /** What computer players say they are stuck on. Only for the host's screen: never saved, and no effect on the match. */
+  private stuck = new Map<PlayerId, BotStep>();
   private prober: ReturnType<typeof setInterval> | null = null;
 
   private ticker: ReturnType<typeof setInterval>;
@@ -272,10 +277,11 @@ export class RoomManager {
     this.tokens.clear();
     this.health.clear();
     this.signs = new SignsOfLife();
+    this.stuck.clear();
     this.seatSockets.clear();
     const playtest = this.opts.playtest?.setup;
     if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
-    const minigames = this.opts.greybox ? rememberGames(this.opts.minigames ?? [], { code: this.opts.codeVersion, exclude: this.opts.excludeMinigames, only: playtest?.game }) : undefined;
+    const minigames = this.opts.greybox ? rememberGames(this.opts.minigames ?? [], { code: this.opts.codeVersion, exclude: this.opts.excludeMinigames, [playtest?.mode === 'board' ? 'also' : 'only']: playtest?.game ?? undefined }) : undefined;
     this.engine = minigames
       ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario, playtest, games: findRemembered(minigames, this.opts.minigames ?? []).games })
       : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
@@ -400,7 +406,9 @@ export class RoomManager {
 
   /** Tries to replay the journal the "current" pointer names. Returns false to fall back to a fresh room. */
   private async restoreLatest(): Promise<boolean> {
-    const current = loadCurrentJournal(this.opts.dataDir);
+    // A board test can be hours long. If its save can't be opened, it stops and says so instead of starting over.
+    const keep = this.opts.playtest?.setup.mode === 'board';
+    const current = keep ? readCurrentJournal(this.opts.dataDir) : loadCurrentJournal(this.opts.dataDir);
     if (!current) return false;
     const { file, loaded } = current;
     try {
@@ -423,12 +431,14 @@ export class RoomManager {
         return false;
       }
       if (JSON.stringify(loaded.header.playtest) !== JSON.stringify(this.opts.playtest?.setup)) {
-        console.log(`Skipping restore of room ${loaded.header.roomCode}: it was opened ${loaded.header.playtest ? 'to try a minigame with other settings' : 'as an ordinary match'}. Its journal is kept.`);
+        console.log(`Skipping restore of room ${loaded.header.roomCode}: it was opened ${loaded.header.playtest ? 'for a playtest with other settings' : 'as an ordinary match'}. Its journal is kept.`);
         return false;
       }
       if (this.opts.greybox) this.replayMatch(loaded.header, loaded.entries as MatchJournalEntry[]);
       else this.replay(loaded.header, loaded.entries);
+      if (keep) repairTail(file);
     } catch (err) {
+      if (keep) throw new UnreadableSave(`${file} can't be played back: ${(err as Error).message}`);
       console.error(`Failed to replay journal ${file}, starting a fresh room instead:`, err);
       quarantine(file);
       return false;
@@ -698,6 +708,14 @@ export class RoomManager {
         const session = this.sessions.get(socket.id);
         if (session?.role === 'player') this.heard(session.playerId);
       });
+      socket.on(GREYBOX_EV.stuck, (step: unknown) => {
+        const session = this.sessions.get(socket.id);
+        if (session?.role !== 'player' || !session.bot) return;
+        if (typeof step === 'string' && Object.hasOwn(BOT_STEPS, step)) this.stuck.set(session.playerId, step as BotStep);
+        else if (!this.stuck.delete(session.playerId)) return;
+        const host = this.hostSocketId && this.io.sockets.sockets.get(this.hostSocketId);
+        if (host) this.sendSnapshot(host);
+      });
       socket.on(GREYBOX_EV.startCheck, () => {
         if (this.sessions.get(socket.id)?.role === 'host') void this.checkConnections();
       });
@@ -754,6 +772,7 @@ export class RoomManager {
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
         this.signs.forget(session.playerId);
+        this.stuck.delete(session.playerId);
         this.health.dropped(session.playerId);
         this.sendHealth();
         const now = Date.now();
@@ -812,7 +831,7 @@ export class RoomManager {
   private snapshotFor(session: Session): Snapshot | MatchSnapshot | null {
     const pub = this.engine.publicState();
     const view = () => {
-      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId, minigame: this.engine.tvMinigame() }) } };
+      if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId, minigame: this.engine.tvMinigame(), stuck: [...this.stuck].map(([playerId, step]) => ({ playerId, step })) }) } };
       if (session.role === 'player') {
         const me = this.engine.privateState(session.playerId);
         return me ? { kind: 'player', public: pub, me, ...(session.bot && this.engine instanceof MatchEngine && { tv: this.hostSocketId === null ? { covered: true, view: null } : this.engine.tvCue }) } : null;

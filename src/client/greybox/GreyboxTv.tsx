@@ -35,7 +35,7 @@ import { sceneOf, shownItems, shownPawn, shownPrices, shownTotals, type Playback
 import { casinoHeadline } from './Casino';
 import { encounterHeadline } from './Encounters';
 import { PaidResult, TvMinigame } from './Minigame';
-import { PlaytestLobby, PlaytestResult } from './Playtest';
+import { boardText, playtestLabel, PlaytestLobby, PlaytestResult, StuckBots } from './Playtest';
 import { TvMoments } from './TvMoments';
 import { chanceHeadline, useMatchClock } from './Wheels';
 import { contestText, decisionWords, itemName, leftText, liveText, pawnEffects, pawnName, signless, skillText } from './words';
@@ -102,7 +102,7 @@ export function GreyboxTv() {
         )}
         {s.playtest && (
           <span className="gb-simulated" data-testid="playtest-label">
-            Trying out: {s.playtest.title}
+            {playtestLabel(s.playtest, s.round)}
           </span>
         )}
         <span className="gb-gap" />
@@ -125,6 +125,7 @@ export function GreyboxTv() {
           {error}
         </div>
       )}
+      <StuckBots s={s} stuck={host.stuck} />
       <Phase view={view} online={status === 'connected'} host={host} health={health} check={() => getSocket()?.emit(GREYBOX_EV.startCheck)} />
       {s.paused && s.pauseReason !== 'hostDisconnected' && <PausedCard {...view} />}
     </div>
@@ -526,6 +527,7 @@ function Intro({ s, run, disabled }: View) {
     <main className="gb-intro">
       <section className="gb-card">
         <Board scene={sceneOf(s)} teams={s.teams} doubled={s.doubled} active={null} />
+        {s.playtest?.board && <p data-testid="board-text">{boardText(s.playtest)}</p>}
       </section>
       <section className="gb-intro-cards">
         {introCards(s).map((c) => (

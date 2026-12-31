@@ -94,7 +94,7 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 > - **Left-out players stay in `sides`,** and the game hears of them through `away` at GO. The match removes their score.
 > - **Saves that can't be opened** move to a folder of their own, so older versions of the game leave them alone too.
 
-> **Update: PR 2B, the screens and `game:play`, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/23), to [this assignment](stage-6a-minigame-screens.md). The [handoff](../handoff.md#stage-6a--minigame-screens-and-gameplay--built-awaiting-review) has the outcome. Built differently from the plan:
+> **Update: PR 2B, the screens and `game:play`, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/23), to [this assignment](stage-6a-minigame-screens.md). The [handoff](../handoff.md#stage-6a--minigame-screens-and-gameplay--merged) has the outcome. Built differently from the plan:
 >
 > - **`game:play` starts a small server program of its own,** so the ordinary one has no way to force a game or a seat.
 > - **Two people in one team take turns** in a game with one player per team. The plan only covered one person.

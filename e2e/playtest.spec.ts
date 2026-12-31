@@ -1,9 +1,9 @@
-import { expect, test as base, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { expect, test as base, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fits, listen } from './greybox.helpers';
+import { Launch, newGame, projectCopy } from './launch.helpers';
 
 /**
  * The whole way of an author: a new game from the starter, `game:play`, and a browser for the TV and for each person. It runs
@@ -11,76 +11,22 @@ import { fits, listen } from './greybox.helpers';
  */
 
 const FIRST_PORT = Number(process.env.E2E_PORT ?? 4173) + 60;
-const PHONE = { width: 320, height: 568 };
-const repo = process.cwd();
 let root: string;
 
 base.beforeAll(() => {
-  mkdirSync(path.join(repo, '.generated'), { recursive: true });
-  root = mkdtempSync(path.join(repo, '.generated/play-'));
-  for (const file of ['src', 'scripts', 'index.html', 'package.json', 'tsconfig.json', 'vite.config.ts', 'public'].filter((f) => existsSync(path.join(repo, f)))) cpSync(path.join(repo, file), path.join(root, file), { recursive: true, filter: (from) => !from.includes('src/minigames/') });
-  symlinkSync(path.join(repo, 'node_modules'), path.join(root, 'node_modules'));
-  for (const [id, title] of [['door-test', 'Door Test'], ['other-game', 'Other Game']]) execFileSync('npx', ['tsx', 'scripts/game-new.ts', id, title], { cwd: root });
+  root = projectCopy('play', false);
+  for (const [id, title] of [['door-test', 'Door Test'], ['other-game', 'Other Game']]) newGame(root, id, title);
 });
 base.afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-class Launch {
-  private process!: ChildProcess;
-  private contexts: BrowserContext[] = [];
-  out = '';
-  tv!: Page;
-  constructor(private readonly browser: Browser, readonly port: number) {}
-
-  async start(...args: string[]): Promise<this> {
-    this.out = '';
-    this.process = spawn(process.execPath, ['--import', 'tsx', 'scripts/game-play.ts', ...args, '--port', String(this.port), '--address', '127.0.0.1'], { cwd: root });
-    for (const stream of [this.process.stdout!, this.process.stderr!]) stream.on('data', (text) => (this.out += text));
-    await expect.poll(() => this.out, { timeout: 60_000 }).toContain('Saved in:');
-    return this;
-  }
-  get tvUrl() {
-    return this.out.match(/http:\/\/localhost:\S+/)![0];
-  }
-  async stop(signal: NodeJS.Signals = 'SIGINT'): Promise<void> {
-    if (this.process.exitCode !== null || this.process.signalCode) return;
-    this.process.kill(signal);
-    await once(this.process, 'exit');
-    await expect.poll(() => fetch(`http://127.0.0.1:${this.port}`).then(() => 'up', () => 'down')).toBe('down');
-  }
-  async page(url: string, viewport: { width: number; height: number }): Promise<Page> {
-    const ctx = await this.browser.newContext({ viewport, reducedMotion: 'reduce', hasTouch: viewport.width < 500 });
-    this.contexts.push(ctx);
-    const page = await ctx.newPage();
-    if (url) await page.goto(url);
-    return page;
-  }
-  async openTv(viewport = { width: 1280, height: 720 }): Promise<Page> {
-    this.tv = await this.page(this.tvUrl, viewport);
-    await expect(this.tv.getByTestId('conn-status')).toHaveText('Connected');
-    return this.tv;
-  }
-  /** Scans the code, takes a seat and joins. */
-  async person(name: string, seat: number, viewport = PHONE): Promise<Page> {
-    const page = await this.page((await this.tv.getByTestId('join-url').textContent())!.trim(), viewport);
-    await page.getByTestId('name-input').fill(name);
-    await page.getByTestId(`pick-seat-${seat}`).click();
-    await page.getByTestId('name-save').click();
-    await expect(this.tv.getByTestId(`seat-${seat}`)).toContainText(name);
-    return page;
-  }
-  async close(): Promise<void> {
-    for (const ctx of this.contexts) await ctx.close();
-    await this.stop();
-  }
-}
 const test = base.extend<{ launch: Launch; second: Launch }>({
   launch: async ({ browser }, use, info) => {
-    const launch = new Launch(browser, FIRST_PORT + 2 * info.parallelIndex);
+    const launch = new Launch(browser, FIRST_PORT + 2 * info.parallelIndex, () => root);
     await use(launch);
     await launch.close();
   },
   second: async ({ browser }, use, info) => {
-    const launch = new Launch(browser, FIRST_PORT + 2 * info.parallelIndex + 1);
+    const launch = new Launch(browser, FIRST_PORT + 2 * info.parallelIndex + 1, () => root);
     await use(launch);
     await launch.close();
   },

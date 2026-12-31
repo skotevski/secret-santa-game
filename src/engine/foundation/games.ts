@@ -52,12 +52,15 @@ export function pick<T>(values: readonly T[], weight: (value: T) => number, draw
   return values.find((_, i) => (target -= weights[i]) < 0) ?? values.at(-1)!;
 }
 
+/** How many of these rounds are for everyone. */
+export const everyoneRounds = (rounds: number): number => Math.max(1, Math.round(rounds * ALL_PLAYER_SHARE));
+
 /** Decides at the start which rounds are for everyone. The last always is. */
 export function planGames(rounds: number, draw: () => number): GameSlot[] {
   const pool = (n: number) => shuffle(Array.from({ length: n }, (_, i) => i), draw);
   const selected = pool(POOLS.selected);
   const everyone = pool(POOLS.everyone);
-  const count = Math.max(1, Math.round(rounds * ALL_PLAYER_SHARE));
+  const count = everyoneRounds(rounds);
   const all = [...shuffle(Array.from({ length: rounds - 1 }, (_, i) => i < count - 1), draw), true];
   const used = { selected: 0, everyone: 0 };
   return all.map((forAll) =>

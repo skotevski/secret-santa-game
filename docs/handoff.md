@@ -1,10 +1,40 @@
 # Party board handoff · Q1–403
 
-**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) and the [round engine](#stage-6a--round-engine--merged) are merged. The [screens and `game:play`](#stage-6a--minigame-screens-and-gameplay--built-awaiting-review) are built and await independent review. No real minigame exists yet, so nothing changes in an ordinary match. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) and the [round engine](#stage-6a--round-engine--merged) are merged. So are the [screens and `game:play`](#stage-6a--minigame-screens-and-gameplay--merged), and [Parcel Recall](../src/minigames/parcel-recall/README.md), a first game that is still a draft. No minigame is approved yet, so nothing changes in an ordinary match. The [board test with computer players](#board-test-with-computer-players--built-awaiting-review) is built and awaits independent review. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 6A · Minigame screens and `game:play` · Built, awaiting review
+## Board test with computer players · Built, awaiting review
+
+**One person with one phone can now play a whole board match,** in a team with a computer player, from the opening dice to the final standings. A second person can take any other seat. Built to the [plan](plans/board-playtest.md). Steve's recipe is in the [play guide](greybox-guide.md#try-a-whole-match). [How it works](board-playtest.md) has the map of every command and what a computer player does with it.
+
+| Kind | Result |
+| --- | --- |
+| **All unit and network tests** | 2,305 of 2,305 on `f4293f1`, of which 91 are new. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 124 of 124 on `f4293f1`, in one run, one test at a time with no other test running (45.8 minutes). Before Astra's review it was 123 of 124 on `6fd6ab8`: Tap Frenzy of the original game got 0 coins instead of 4. It comes and goes, and failed in one of three tries on `main` as well. Later commits change only documents. |
+| **Whole matches on the built game, with simulated phones over the network** | Three of 10 rounds with one person and seven computer players (9 to 14 minutes each), one of 10 rounds with two people and two computer players, and one of 40 rounds with a team of three (32 minutes). They ran on `96d94f3`, before the last changes to the TV's introduction and the fixes after Astra's review, except the one with two people, which used a slightly older version of the decisions. 866 decisions by computer players: none refused, none stuck. The host only pressed **Start**. |
+| **Whole matches in memory, on a clock that jumps** | All ten layouts from 3 to 10 players, matches of 1 and 100 rounds, and 24 matches of 40 rounds: no refused press. |
+| **Physical** | Nothing has been tested on real phones, a TV or real Wi-Fi. |
+
+- **In browsers:** one phone and seven computer players from the code on the TV to the standings, once also with 10 rounds (6.7 minutes). Two people in one team play a real round of Parcel Recall that the test was given, get paid once and go on. A match stopped and continued with the same command while another runs beside it.
+- **Computer players bought and used things for real.** In the 10 rounds with seed 1 they bought three stars and four items, used one and passed four on.
+- **Money after a restart.** The program is stopped while a computer player decides about a shop or a star, and again after it paid. It pays once.
+- **After Astra's review:** a computer player that can't get on always tells the host after five tries, also if it changes its answer in between. Every port has its own link for the TV, even if `HOST_KEY` is set. A save that can't be opened stops the command and stays as it is.
+- **Secrets.** If only a rival's bag or a rival's secret bid in a Boss Auction changes, what a computer player knows and decides stays the same, to the letter. The files that phones load contain none of its reasoning and no keys.
+- **Three questions came up rarely or never in whole matches:** the invitation to play for stars, playing on for more, and credit. Fixed positions test those, as well as every other kind of answer that depends on the situation.
+- **Pace.** In simulations of eight players, the whole table bought about 1 star in 10 rounds, 4 in 20 and 11 in 40. That is how the board is, and nothing was changed.
+
+**Limits**
+
+- **Nothing here was tested on a real phone, a TV or real Wi-Fi.** Steve does that.
+- Computer players are one balanced opponent. They don't talk, plan together or tune the rules, and their results say nothing about balance.
+- They don't take over for a person who leaves. The match waits, as always.
+- After a restart in the middle of a minigame they have forgotten what they saw, as with `game:play`.
+- There is no match with computer players only, and no report at the end apart from the line in the terminal.
+
+**Next.** Astra reviews this, and Steve merges and plays it.
+
+## Stage 6A · Minigame screens and `game:play` · Merged
 
 **One person can now try a minigame alone:** one command, one scan, one phone, against computer players that try to win. Then play again without scanning. This is PR 2B of the [plan](plans/stage-6a-minigame-architecture.md#the-pull-requests), built to [this assignment](plans/stage-6a-minigame-screens.md). How to use it is in the [kit guide](game-kit.md#play-it). Steve's test with a real phone is in the [play guide](greybox-guide.md#try-one-minigame).
 
@@ -74,7 +104,7 @@
 
 **Older tests that changed.** Tests that compare a whole answer or view now name `saved` and `covered`, so they also check which refusals use up a number. The simulated phones in `roundRoom.test.ts` now say that they are there, as real ones do. The step after a restart in the browser tests waits as described. No expected result was relaxed.
 
-**Next.** Astra reviews this, and Steve merges. PR 3, the first real game, needs its own go-ahead.
+**Next.** Merged in [PR #23](https://github.com/skotevski/secret-santa-game/pull/23). The first game made with it, [Parcel Recall](../src/minigames/parcel-recall/README.md), was merged as a draft in [PR #24](https://github.com/skotevski/secret-santa-game/pull/24).
 
 ## Stage 6A · Round engine · Merged
 

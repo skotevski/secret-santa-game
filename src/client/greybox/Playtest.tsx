@@ -1,13 +1,13 @@
 import type { Format } from '../../minigame-kit/contract';
 import type { MatchHostCommand, MatchPublicState } from '../../shared/match';
-import { teamOfSeat, type MatchPublicPlaytest } from '../../shared/playtest';
+import { BOT_STEPS, teamOfSeat, type MatchPublicPlaytest, type StuckBot } from '../../shared/playtest';
 import type { HostInfo, PlayerId } from '../../shared/types';
 import { teamDef } from '../../shared/config';
 import { TEAM_SHAPES } from '../../shared/match';
 import { FORMAT_TEXT, PaidResult } from './Minigame';
 import { isOnline, joinNames, nameOf, TeamMark } from './parts';
 
-/** Trying one minigame with prepared teams (`npm run game:play`). Ordinary matches never show any of this. */
+/** Trying one minigame (`npm run game:play`) or a whole match (`npm run board:play`) with prepared teams. Ordinary matches never show any of this. */
 
 type Run = (command: MatchHostCommand) => Promise<boolean>;
 
@@ -17,9 +17,48 @@ const seatName = (sizes: number[], seat: number) => {
   return { team, place: seat - sizes.slice(0, team).reduce((a, b) => a + b, 0) };
 };
 
+/** Such as 1–3, 5 and 8–10. */
+export function roundsText(rounds: readonly number[]): string {
+  const runs: [number, number][] = [];
+  for (const round of rounds) {
+    const last = runs.at(-1);
+    if (last && last[1] === round - 1) last[1] = round;
+    else runs.push([round, round]);
+  }
+  return joinNames(runs.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`)));
+}
+
+/** What the top of the TV says all the time. It has room for little: the introduction names the game and lists every round. */
+export function playtestLabel({ mode, title, draft, board }: MatchPublicPlaytest, round: number): string {
+  if (mode !== 'board') return `Trying out: ${title}`;
+  if (!title) return 'Board test';
+  const next = board!.gameRounds?.find((r) => r >= round);
+  return next ? `Board test: ${draft ? 'draft' : 'chosen'} game ${next === round ? 'this round' : `in round ${next}`}` : `Board test: ${title}`;
+}
+
+/** What a board test does differently from an ordinary match, and exactly where. */
+export function boardText({ title, draft, board }: MatchPublicPlaytest): string {
+  const { rounds, gameRounds, gameCount } = board!;
+  const length = `An ordinary match of ${count(rounds, 'round')}, from the opening dice to the final standings.`;
+  if (!title) return `${length} Rounds that no approved minigame fits have a made-up result, and the screen says so.`;
+  const where = gameRounds ? `round${gameRounds.length === 1 ? '' : 's'} ${roundsText(gameRounds)}` : `all ${gameCount} of its rounds for everyone, always with the last one. The TV lists them once the match starts`;
+  return `${length} For this test only, ${title}${draft ? ', which is still a draft,' : ''} is played in ${where}. Rounds with one player from each team stay as they would be.`;
+}
+
+/** For the host, when a computer player can't go on by itself. A person who takes their time never shows here. */
+export function StuckBots({ s, stuck }: { s: MatchPublicState; stuck: StuckBot[] }) {
+  if (!stuck.length) return null;
+  return (
+    <div className="error gb-error" data-testid="bot-stuck">
+      {stuck.map(({ playerId, step }) => `${nameOf(s, playerId)} is stuck on ${BOT_STEPS[step]}.`).join(' ')} Stop the program in the terminal with Ctrl+C, start it again with the same command and press Continue here. Nothing is lost.
+    </div>
+  );
+}
+
 /** Who takes part in a round of this format, in numbers. */
-function rosterText({ players, bots, sizes, format }: MatchPublicPlaytest): string {
+function rosterText({ mode, players, bots, sizes, format }: MatchPublicPlaytest): string {
   const seats = `${count(players, 'seat')}: ${count(players - bots, 'person', 'people')}${bots ? ` and ${count(bots, 'computer player')}` : ''}.`;
+  if (mode === 'board') return seats;
   const active = format === 'onePerTeam' ? sizes.length : players;
   return `${seats} ${active === players ? 'Everyone plays every round.' : `${active} play in each round, and ${players - active} watch.`}`;
 }
@@ -89,11 +128,12 @@ export function PlaytestLobby({ s, host, disabled, run }: { s: MatchPublicState;
         </div>
       </section>
       <section className="gb-card gb-settings">
-        <h2>{playtest.title}</h2>
+        <h2>{playtest.mode === 'board' ? 'Board test' : playtest.title}</h2>
         <p data-testid="roster">{rosterText(playtest)}</p>
-        <Formats playtest={playtest} disabled={disabled} run={run} />
+        {playtest.mode !== 'board' && <Formats playtest={playtest} disabled={disabled} run={run} />}
         {turnsText(playtest) && <p data-testid="turns">{turnsText(playtest)}</p>}
-        <p className="muted">{playtest.mode === 'direct' ? 'No board. After each round you can play again.' : 'A short test match. The game comes at the end of round 1, and then the board goes on. Every other round has a made-up result.'}</p>
+        {playtest.mode === 'board' && <p data-testid="board-text">{boardText(playtest)}</p>}
+        <p className="muted">{playtest.mode === 'board' ? 'Seats are chosen on the phones, so there is no team wheel. Everything after that is as in any match: get ready, roll for turn order, and play.' : playtest.mode === 'direct' ? 'No board. After each round you can play again.' : 'A short test match. The game comes at the end of round 1, and then the board goes on. Every other round has a made-up result.'}</p>
       </section>
       <footer className="gb-bar-bottom">
         <p>{free > 0 ? `Waiting for ${count(free, 'more person', 'more people')}. Computer players take the other seats.` : away.length ? `${joinNames(away)} ${away.length > 1 ? 'are' : 'is'} disconnected.` : 'Everyone is here.'}</p>

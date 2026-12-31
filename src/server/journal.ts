@@ -248,6 +248,37 @@ export function repairTail(filePath: string): void {
   }
 }
 
+/** There is a save, and it can't be opened. */
+export class UnreadableSave extends Error {}
+
+/**
+ * The current save, or null only if there has never been one. Everything else that is wrong with it throws
+ * `UnreadableSave`, so whoever asks can leave it alone instead of starting over. It never changes a file.
+ */
+export function readCurrentJournal(dataDir: string): { file: string; loaded: LoadedJournal } | null {
+  const pointer = currentPointerPath(dataDir);
+  let text: string;
+  try {
+    text = readFileSync(pointer, 'utf8');
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') return null;
+    throw new UnreadableSave(`${pointer} can't be read: ${(err as Error).message}`);
+  }
+  let name: unknown;
+  try {
+    name = (JSON.parse(text) as { file?: unknown } | null)?.file;
+  } catch {
+    /* told below */
+  }
+  if (typeof name !== 'string' || !name) throw new UnreadableSave(`${pointer} doesn't say which match is the current one`);
+  const file = path.join(journalsDir(dataDir), name);
+  try {
+    return { file, loaded: readJournal(file) };
+  } catch (err) {
+    throw new UnreadableSave((err as { code?: string }).code === 'ENOENT' ? `${file} is missing` : `${file} can't be read: ${(err as Error).message}`);
+  }
+}
+
 /** Reads the "current" pointer and loads that room's journal, or returns null if there is none it can use. */
 export function loadCurrentJournal(dataDir: string): { file: string; loaded: LoadedJournal } | null {
   const pointer = currentPointerPath(dataDir);

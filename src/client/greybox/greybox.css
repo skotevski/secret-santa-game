@@ -69,7 +69,9 @@
 .gb-total { margin-left: auto; font-size: 1.3em; font-weight: 900; }
 
 .gb-intro { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) minmax(0, 1.9fr); }
-.gb-intro > section:first-child { padding: 0.3em; min-height: 0; }
+.gb-intro > section:first-child { padding: 0.3em; min-height: 0; display: flex; flex-direction: column; }
+.gb-intro > section:first-child > :first-child { flex: 1; min-height: 0; }
+.gb-intro > section:first-child > p { margin: 0.3em 0.6em; }
 .gb-intro-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6em; align-content: center; }
 .gb-intro-cards .gb-card { padding: 0.4em 0.8em; }
 .gb-intro-cards h3 { font-size: 1.2em; margin: 0 0 0.15em; }

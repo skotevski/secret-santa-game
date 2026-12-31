@@ -1594,4 +1594,20 @@ The [motion brief](plans/pre-stage-6-motion.md#decision-for-steve--q399) and the
 
 **Open.** Nothing in this stage.
 
+## Board test with computer players
+
+No product question came up, so there is no new number. The rules, prices, odds and prizes are untouched.
+
+**Settled as engineering.** Steve can still change any of them.
+
+- **It uses the test server of `game:play`,** with its own saves, and can't be reached from an ordinary match.
+- **Tapping a seat replaces the wheel,** so that people can choose to sit together or apart. Getting ready, the opening dice and every turn stay.
+- **A draft comes only if the command names it,** and then in every round for everyone, including the last. The TV says so and lists the rounds. *Alternative:* only one such round. That would hide the finale and make the wait for it longer.
+- **Who plays for a team stays the ordinary draw,** so the test shows how often a person really gets to play.
+- **Computer players are one balanced opponent** that goes for stars and takes chances only when behind. *Alternative:* levels or characters. The plan leaves those for later.
+- **Three speeds change only how long they think.** Animations, timers and minigames stay as people will know them.
+- **A saved match with other settings stops the command** instead of being put aside. *Alternative:* open a new match, as the ordinary server does. In a long test that could look as if the match were lost.
+
+[How it works](board-playtest.md) has the rest.
+
 The next unused number is Q404.
