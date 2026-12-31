@@ -1,0 +1,68 @@
+.parcel {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+}
+
+.parcel svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
+.name {
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.row {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.3em;
+}
+
+.row li {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0.2em;
+  border: 3px solid transparent;
+  border-radius: 0.4em;
+}
+
+.row b {
+  display: block;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.row .plain {
+  border-color: #10243a;
+  background: #fff;
+}
+
+.row .right {
+  border-color: #135c35;
+  background: #d6f5e1;
+  color: #135c35;
+}
+
+.row .wrong {
+  border: 3px dashed #7a828c;
+  color: #59616b;
+}
+
+.row .wrong svg {
+  opacity: 0.55;
+}
