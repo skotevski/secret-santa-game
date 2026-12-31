@@ -9,8 +9,8 @@ import type { MatchGame } from '../src/engine/minigames';
 import { startGameServer } from '../src/server/app';
 import { rememberGames } from '../src/server/catalogue';
 import { currentPointerPath, journalsDir, pruneJournals, readJournal, startNewJournal } from '../src/server/journal';
-import { MATCH_RULES, type MatchSnapshot } from '../src/shared/match';
-import type { MoveAnswer } from '../src/shared/minigame';
+import { GREYBOX_EV, MATCH_RULES, type MatchSnapshot } from '../src/shared/match';
+import { MINIGAME_RULES, type MoveAnswer } from '../src/shared/minigame';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
 import { gates, quiz, Round } from './roundGames';
 import { Table } from './table';
@@ -63,7 +63,13 @@ class Client {
   }
 }
 const hostOf = (srv: Srv) => Client.open(srv, { role: 'host', hostKey: 'hk' });
-const phoneOf = (srv: Srv, id: string) => Client.open(srv, { role: 'player', room: engineOf(srv).roomCode, token: token(id) });
+/** Like a real one, it says four times a second that it is there. */
+const phoneOf = async (srv: Srv, id: string) => {
+  const phone = await Client.open(srv, { role: 'player', room: engineOf(srv).roomCode, token: token(id) });
+  const timer = setInterval(() => phone.socket.emit(GREYBOX_EV.alive), MINIGAME_RULES.aliveMs);
+  phone.socket.on('disconnect', () => clearInterval(timer));
+  return phone;
+};
 
 /** Writes the save of a match that has just come to its next real minigame. */
 function savedAt(dataDir: string, games: MatchGame[], { code = 'code-then', version = MATCH_RULES.version }: { code?: string; version?: string } = {}): Round {

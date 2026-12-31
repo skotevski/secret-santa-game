@@ -285,4 +285,6 @@ export interface HandshakeAuth {
   hostKey?: string;
   room?: string;
   token?: string;
+  /** Greybox only: a computer player, whose program knows the key that this server was started with. `n` counts them from 1. */
+  bot?: { key: string; n: number };
 }

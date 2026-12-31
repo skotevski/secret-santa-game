@@ -26,6 +26,7 @@
 .gb-top { display: flex; align-items: center; gap: 0.8em; color: #fff; text-shadow: 0 2px 0 var(--ink); font-size: 1.1em; }
 .gb-top .btn, .gb-top .pill { text-shadow: none; }
 .gb-top > b, .gb-top > span, .gb-top .btn { white-space: nowrap; }
+.gb-top > .gb-simulated { min-width: 0; flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis; }
 .gb-round { font-size: 1.25em; font-weight: 900; }
 .gb-gap { flex: 1; }
 .gb-error { cursor: pointer; margin: 0; }
@@ -474,3 +475,60 @@ button.gb-vault { cursor: pointer; }
   .gb-compare th, .gb-compare td { padding: 0.15em 0.3em; }
   .gb-way { min-height: 3.4em; padding: 0.35em 0.6em; }
 }
+
+/* ---------- minigames ---------- */
+.gb-tv > main.gb-mg { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.gb-tv > main.gb-mg[data-testid='playtest-result'] { grid-template-rows: minmax(0, 1fr) auto; }
+.gb-lobby[data-testid='playtest'] { grid-template-columns: minmax(20em, auto) minmax(0, 1.5fr) minmax(0, 1fr); }
+.gb-mg-head { display: flex; align-items: center; gap: 0.4em 2em; }
+.gb-mg-head > div:first-child { flex: 1; min-width: 0; }
+.gb-mg-head p { margin: 0; }
+.gb-mg-how { margin: 0; padding-left: 1.2em; flex: 1.4; font-size: 1.15em; font-weight: 700; }
+.gb-mg-time { flex: 0 0 12em; text-align: center; font-variant-numeric: tabular-nums; }
+.gb-mg-time > b { font-size: 2.2em; line-height: 1.1; }
+.gb-mg-time > .gb-bar { display: block; height: 0.8em; }
+.gb-mg-stage { display: grid; place-items: center; min-height: 0; overflow: auto; }
+.gb-mg-stage > * { max-width: 100%; }
+.gb-mg-game { width: 100%; }
+.gb-mg-stage .gb-mg-game { font-size: 1.6em; }
+.gb-mg-count { margin: 0; font-size: 12em; font-weight: 900; line-height: 1; text-align: center; }
+.gb-mg-notice { text-align: center; max-width: 44em; font-size: 1.3em; }
+.gb-reload { text-align: center; font-size: 1.1em; }
+.gb-mg-sides { width: 100%; font-size: 1.15em; }
+.gb-mg-sides ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45em 1em; }
+.gb-mg-sides li { border: 3px solid var(--ink); border-radius: 0.6em; padding: 0.25em 0.7em; background: #fff; }
+.gb-mg-sides li p { display: flex; align-items: center; gap: 0.5em; margin: 0.1em 0; }
+.gb-mg-sides li .gb-name { flex: 1; min-width: 0; }
+.gb-mg-sides li [data-ready='true'] { color: #135c35; }
+.gb-mg-sides > p { margin: 0.6em 0 0; }
+.gb-mg-paid { text-align: center; font-size: 1.2em; width: 100%; }
+.gb-mg-paid ul { list-style: none; margin: 0.3em 0; padding: 0; }
+.gb-mg-won { font-size: 1.3em; font-weight: 900; }
+.gb-mg-scores { list-style: none; margin: 0.6em auto 0; padding: 0; max-width: 44em; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.2em 1.6em; text-align: left; font-size: 0.85em; }
+.gb-mg-scores li { display: flex; align-items: center; gap: 0.5em; border-bottom: 2px solid var(--card-2); }
+.gb-mg-scores .gb-name { flex: 1; }
+.gb-mg-phone { width: 100%; }
+.gb-mg-phone > h2 { margin: 0.2em 0; }
+.gb-mg-phone .gb-how { text-align: left; background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 0.8em; padding: 0.5em 1em; }
+.gb-mg-phone .gb-mg-game, .gb-phone .gb-reload { background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 0.8em; padding: 0.8em; margin: 0.8em 0; }
+.gb-mg-phone .gb-mg-time { display: flex; align-items: center; gap: 0.8em; }
+.gb-mg-phone .gb-mg-time > b { min-width: 3.2em; font-size: 1.5em; }
+.gb-mg-phone .gb-mg-time > .gb-bar { flex: 1; }
+.gb-mg-phone .gb-mg-count { font-size: 7em; }
+.gb-mg-move { min-height: 2.8em; margin: 0; font-weight: 800; }
+.gb-mg-move.refused { background: #ffe1e1; color: #8a1c20; border: 3px solid #b3261e; border-radius: 0.6em; padding: 0.4em 0.7em; }
+
+.gb-mg-unusable { z-index: 6; }
+
+/* ---------- trying one minigame ---------- */
+.gb-seats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6em; }
+.gb-seats .gb-card { padding: 0.4em 0.7em; border-width: 4px; box-shadow: none; }
+.gb-seats p { display: flex; align-items: center; gap: 0.4em; min-height: 2em; margin: 0; }
+.gb-seats .gb-name { flex: 1; }
+.gb-formats { border: 0; padding: 0; margin: 0.4em 0; }
+.gb-formats legend { font-weight: 900; padding: 0; }
+.gb-seat-picker { border: 0; padding: 0; margin: 1em 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6em; }
+.gb-seat-picker legend { font-weight: 900; margin-bottom: 0.4em; }
+.gb-seat-picker .btn { display: flex; align-items: center; gap: 0.4em; padding: 0.5em; min-height: 3.6em; text-align: left; }
+.gb-seat-picker .btn > span { min-width: 0; overflow-wrap: anywhere; }
+.gb-seat-picker small { display: block; font-weight: 600; }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Server } from 'socket.io';
 import type { MatchGame } from '../engine/minigames';
 import type { Rules } from '../shared/config';
-import { RoomManager } from './room';
+import { RoomManager, type PlaytestOptions } from './room';
 
 export interface GameServerOptions {
   port: number;
@@ -38,6 +38,8 @@ export interface GameServerOptions {
   greybox?: boolean;
   /** Greybox only: open every match as this test scenario. */
   scenario?: string;
+  /** Greybox only: open every match to try one minigame. Only `playtest.ts` sets this. */
+  playtest?: PlaytestOptions;
   /** Greybox only: every minigame there is. A room uses the ready ones. Without any, all round games are made up. */
   minigames?: readonly MatchGame[];
   /** Greybox only: ids of ready minigames that new rooms leave out. */
@@ -51,7 +53,15 @@ export interface GameServerOptions {
 export async function startGameServer(opts: GameServerOptions) {
   const app = express();
   const server = opts.tls ? https.createServer(opts.tls, app) : http.createServer(app);
-  const io = new Server(server, {
+  // First of all, and before any save is opened: a second start on a port that is taken must not touch the room of the first.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(opts.port, '0.0.0.0', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const io = new Server({
     // Notice dead phone connections within ~10s instead of the default ~45s.
     pingInterval: 5000,
     pingTimeout: 5000,
@@ -68,6 +78,7 @@ export async function startGameServer(opts: GameServerOptions) {
     rules: opts.rules,
     greybox: opts.greybox,
     scenario: opts.scenario,
+    playtest: opts.playtest,
     minigames: opts.minigames,
     excludeMinigames: opts.excludeMinigames,
     codeVersion: opts.codeVersion,
@@ -106,7 +117,8 @@ export async function startGameServer(opts: GameServerOptions) {
     app.get('/', (_req, res) => res.sendFile('index.html', { root: dir }));
   }
 
-  await new Promise<void>((resolve) => server.listen(opts.port, '0.0.0.0', resolve));
+  // Nobody can connect before the room and its pages are there.
+  io.attach(server);
   const port = (server.address() as { port: number }).port;
   return {
     port,
@@ -120,3 +132,10 @@ export async function startGameServer(opts: GameServerOptions) {
       }),
   };
 }
+
+/** For the end of `startGameServer(...)`: says so in plain words if another program uses the port, and leaves that one alone. */
+export const portTaken = (port: number) => (err: unknown): never => {
+  if ((err as { code?: string }).code !== 'EADDRINUSE') throw err;
+  console.error(`Port ${port} is already in use, so nothing was started. Stop the other program, or choose another port with  --port ${port + 1}`);
+  process.exit(1);
+};

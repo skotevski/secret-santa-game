@@ -16,6 +16,7 @@ import type { Ledger } from './foundation/ledger';
 import type { GameResult } from './foundation/odds';
 import type { Race } from './foundation/race';
 import type { GamePick, Minigame } from './minigames';
+import type { Playtest } from './playtest';
 import { moveAt, pawnControllers, type Move, type Opening } from './foundation/schedule';
 import type { StreamState } from './foundation/streams';
 
@@ -301,6 +302,8 @@ export interface MatchState {
   seed: number;
   /** The test scenario this match was opened with. Null in every ordinary match. */
   scenario: string | null;
+  /** The match was opened to try one minigame. Absent in every ordinary match. */
+  playtest?: Playtest;
   version: number;
   /** How many of those versions only changed somebody's private bet. The public count leaves them out, so it can't give away that anyone bet. */
   quiet: number;

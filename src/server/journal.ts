@@ -16,6 +16,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import type { MatchInput, MatchState } from '../engine/match';
+import type { PlaytestSetup } from '../shared/playtest';
 import type { HostCommand, PlayerCommand, PlayerId } from '../shared/types';
 import type { RememberedGames } from './catalogue';
 
@@ -43,6 +44,8 @@ export interface JournalHeader {
   minigames?: RememberedGames;
   /** The test scenario the room was opened with. Absent for ordinary play. */
   scenario?: string;
+  /** Set when the room was opened to try one minigame. Absent for ordinary play. */
+  playtest?: PlaytestSetup;
   /** Command ids of recent new-room requests, ending with the one that opened this room. Absent in older saves. */
   openedBy?: string[];
   createdAt: number;

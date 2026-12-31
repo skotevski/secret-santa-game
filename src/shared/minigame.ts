@@ -21,6 +21,9 @@ export const MINIGAME_RULES = {
   saveMs: 1_000,
   /** The host may end the round without a result after this many attempts in which the game itself broke (Q403 A). */
   failuresToVoid: 2,
+  /** How often a phone in a running minigame says that it is still there, and how long without that counts as gone. */
+  aliveMs: 250,
+  silentMs: 1_000,
 };
 
 /**
@@ -59,6 +62,8 @@ export interface MatchPublicMinigame {
   game: { id: string; title: string; howTo: string[]; seconds: number };
   format: Format;
   finale: boolean;
+  /** What each winning team gets, once however many of its players won. */
+  prize: number;
   stage: MinigameStage;
   attempt: number;
   stretch: number;

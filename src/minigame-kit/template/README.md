@@ -8,4 +8,4 @@
 
 **Alone against computer players.** Works. Nobody has to talk or work together.
 
-**Untested.** Nobody has played this on a real phone yet.
+**Untested.** Nobody has played this on a real phone yet. Try it with `npm run game:play`.

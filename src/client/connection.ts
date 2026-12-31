@@ -95,11 +95,11 @@ export function useGameConnection(getAuth: () => HandshakeAuth) {
   }, []);
 
   const emitJoin = useCallback(
-    (name: string) =>
+    (name: string, seat?: number) =>
       new Promise<{ ok: boolean; token?: string; error?: string }>((resolve) => {
         const socket = socketRef.current;
         if (!socket?.connected) return resolve({ ok: false, error: 'offline' });
-        socket.timeout(8000).emit(EV.join, { name }, (err: unknown, res: { ok: boolean; token?: string; error?: string }) =>
+        socket.timeout(8000).emit(EV.join, { name, ...(seat !== undefined && { seat }) }, (err: unknown, res: { ok: boolean; token?: string; error?: string }) =>
           resolve(err ? { ok: false, error: 'timeout' } : res),
         );
       }),

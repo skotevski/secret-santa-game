@@ -1,7 +1,7 @@
 import type { Bot } from './contract';
 
 /**
- * Runs one computer player. The shared tests use it, and PR 2B will use it for games with real phones, so a strategy
+ * Runs one computer player. The shared tests use it, and so does `game:play` against people with real phones, so a strategy
  * plays the same in both. It belongs to neither the match nor the rules of a game.
  */
 

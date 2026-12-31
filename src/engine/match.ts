@@ -20,6 +20,7 @@ import {
   type MatchPublicState,
   type MatchRecovery,
 } from '../shared/match';
+import { BOT_NAME, type PlaytestSetup } from '../shared/playtest';
 import type { CommandResult, PlayerId } from '../shared/types';
 import { backInContest, cancelBet, closeBetting, holdClock, missingFromContest, placeBet, playWithout, privateBetting, publicBetting } from './betting';
 import { backInAuction, bidWithout, closeAuction, holdAuction, missingFromAuction, placeBid, privateAuction, publicAuction } from './auction';
@@ -41,6 +42,7 @@ import {
   chooseGames,
   closeGame,
   describeFault,
+  gameOf,
   getReady,
   goOnWithout,
   holdMinigame,
@@ -87,6 +89,7 @@ import {
   type Todo,
 } from './play';
 import { block, counterfeitCaught, drainOf, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
+import { forceFirstRound, NO_LAST_ROUND, openPlaytest, publicPlaytest, seatComputers, seated, takeSeat, TEST_ROUNDS, type Playtest } from './playtest';
 import { decisionOf, offerQuestion, questionOf } from './questions';
 import { endEvents, payOnTheWay, startEvent } from './regions';
 import { applyScenario } from './scenarios';
@@ -99,7 +102,8 @@ export type { MatchState } from './play';
 
 /** Everything that can change a match. These are what the journal stores and replays. */
 export type MatchInput =
-  | { kind: 'join'; now: number; name: string; token: string }
+  /** `seat` only while trying a minigame. */
+  | { kind: 'join'; now: number; name: string; token: string; seat?: number }
   | { kind: 'hostConnected'; now: number; connected: boolean }
   | { kind: 'playerConnected'; now: number; playerId: PlayerId; connected: boolean }
   | { kind: 'hostCommand'; now: number; commandId: string; command: MatchHostCommand }
@@ -148,6 +152,8 @@ export interface MatchOptions {
   seed: number;
   /** Opens the match in a prepared test situation instead of an ordinary start. See `scenarios.ts`. */
   scenario?: string;
+  /** Opens the match to try one of its minigames. Never set for ordinary play. See `playtest.ts`. */
+  playtest?: PlaytestSetup;
   /** Continue from a checkpoint instead of an empty lobby. */
   state?: MatchState;
   /** The minigames this match may use, all of them ready. Without any, every round's result is made up. */
@@ -173,12 +179,13 @@ export class MatchEngine {
   private unheard = false;
   private lastFault = '';
 
-  constructor({ roomCode, seed, scenario, state, games = [] }: MatchOptions) {
+  constructor({ roomCode, seed, scenario, playtest, state, games = [] }: MatchOptions) {
     this.games = games;
     this.state = state ?? {
       roomCode,
       seed,
       scenario: scenario ?? null,
+      ...(playtest && { playtest: openPlaytest(playtest, gameOf(games, playtest).card) }),
       version: 0,
       quiet: 0,
       now: 0,
@@ -437,9 +444,14 @@ export class MatchEngine {
     return this.version !== version;
   }
 
-  addPlayer(name: string, now: number, token: string): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
-    const result = this.apply({ kind: 'join', now, name, token });
+  addPlayer(name: string, now: number, token: string, seat?: number): { ok: true; playerId: PlayerId } | { ok: false; error: string } {
+    const result = this.apply({ kind: 'join', now, name, token, ...(this.state.playtest && { seat }) });
     return result.ok ? { ok: true, playerId: this.state.players.at(-1)!.id } : result;
+  }
+
+  /** The seat of the computer player with this number, counted from 1, once there is one. */
+  computerPlayer(n: unknown): PlayerId | null {
+    return (Number.isInteger(n) && this.state.playtest?.computers[(n as number) - 1]) || null;
   }
 
   hasPlayer(id: PlayerId): boolean {
@@ -573,12 +585,24 @@ export class MatchEngine {
       shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
       newStock: play && known ? newStock(play) : null,
       scenario: s.scenario,
+      playtest: s.playtest ? publicPlaytest(s.playtest, gameOf(this.games, s.playtest).card) : null,
       minigame: publicMinigame(s, this.games),
       game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
       recovery: recovery(s),
       log: [...s.log],
     };
+  }
+
+  /** Everyone whose phone the running minigame needs, from the countdown on. Null while none runs. */
+  get minigameNeeds(): PlayerId[] | null {
+    const mg = this.state.phase === 'contest' ? this.state.play?.minigame : null;
+    return mg && (mg.stage === 'countdown' || mg.stage === 'live') ? mg.sides.flat().filter((id) => !mg.out.includes(id)) : null;
+  }
+
+  /** The cue on the TV that everyone in the room can see right now. Never the result. */
+  get tvCue(): unknown {
+    return isLive(this.state) ? (this.tvMinigame()?.view ?? null) : null;
   }
 
   /** What the round's minigame shows on the TV. For nobody else: during the reveal it holds the result. */
@@ -613,7 +637,7 @@ export class MatchEngine {
     const team = teamOf(s, playerId);
     const me: MatchPrivateState = { playerId, name: player.name, team, pawns: [], actions: [], openingDie: null, choice: null, bags: [], usable: [], sending: null, bet: null, auction: null, minigame: null, secrets: { nextStar: null, traps: [], capsules: [] }, bagLog: [] };
     const running = !pauseReason(s);
-    if (phase === 'lobby') me.actions = ['rename'];
+    if (phase === 'lobby') me.actions = s.playtest ? ['rename', 'takeSeat'] : ['rename'];
     if (running && canRenameTeam(s) && team !== null) me.actions.push('renameTeam');
     if (!play) return me;
 
@@ -650,6 +674,7 @@ export class MatchEngine {
     if (phase === 'intro' && !player.ready) me.actions.push('ready');
     const { minigame } = play;
     if (minigame?.stage === 'brief' && minigame.sides.flat().includes(playerId) && !minigame.ready.includes(playerId)) me.actions.push('minigameReady');
+    if (phase === 'scheduledGame' && mayPlayAgain(s, playerId)) me.actions.push('playAgain');
     if (me.openingDie) me.actions = ['openingRoll'];
     if (phase === 'awaitRoll' && mine) me.actions = ['roll'];
     if (phase === 'handoff' && mine) me.actions = ['endTurn'];
@@ -680,9 +705,12 @@ function change(s: MatchState, input: MatchInput, games: readonly MatchGame[]): 
     case 'join': {
       lobbyOnly(s);
       rule(s.players.length < MATCH_RULES.maxPlayers, 'room_full');
-      const checked = checkName(input.name, s.players, MATCH_RULES.maxNameLength);
-      rule(checked.ok, checked.ok ? '' : checked.error);
-      s.players.push({ id: `p${++s.joined}`, name: checked.name, connected: true, ready: false });
+      const { playtest } = s;
+      if (playtest) rule(s.players.length < playtest.players - playtest.bots, 'room_full');
+      const name = goodName(input.name, s.players, playtest);
+      const id = `p${++s.joined}`;
+      if (playtest) takeSeat(playtest, id, input.seat);
+      s.players.push({ id, name, connected: true, ready: false });
       checkTrio(s);
       return { ok: true };
     }
@@ -803,10 +831,12 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand, games: readonly Match
       rule(s.players.some((p) => p.id === cmd.playerId), 'unknown_player');
       s.players = s.players.filter((p) => p.id !== cmd.playerId);
       delete s.accepted[cmd.playerId];
+      if (s.playtest) delete s.playtest.seats[cmd.playerId];
       return checkTrio(s);
     }
     case 'startDraw': {
       lobbyOnly(s);
+      rule(!s.playtest, 'wrong_phase');
       rule(cmd.drawId === drawId(s), 'stale');
       const problem = drawProblem(s.players);
       rule(!problem, problem ?? '');
@@ -903,6 +933,15 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand, games: readonly Match
       rule(cmd.round === play.ledger.round, 'stale');
       return finishRound(s, play);
     }
+    case 'startPlaytest':
+      return startPlaytest(s, games);
+    case 'playtestFormat': {
+      const { playtest } = s;
+      rule(playtest && (s.phase === 'lobby' || (playtest.mode === 'direct' && s.phase === 'scheduledGame')), 'wrong_phase');
+      rule(publicPlaytest(playtest, gameOf(games, playtest).card).formats.includes(cmd.format), 'format_not_available');
+      playtest.format = cmd.format;
+      return;
+    }
     default:
       rule(false, 'unknown_command');
   }
@@ -913,8 +952,13 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
   if (cmd.type === 'rename') {
     lobbyOnly(s);
     const player = s.players.find((p) => p.id === playerId)!;
-    player.name = goodName(cmd.name, s.players.filter((p) => p !== player));
+    player.name = goodName(cmd.name, s.players.filter((p) => p !== player), s.playtest);
     return;
+  }
+  if (cmd.type === 'takeSeat') {
+    lobbyOnly(s);
+    rule(s.playtest, 'wrong_phase');
+    return takeSeat(s.playtest, playerId, cmd.seat);
   }
   if (cmd.type === 'renameTeam') {
     const team = teamOf(s, playerId);
@@ -932,6 +976,11 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
     return;
   }
   if (cmd.type === 'openingRoll') return openingRoll(s, playerId, cmd.die);
+  if (cmd.type === 'playAgain') {
+    rule(cmd.round === play.ledger.round, 'stale');
+    rule(s.phase === 'scheduledGame' && mayPlayAgain(s, playerId), 'wrong_phase');
+    return finishRound(s, play);
+  }
   if (cmd.type === 'minigameReady') return getReady(s, playerId, cmd.round, cmd.attempt);
   const seat = play.seats.indexOf(playerId) + 1;
   if (play.offer && (cmd.type === 'answer' || cmd.type === 'withdraw') && cmd.choiceId === offerId(play)) return answerSend(s, play, playerId, cmd);
@@ -1012,6 +1061,7 @@ function playerCommand(s: MatchState, playerId: PlayerId, cmd: MatchPlayerComman
 // ---------- match flow ----------
 
 function setMatch(s: MatchState, patch: Partial<GreyboxSettings>): void {
+  rule(!s.playtest, 'settings_locked');
   rule(patch && typeof patch === 'object', 'malformed');
   rule(s.phase === 'lobby' || s.phase === 'draw', 'settings_locked');
   const { trio, length, customRounds } = { ...s.settings, ...patch };
@@ -1038,6 +1088,38 @@ function spin(s: MatchState, draw: Draw): void {
   const next = stream(s.streams, 'wheel', 702911 + s.seed * 7919);
   draw.picks.push({ playerId: candidates[Math.floor(next() * candidates.length)], team, candidates });
 }
+
+/** Puts everyone in the seats they chose, and goes to the minigame without a wheel, an introduction or any dice. */
+function startPlaytest(s: MatchState, games: readonly MatchGame[]): void {
+  const { playtest } = s;
+  rule(playtest, 'wrong_phase');
+  lobbyOnly(s);
+  rule(s.players.length === playtest.players - playtest.bots, 'seats_free');
+  rule(s.players.every((p) => p.connected), 'players_disconnected');
+  seatComputers(s, playtest);
+  const sizes = teamSizes(playtest.players, playtest.trio);
+  s.settings = { trio: playtest.trio, length: 'custom', customRounds: TEST_ROUNDS };
+  s.draw = { number: ++s.draws, sizes, picks: seated(playtest), names: sizes.map((_, i) => teamDef(i).name) };
+  startIntro(s, s.draw, games);
+  const play = s.play!;
+  play.rolled = play.seats.map((_, i) => openingDice(play, i + 1).length);
+  const { game, format, mode } = playtest;
+  if (mode === 'direct') {
+    play.totalRounds = NO_LAST_ROUND;
+    beginTurn(s, play, 1);
+    return openMinigame(s, play, { game, format });
+  }
+  forceFirstRound(play, { game, format });
+  beginTurn(s, play, 1);
+  // Nobody has moved in round 1. Its last turn is over in a moment, and then the match goes on in its usual way.
+  beginTurn(s, play, play.opening.order.length);
+  play.turn.todo = [];
+  s.phase = 'handoff';
+  s.endsAt = s.now + MATCH_RULES.handoffMs;
+}
+
+/** Anyone who isn't a computer player may ask for another round, so one person never has to walk back to the laptop. */
+const mayPlayAgain = ({ playtest }: MatchState, playerId: PlayerId) => playtest?.mode === 'direct' && !playtest.computers.includes(playerId);
 
 function startIntro(s: MatchState, draw: Draw, games: readonly MatchGame[]): void {
   const { trio } = s.settings;
@@ -1556,7 +1638,12 @@ function finishRound(s: MatchState, play: Play): void {
   s.endsAt = null;
   play.game = null;
   closeRound(play.ledger, round);
-  if (round === play.totalRounds) s.phase = 'finished';
+  if (s.playtest?.mode === 'direct') {
+    // The turns of the next round are skipped as well.
+    play.turn = newTurn(play.turn.turnId + play.opening.order.length, sceneNow(play));
+    play.ledger.turn = play.turn.turnId;
+    openMinigame(s, play, s.playtest);
+  } else if (round === play.totalRounds) s.phase = 'finished';
   else beginTurn(s, play, play.turn.turnId + 1);
 }
 
@@ -1604,9 +1691,10 @@ function lobbyOnly(s: MatchState): void {
   rule(s.phase === 'lobby', s.phase === 'draw' ? 'draw_started' : 'match_started');
 }
 
-function goodName(name: unknown, others: { name: string }[]): string {
+function goodName(name: unknown, others: { name: string }[], playtest?: Playtest): string {
   const checked = checkName(name, others, MATCH_RULES.maxNameLength);
   rule(checked.ok, checked.ok ? '' : checked.error);
+  rule(!playtest || !BOT_NAME.test(checked.name), 'name_taken');
   return checked.name;
 }
 
