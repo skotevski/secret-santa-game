@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'socket.io-client';
 import type { Bot } from '../../src/minigame-kit/contract';
-import { GREYBOX_EV, type MatchPublicState } from '../../src/shared/match';
+import { GREYBOX_EV, type MatchPublicState, type MatchSnapshot } from '../../src/shared/match';
 import { BOT_STEPS, type BotStep } from '../../src/shared/playtest';
 import { EV, type CommandResult } from '../../src/shared/types';
 import { connectSeat, minigameSeat, type BotOptions } from '../gameBots';
@@ -30,9 +30,9 @@ export const RUNNER = {
   lookMs: 100,
   /** How long an answer may take before it is sent again under the same id. */
   ackMs: 4_000,
-  /** After this many refusals it gives the safest answer instead. */
+  /** After this many refusals in the same situation it gives the safest answer instead. */
   plainAfter: 2,
-  /** After this many attempts, refused or lost, the host hears of it, and it only tries now and then. */
+  /** After this many attempts in the same situation, refused or lost and whatever it tried, the host hears of it, and it only tries now and then. */
   stuckAfter: 5,
   againMs: 400,
   stuckEveryMs: 10_000,
@@ -62,12 +62,26 @@ export type BotEvent = { n: number } & (
 interface Job {
   key: string;
   due: number;
-  attempts: number;
-  refusals: number;
   sending: boolean;
   /** The last one that got no answer. It may have counted. */
   unsure: { commandId: string; text: string } | null;
 }
+
+/**
+ * What went wrong since anything last changed for this seat. It belongs to the situation and not to one press, because a
+ * computer player that gives a safer answer instead is still held up by the same thing.
+ */
+interface Trouble {
+  at: string;
+  attempts: number;
+  refusals: number;
+  /** Nothing is sent before this. */
+  until: number;
+}
+const noTrouble = (at = ''): Trouble => ({ at, attempts: 0, refusals: 0, until: 0 });
+/** Everything that says what is being asked of this seat, and nothing about how it might answer. */
+const situationOf = ({ public: s, me }: Extract<MatchSnapshot, { kind: 'player' }>): string =>
+  JSON.stringify([s.phase, s.round, s.turn?.turnId, s.turn?.again, s.minigame?.attempt, s.betting?.id, me.actions, me.choice?.id, me.openingDie, me.auction?.id, me.sending?.choiceId]);
 
 export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEvent = () => {}, onSeated, think = decide }: BoardBotOptions): { stop: () => void; socket: Socket } {
   const pace = SPEEDS[speed];
@@ -75,6 +89,7 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
   let done = new Set<string>();
   let doneAt = 0;
   let job: Job | null = null;
+  let trouble = noTrouble();
   let stuck: { step: BotStep; on: string | undefined } | null = null;
   let stopped = false;
   let seated = false;
@@ -89,6 +104,7 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
       game.forget();
       done = new Set();
       job = null;
+      trouble = noTrouble();
       stuck = null;
       seated = false;
     },
@@ -109,9 +125,12 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
     const { snap } = seat;
     if (snap?.kind !== 'player') return null;
     const view = viewOf(snap.public, snap.me, now, done, chance);
-    if (carefully) return plain(view);
+    const safe = carefully ? plain(view) : null;
+    if (safe) return safe;
     try {
       const decision = think(view);
+      // Only what holds the match up is worth another try. A chance isn't.
+      if (carefully && !decision?.must) return null;
       return decision?.command.type === 'endTurn' && !pace.endsTurn ? null : decision;
     } catch (error) {
       onEvent({ n, type: 'failed', error });
@@ -136,7 +155,12 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
     seated = true;
     if (snap.public.minigame) game.think(snap);
     if (job?.sending) return;
-    const decision = look(serverNow(), (job?.refusals ?? 0) >= RUNNER.plainAfter);
+    const at = situationOf(snap);
+    if (trouble.at !== at) {
+      trouble = noTrouble(at);
+      report(null);
+    }
+    const decision = look(serverNow(), trouble.refusals >= RUNNER.plainAfter);
     if (!decision) {
       job = null;
       return report(null);
@@ -151,10 +175,8 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
       socket.emit(EV.sync);
       return;
     }
-    if (job?.key !== decision.key) {
-      job = { key: decision.key, due: now + delayOf(decision), attempts: 0, refusals: 0, sending: false, unsure: null };
-      report(null);
-    }
+    // Another answer to the same thing has to wait as long as the last one would have.
+    if (job?.key !== decision.key) job = { key: decision.key, due: Math.max(now + delayOf(decision), trouble.until), sending: false, unsure: null };
     if (now < job.due) {
       // More exact than the next look, which matters for a reel.
       soon ??= setTimeout(() => {
@@ -174,7 +196,7 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
     // The same press again keeps its id, so it can never count twice. A different one is a new press.
     const commandId = mine.unsure?.text === text ? mine.unsure.commandId : `bot-${randomUUID()}`;
     mine.sending = true;
-    mine.attempts++;
+    trouble.attempts++;
     mine.unsure = { commandId, text };
     const result: CommandResult | null = await socket.timeout(RUNNER.ackMs).emitWithAck(EV.command, { commandId, command: decision.command }).catch(() => null);
     mine.sending = false;
@@ -184,19 +206,25 @@ export function startBoardBot({ url, key, n, seed, speed, botFor, onMove, onEven
       done.add(mine.key);
       doneAt = performance.now();
       job = null;
+      trouble = noTrouble();
       onEvent({ n, type: 'done', decision });
       return report(null);
     }
+    const now = performance.now();
+    const often = trouble.attempts >= RUNNER.stuckAfter;
+    mine.due = trouble.until = now + (often ? RUNNER.stuckEveryMs : RUNNER.againMs * trouble.attempts);
     if (result) {
       mine.unsure = null;
-      mine.refusals++;
+      trouble.refusals++;
       onEvent({ n, type: 'refused', decision, error: result.error ?? 'unknown' });
       // Only a chance that has passed.
-      if (!decision.must && mine.refusals >= RUNNER.plainAfter) return void done.add(mine.key);
+      if (!decision.must && trouble.refusals >= RUNNER.plainAfter) {
+        done.add(mine.key);
+        doneAt = now;
+      }
     } else onEvent({ n, type: 'lost', decision });
     const step = stepOf(decision);
-    if (mine.attempts >= RUNNER.stuckAfter && step) report(step);
-    mine.due = performance.now() + (mine.attempts >= RUNNER.stuckAfter ? RUNNER.stuckEveryMs : RUNNER.againMs * mine.attempts);
+    if (often && step) report(step);
   };
 
   const timer = setInterval(step, RUNNER.lookMs);

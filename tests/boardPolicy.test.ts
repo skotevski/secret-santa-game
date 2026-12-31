@@ -5,6 +5,8 @@ import { viewOf } from '../scripts/board/view';
 import { distancesTo, exitsFrom, SPACES, STAR_SITES, STOPS, type SpaceId } from '../src/shared/board';
 import { ITEM, type ItemId } from '../src/shared/items';
 import type { MatchPlayerCommand, MatchPrivateState } from '../src/shared/match';
+import { MatchEngine } from '../src/engine/match';
+import { boardSetup, openBoard, playBoard } from './boardTable';
 import { atShop, holding, into, setUp, sides, type Table } from './table';
 
 /** What a computer player decides and why, in positions made for it. Each comes with one in which it should do the opposite. */
@@ -316,7 +318,7 @@ describe('while others play', () => {
 });
 
 describe('what it may know', () => {
-  it('decides the same whatever a rival carries, bids or is asked', () => {
+  it('decides the same whatever a rival carries', () => {
     const t = atShop([[ITEM.stride, null], [ITEM.doubleDice, null]], { cash: 30 });
     const { first, second } = sides(t);
     const other = t.carrying({ [first]: [ITEM.heist], [second]: [ITEM.shield] });
@@ -324,6 +326,27 @@ describe('what it may know', () => {
     expect(other.me(other.owner(first)).bags).not.toEqual(plainOne.me(plainOne.owner(first)).bags);
     expect(JSON.stringify(viewFor(other, other.mover))).toBe(JSON.stringify(viewFor(plainOne, plainOne.mover)));
     expect(think(other)).toEqual(think(plainOne));
+  });
+  it('decides the same whatever a rival has bid in secret', () => {
+    // A real Boss Auction in round 9 of a whole match. The person bids first, and everybody else still has to think.
+    const setup = { players: 9, bots: 8, trio: true, rounds: 20 };
+    const m = openBoard({ ...setup, seed: 96 });
+    playBoard(m, { seed: 's', until: () => m.privateState('p1')!.actions.includes('bid') });
+    const { team, auction } = m.privateState('p1')!;
+    const rivals = m.publicState().players.map((p) => p.id).filter((id) => m.privateState(id)!.team !== team);
+    expect(rivals).toHaveLength(7);
+    const after = (amount: number) => {
+      const copy = new MatchEngine({ roomCode: 'TEST', seed: 96, playtest: boardSetup(setup), games: [], state: structuredClone(m.checkpoint()) });
+      expect(copy.playerCommand('p1', { commandId: 'secret', command: { type: 'bid', auctionId: auction!.id, amount } }, m.clock)).toEqual({ ok: true });
+      expect(copy.privateState('p1')!.auction!.bid).toBe(amount);
+      return rivals.map((id) => {
+        const view = viewOf(copy.publicState(), copy.privateState(id)!, copy.clock, new Set(), half);
+        return { id, view: JSON.stringify(view), decision: decide(view) };
+      });
+    };
+    const [nothing, everything] = [after(0), after(auction!.most)];
+    expect(nothing.filter((r) => r.decision?.command.type === 'bid').length).toBeGreaterThan(0);
+    expect(everything).toEqual(nothing);
   });
   it('isn’t told what only the test knows', () => {
     const t = setUp({ at: 'p47', face: 3 });

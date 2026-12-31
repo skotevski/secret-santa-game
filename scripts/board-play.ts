@@ -7,7 +7,8 @@ import { boardFormats } from '../src/engine/playtest';
 import type { MatchGame } from '../src/engine/minigames';
 import type { Bot } from '../src/minigame-kit/contract';
 import { findRemembered } from '../src/server/catalogue';
-import { currentHeader } from '../src/server/journal';
+import { readCurrentJournal, UnreadableSave } from '../src/server/journal';
+import { unreadable } from '../src/server/unreadable';
 import { teamDef } from '../src/shared/config';
 import { MATCH_RULES, teamSizes, type MatchPublicState } from '../src/shared/match';
 import type { PlaytestSetup } from '../src/shared/playtest';
@@ -87,7 +88,18 @@ const dir = path.join(root, '.data-board', String(port));
 const flags = (s: PlaytestSetup) => `--players ${s.players} --bots ${s.bots}${s.trio ? ' --trio' : ''} --rounds ${s.rounds}${s.game === null ? '' : ` --game ${s.game}`}`;
 
 // A saved match is never replaced unless somebody says so.
-const saved = values.fresh ? null : currentHeader(dir);
+const readSaved = () => {
+  try {
+    const header = readCurrentJournal(dir)?.loaded.header;
+    // Another version may have written less, and is told apart below.
+    if (header?.matchVersion === MATCH_RULES.version && (header.playtest?.mode !== 'board' || !header.minigames || typeof header.seed !== 'number')) throw new UnreadableSave('Its first line is not one of a board test');
+    return header;
+  } catch (err) {
+    if (err instanceof UnreadableSave) return stop(unreadable(err, dir, port));
+    throw err;
+  }
+};
+const saved = values.fresh ? undefined : readSaved();
 if (saved) {
   const otherwise = `Nothing was changed. To start over, add  --fresh  or choose another port, such as  --port ${port + 1}`;
   if (saved.matchVersion !== MATCH_RULES.version) stop(`The match saved on port ${port} is from another version of the game, so this one can't open it. ${otherwise}`);

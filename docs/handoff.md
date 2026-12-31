@@ -19,7 +19,7 @@
 - **In browsers:** one phone and seven computer players from the code on the TV to the standings, once also with 10 rounds (6.7 minutes). Two people in one team play a real round of Parcel Recall that the test was given, get paid once and go on. A match stopped and continued with the same command while another runs beside it.
 - **Computer players bought and used things for real.** In the 10 rounds with seed 1 they bought three stars and four items, used one and passed four on.
 - **Money after a restart.** The program is stopped while a computer player decides about a shop or a star, and again after it paid. It pays once.
-- **Secrets.** If only a rival's bag changes, what a computer player knows and decides stays the same, to the letter. The files that phones load contain none of its reasoning and no keys.
+- **Secrets.** If only a rival's bag or a rival's secret bid in a Boss Auction changes, what a computer player knows and decides stays the same, to the letter. The files that phones load contain none of its reasoning and no keys.
 - **Three questions came up rarely or never in whole matches:** the invitation to play for stars, playing on for more, and credit. Fixed positions test those, as well as every other kind of answer that depends on the situation.
 - **Pace.** In simulations of eight players, the whole table bought about 1 star in 10 rounds, 4 in 20 and 11 in 40. That is how the board is, and nothing was changed.
 

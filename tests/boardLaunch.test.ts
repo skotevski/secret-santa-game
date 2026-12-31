@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
@@ -19,10 +19,28 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
+/** What it says and how it ends. One that starts after all is stopped again, so that a failed test leaves nothing running. */
 const run = (...args: string[]) =>
   new Promise<{ code: number; out: string }>((resolve) => {
-    execFile(process.execPath, ['--import', 'tsx', 'scripts/board-play.ts', ...args], { cwd: root }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, out: stdout + stderr }));
+    execFile(process.execPath, ['--import', 'tsx', 'scripts/board-play.ts', ...args], { cwd: root, timeout: 20_000, killSignal: 'SIGINT' }, (err, stdout, stderr) => resolve({ code: err ? Number(err.code) : 0, out: stdout + stderr }));
   });
+
+/** Starts it for real and waits for the link to the TV. Returns the key in it, and how to stop. */
+async function launch(script: string, args: string[], hostKey: string) {
+  const app = spawn(process.execPath, ['--import', 'tsx', script, ...args], { cwd: root, env: { ...process.env, HOST_KEY: hostKey } });
+  let out = '';
+  const over = new Promise<void>((resolve) => app.once('exit', () => resolve()));
+  const stop = () => (app.kill('SIGINT'), over);
+  const key = await new Promise<string>((resolve, reject) => {
+    for (const stream of [app.stdout, app.stderr]) stream.on('data', (text) => {
+      const found = /\/tv\?key=(\S+)/.exec((out += text));
+      if (found) resolve(found[1]);
+    });
+    void over.then(() => reject(new Error(out)));
+  });
+  return { key, stop };
+}
+const filesOf = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => [f.name, readFileSync(path.join(f.parentPath, f.name), 'utf8')]);
 
 /** A save as the server leaves it, with everything in the folder afterwards. */
 function saved(port: number, { playtest = boardSetup(), matchVersion = MATCH_RULES.version, seed = 5 }: { playtest?: PlaytestSetup; matchVersion?: string; seed?: number } = {}) {
@@ -30,10 +48,10 @@ function saved(port: number, { playtest = boardSetup(), matchVersion = MATCH_RUL
   mkdirSync(path.join(dir, 'journals'), { recursive: true });
   writeFileSync(path.join(dir, 'current.json'), JSON.stringify({ file: 'ROOM-1.jsonl' }));
   writeFileSync(path.join(dir, 'journals/ROOM-1.jsonl'), `${JSON.stringify({ kind: 'header', format: 1, roomCode: 'ROOM', seed, matchVersion, playtest, minigames: { code: 'x', games: [], excluded: [] } })}\n`);
-  return () => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => [f.name, readFileSync(path.join(f.parentPath, f.name), 'utf8')]);
+  return () => filesOf(dir);
 }
 
-describe('board:play', () => {
+describe('board:play', { timeout: 30_000 }, () => {
   it.concurrent.each<[string, string[], string]>([
     ['two players', ['--players', '2'], '--players must be a whole number from 3 to 10, not "2"'],
     ['eleven players', ['--players', '11'], '--players must be a whole number from 3 to 10, not "11"'],
@@ -83,4 +101,46 @@ describe('board:play', () => {
     expect(code).toBe(1);
     expect(files()).toEqual(before);
   });
+
+  const header = (more: object = {}) => JSON.stringify({ kind: 'header', format: 1, roomCode: 'ROOM', seed: 5, matchVersion: MATCH_RULES.version, playtest: boardSetup(), minigames: { code: 'x', games: [], excluded: [] }, ...more });
+  it.concurrent.each<[string, number, string, string | null, string]>([
+    ['the pointer is cut off', 5111, '{"file":', header(), 'doesn’t say which match'],
+    ['the pointer is empty', 5112, '', header(), 'doesn’t say which match'],
+    ['the pointer names nothing', 5113, '{}', header(), 'doesn’t say which match'],
+    ['the pointer is no object', 5114, 'null', header(), 'doesn’t say which match'],
+    ['its match is missing', 5115, '{"file":"ROOM-1.jsonl"}', null, 'is missing'],
+    ['the match is empty', 5116, '{"file":"ROOM-1.jsonl"}', '', 'has no header'],
+    ['the first line is cut off', 5117, '{"file":"ROOM-1.jsonl"}', '{"kind":"hea', 'has no header'],
+    ['the first line is something else', 5118, '{"file":"ROOM-1.jsonl"}', '{"kind":"tick","now":1}\n', 'has no header'],
+    ['the first line is not one of a board test', 5119, '{"file":"ROOM-1.jsonl"}', header({ playtest: undefined }), 'not one of a board test'],
+    ['a line in the middle is damaged', 5120, '{"file":"ROOM-1.jsonl"}', `${header()}\n{"kind":"ti\n{"kind":"tick","now":2}\n`, 'at line 2'],
+  ])('stops and changes nothing if %s', async (_, port, pointer, journal, message) => {
+    const dir = path.join(root, '.data-board', String(port));
+    mkdirSync(path.join(dir, 'journals'), { recursive: true });
+    writeFileSync(path.join(dir, 'current.json'), pointer);
+    writeFileSync(path.join(dir, 'journals/OTHR-1.jsonl'), header({ roomCode: 'OTHR' }));
+    if (journal !== null) writeFileSync(path.join(dir, 'journals/ROOM-1.jsonl'), journal);
+    const before = filesOf(dir);
+    const { code, out } = await run('--port', String(port));
+    expect(out).toContain(message.replace('’', "'"));
+    for (const word of ['its files were left as they are', '--fresh', `--port ${port + 1}`, `.data-board/${port}/journals`]) expect(out).toContain(word);
+    expect(out).not.toContain('Building');
+    expect(code).toBe(1);
+    expect(filesOf(dir)).toEqual(before);
+  });
+
+  it('has a key of its own on every port, also if one is set for the ordinary server, and keeps it', async () => {
+    const board = (port: number, ...more: string[]) => launch('scripts/board-play.ts', ['--players', '3', '--bots', '2', '--port', String(port), ...more], 'the-ordinary-key');
+    // The second has a pointer that can't be read, and is told to start over.
+    mkdirSync(path.join(root, '.data-board/5132'), { recursive: true });
+    writeFileSync(path.join(root, '.data-board/5132/current.json'), '{"file":');
+    const [one, two, game] = await Promise.all([board(5131), board(5132, '--fresh'), launch('scripts/game-play.ts', ['parcel-recall', '--port', '5133'], 'the-ordinary-key')]);
+    await Promise.all([one, two, game].map((x) => x.stop()));
+    expect(new Set([one.key, two.key, 'the-ordinary-key']).size).toBe(3);
+    // `game:play` takes the key that was set, as it always has.
+    expect(game.key).toBe('the-ordinary-key');
+    const again = await board(5131);
+    await again.stop();
+    expect(again.key).toBe(one.key);
+  }, 90_000);
 });

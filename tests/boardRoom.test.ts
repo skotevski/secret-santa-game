@@ -91,6 +91,25 @@ const bots = (srv: Srv, count = 3, more: Partial<BoardBotOptions> = {}) => {
   return { list, events, of: <T extends BotEvent['type']>(type: T) => events.filter((e): e is Extract<BotEvent, { type: T }> => e.type === type) };
 };
 const settled = { timeout: 25_000, interval: 50 };
+/** A save of a match a few turns on: played in memory up to a certain press of a computer player, and written as the server would. */
+async function saveAt(setup: PlaytestSetup, seed: number, policy: string, stopAt: (m: MatchEngine, id: string, d: Decision) => boolean) {
+  const dir = tmp();
+  const first = await serve(dir, setup);
+  const { token } = await personIn(first);
+  const [file] = readdirSync(path.join(dir, 'journals'));
+  await first.close();
+  servers.splice(servers.indexOf(first), 1);
+  const m = openBoard({ ...setup, seed });
+  let asked = null as { id: string; decision: Decision } | null;
+  playBoard(m, { seed: policy, until: () => !!asked, onDecision: (_match, id, decision) => {
+    if (id !== 'p1' && stopAt(m, id, decision)) asked = { id, decision };
+    return !asked;
+  } });
+  const at = path.join(dir, 'journals', file);
+  const [header] = readFileSync(at, 'utf8').split('\n');
+  writeFileSync(at, [header, JSON.stringify({ kind: 'join', now: 1, name: 'Person 1', token }), JSON.stringify({ kind: 'checkpoint', state: { ...m.checkpoint(), roomCode: 'ROOM' } })].join('\n') + '\n');
+  return { dir, at, m, token, ...asked! };
+}
 
 describe.concurrent('computer players over the network', () => {
   it('play a whole short match beside one person, without a refused press or a stall', async () => {
@@ -207,6 +226,18 @@ describe.concurrent('computer players over the network', () => {
     await vi.waitFor(() => expect(stuck()).toEqual([]));
   }, 60_000);
 
+  it('tell the host as well if there is no safer answer to fall back on', async () => {
+    const srv = await serve(tmp());
+    const tv = await tvOf(srv);
+    const { id } = await personIn(srv);
+    const hopeless: Decision = { key: 'withdraw/x', command: { type: 'withdraw', choiceId: 'x' }, why: 'broken', must: true };
+    const { of } = bots(srv, 3, { think: (v) => (v.me.actions.includes('ready') ? decide(v) : v.me.playerId === engineOf(srv).publicState().playtest!.computers[0] ? hopeless : null) });
+    await tv.command({ type: 'startPlaytest' });
+    await vi.waitFor(() => expect(of('stuck')).toMatchObject([{ n: 1, step: 'answer' }]), settled);
+    expect(of('refused')).toHaveLength(RUNNER.stuckAfter);
+    expect(engineOf(srv).publicState().waitingFor).toEqual([id]);
+  }, 60_000);
+
   it('can’t get in without the key, or into a person’s seat, and nobody can take theirs', async () => {
     const srv = await serve(tmp());
     const tv = await tvOf(srv);
@@ -254,6 +285,65 @@ describe.concurrent('failures of the server', () => {
     expect(m.publicState().waitingFor).toEqual([id]);
     vi.restoreAllMocks();
   }, 40_000);
+
+  it.each(['fast', 'instant'] as const)('nothing can be saved while a computer player (%s) wants to use an item: it keeps to the safe answer, tells the host, slows down and recovers', async (speed) => {
+    const setup = boardSetup({ rounds: 40 });
+    const { dir, token, id } = await saveAt(setup, 1, 'm1', (m, _id, d) => d.command.type === 'useItem' && m.publicState().choice?.kind === 'walk');
+    const srv = await serve(dir, setup);
+    const m = engineOf(srv);
+    const pub = () => m.publicState();
+    const tv = await tvOf(srv);
+    await Device.open(srv, { role: 'player', room: 'ROOM', token });
+    const tried: { type: string }[] = [];
+    let broken = true;
+    const save = m.onSave!;
+    m.onSave = (input, after) => {
+      const press = input as unknown as { kind: string; playerId: string; command: { type: string } };
+      if (broken && press.kind === 'playerCommand') {
+        if (press.playerId === id) tried.push(press.command);
+        throw new Error('disk full');
+      }
+      return save(input, after);
+    };
+    const { of } = bots(srv, 7, { speed });
+    await vi.waitFor(() => expect(pub().players.every((p) => p.connected)).toBe(true), settled);
+    expect(await tv.command({ type: 'resume' })).toEqual({ ok: true });
+    const turn = pub().turn!.turnId;
+    const stuck = () => (tv.snap.kind === 'host' ? tv.snap.host.stuck!.filter((x) => x.playerId === id) : null);
+    await vi.waitFor(() => expect(stuck()).toEqual([{ playerId: id, step: 'answer' }]), { timeout: 12_000, interval: 25 });
+    const presses = ['useItem', 'useItem', 'answer', 'answer', 'answer'];
+    expect(tried.map((c) => c.type)).toEqual(presses);
+    // From here on only now and then, and the warning stays.
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(tried.map((c) => c.type)).toEqual(presses);
+    expect(stuck()).toHaveLength(1);
+    expect(of('stuck').filter((e) => e.step)).toHaveLength(1);
+    expect(pub().turn!.turnId).toBe(turn);
+    // The disk has room again. It goes on by itself, once, and the warning goes away.
+    broken = false;
+    const n = of('stuck')[0].n;
+    const made = () => of('done').filter((e) => e.n === n);
+    await vi.waitFor(() => expect(made().length).toBeGreaterThan(0), settled);
+    expect(made()[0].decision.command).toMatchObject({ type: 'answer', option: 'walk' });
+    await vi.waitFor(() => expect(stuck()).toEqual([]), settled);
+    expect(made().filter((e) => e.decision.key === made()[0].decision.key)).toHaveLength(1);
+  }, 60_000);
+
+  it('a save that can’t be played back stops the server and stays as it is', async () => {
+    const dir = tmp();
+    const first = await serve(dir);
+    await personIn(first);
+    await first.close();
+    servers.splice(servers.indexOf(first), 1);
+    const [file] = readdirSync(path.join(dir, 'journals'));
+    const at = path.join(dir, 'journals', file);
+    // A proper line about something that can't have happened, and a last one that was cut off.
+    writeFileSync(at, `${readFileSync(at, 'utf8')}${JSON.stringify({ kind: 'playerCommand', now: 9e12, playerId: 'p1', commandId: 'x', command: { type: 'roll', turnId: 99, extra: false } })}\n{"kind":"ti`);
+    const files = () => [readdirSync(dir, { recursive: true }), readFileSync(at, 'utf8'), readFileSync(path.join(dir, 'current.json'), 'utf8')];
+    const before = files();
+    await expect(serve(dir)).rejects.toThrow('can\'t be played back');
+    expect(files()).toEqual(before);
+  }, 30_000);
 
   it('goes on after a restart in the middle of a turn: the host confirms, and each decision counts once', async () => {
     const dir = tmp();
@@ -303,26 +393,8 @@ describe.concurrent('failures of the server', () => {
     ['a shop', 17, 'shop', /^buy/],
     ['a star', 1, 'star', /^buy/],
   ])('goes on after a restart while a computer player is paying at %s: it pays once', async (_, seed, kind, option) => {
-    const dir = tmp();
     const setup = boardSetup({ players: 4, bots: 3, rounds: 6 });
-    const first = await serve(dir, setup);
-    const { token } = await personIn(first);
-    const [file] = readdirSync(path.join(dir, 'journals'));
-    await first.close();
-    servers.splice(servers.indexOf(first), 1);
-    // The same match a few turns later: played in memory up to a computer player's question about money, and saved like that.
-    const m = openBoard({ players: 4, bots: 3, rounds: 6, seed });
-    let asked = null as { id: string; price: Decision } | null;
-    playBoard(m, { seed: 's', until: () => !!asked, onDecision: (_match, id, d) => {
-      if (id !== 'p1' && m.publicState().choice?.kind === kind && d.command.type === 'answer' && option.test(d.command.option)) asked = { id, price: d };
-      return !asked;
-    } });
-    const state = { ...m.checkpoint(), roomCode: 'ROOM' };
-    const at = path.join(dir, 'journals', file);
-    const [header] = readFileSync(at, 'utf8').split('\n');
-    writeFileSync(at, [header, JSON.stringify({ kind: 'join', now: 1, name: 'Person 1', token }), JSON.stringify({ kind: 'checkpoint', state })].join('\n') + '\n');
-
-    const { id, price } = asked!;
+    const { dir, at, m, token, id, decision: price } = await saveAt(setup, seed, 's', (match, _id, d) => match.publicState().choice?.kind === kind && d.command.type === 'answer' && option.test(d.command.option));
     const { choiceId } = price.command as { choiceId: string };
     const { team } = m.privateState(id)!;
     const coins = (srv: Srv) => engineOf(srv).publicState().teams[team!].coins;

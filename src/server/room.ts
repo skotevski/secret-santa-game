@@ -17,6 +17,9 @@ import {
   Journal,
   keepAside,
   loadCurrentJournal,
+  readCurrentJournal,
+  repairTail,
+  UnreadableSave,
   quarantine,
   startNewJournal,
   type JournalEntry,
@@ -403,7 +406,9 @@ export class RoomManager {
 
   /** Tries to replay the journal the "current" pointer names. Returns false to fall back to a fresh room. */
   private async restoreLatest(): Promise<boolean> {
-    const current = loadCurrentJournal(this.opts.dataDir);
+    // A board test can be hours long. If its save can't be opened, it stops and says so instead of starting over.
+    const keep = this.opts.playtest?.setup.mode === 'board';
+    const current = keep ? readCurrentJournal(this.opts.dataDir) : loadCurrentJournal(this.opts.dataDir);
     if (!current) return false;
     const { file, loaded } = current;
     try {
@@ -431,7 +436,9 @@ export class RoomManager {
       }
       if (this.opts.greybox) this.replayMatch(loaded.header, loaded.entries as MatchJournalEntry[]);
       else this.replay(loaded.header, loaded.entries);
+      if (keep) repairTail(file);
     } catch (err) {
+      if (keep) throw new UnreadableSave(`${file} can't be played back: ${(err as Error).message}`);
       console.error(`Failed to replay journal ${file}, starting a fresh room instead:`, err);
       quarantine(file);
       return false;

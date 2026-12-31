@@ -66,7 +66,7 @@ Every command of the match, who gives it, and what a computer player does. **Saf
 
 - **It looks again right before it presses,** and presses only if the same thing is still asked.
 - **A press without an answer** is sent again under the same id, so it counts once.
-- **After two refusals** it gives the safe answer. After five tries the TV and the terminal say which computer player is stuck on which kind of step, and never what about. It then tries every ten seconds. Bets, bids and passing items never count, because nobody waits for them.
+- **After two refusals** it gives the safe answer. After five tries the TV and the terminal say which computer player is stuck on which kind of step, and never what about. It then tries every ten seconds. Tries count for the situation it is in, so changing its answer doesn't start the count again. They start again once a press is accepted or something else is asked. Bets, bids and passing items never count, because nobody waits for them.
 - **People** never show there. The match waits for them as always, and nobody answers for them.
 - **A pause, a new room or a lost connection** drops every press that is on its way.
 
@@ -87,6 +87,8 @@ It is one balanced player. It isn't tuned to win, and its results say nothing ab
 
 - **The setup is part of the save.** The rules version stays `greybox-19`, and ordinary saves and those of `game:play` look the same as before.
 - **A saved match is never replaced silently.** With other settings, another seed or another version, the command stops and says which settings the match has. `--speed` may change.
+- **A save that can't be opened stops the command as well.** That is a damaged or missing file, or a match that can't be played back. Its files stay exactly as they are, and the message says how to go on. Only `--fresh` starts over. The ordinary game and `game:play` still move such a save aside and open a new room.
+- **Every port has its own link for the TV,** which stays the same after a restart. `HOST_KEY` counts only for the ordinary game and `game:play`, so the link of one board test never opens another.
 - **Seats replace the wheel.** Everything after it is an ordinary match.
 - **The draft is used in every round for everyone,** including the last. Rounds with one player from each team, their players and the order stay as drawn. The TV lists the rounds in the introduction, so people can see them early, and then always says when it comes next.
 - **Who plays for a team is the ordinary draw,** so a person isn't preferred as in `game:play`.
