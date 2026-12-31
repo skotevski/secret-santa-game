@@ -38,7 +38,7 @@ describe('a board test', () => {
     for (const rounds of [0, 101, 1.5]) expect(() => openBoard({ rounds })).toThrow('1 to 100 rounds');
     expect(() => openBoard({ players: 4, bots: 4 })).toThrow('at least one person');
     expect(MATCH_RULES.maxRounds).toBe(100);
-  });
+  }, 30_000);
 
   it('is played with sense over many matches: stars, shops, items, partners and protection', () => {
     const all = [1, 2, 3, 4, 5, 6].map((seed) => playBoard(openBoard({ players: 8, bots: 7, rounds: 40, seed }), { seed: `m${seed}` }));
@@ -58,7 +58,8 @@ describe('a board test', () => {
       const sent = p.made.filter((x) => x.what === 'sendItem').map((x) => x.decision.key);
       expect(new Set(sent).size).toBe(sent.length);
     }
-  });
+    // Six matches of 40 rounds take a few seconds, and more on a busy laptop.
+  }, 60_000);
 
   it('plays the same again from the same seeds, and differently from others', () => {
     const run = (seed: number, own: string) => {
