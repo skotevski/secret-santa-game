@@ -1,10 +1,26 @@
 # Party board handoff · Q1–403
 
-**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) and the [round engine](#stage-6a--round-engine--merged) are merged. The [screens and `game:play`](#stage-6a--minigame-screens-and-gameplay--built-awaiting-review) are built and await independent review. No real minigame exists yet, so nothing changes in an ordinary match. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) and the [round engine](#stage-6a--round-engine--merged) are merged. So are the [screens and `game:play`](#stage-6a--minigame-screens-and-gameplay--merged), and [Parcel Recall](../src/minigames/parcel-recall/README.md), a first game that is still a draft. No minigame is approved yet, so nothing changes in an ordinary match. The [board test with computer players](#board-test-with-computer-players--built-awaiting-review) is built and awaits independent review. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 6A · Minigame screens and `game:play` · Built, awaiting review
+## Board test with computer players · Built, awaiting review
+
+**One person with one phone can now play a whole board match,** in a team with a computer player, from the opening dice to the final standings. A second person can take any other seat. Built to the [plan](plans/board-playtest.md). Steve's recipe is in the [play guide](greybox-guide.md#try-a-whole-match). [How it works](board-playtest.md) has the map of every command and what a computer player does with it.
+
+EVIDENCE
+
+**Limits**
+
+- **Nothing here was tested on a real phone, a TV or real Wi-Fi.** Steve does that.
+- Computer players are one balanced opponent. They don't talk, plan together or tune the rules, and their results say nothing about balance.
+- They don't take over for a person who leaves. The match waits, as always.
+- After a restart in the middle of a minigame they have forgotten what they saw, as with `game:play`.
+- There is no match with computer players only, and no report at the end apart from the line in the terminal.
+
+**Next.** Astra reviews this, and Steve merges and plays it.
+
+## Stage 6A · Minigame screens and `game:play` · Merged
 
 **One person can now try a minigame alone:** one command, one scan, one phone, against computer players that try to win. Then play again without scanning. This is PR 2B of the [plan](plans/stage-6a-minigame-architecture.md#the-pull-requests), built to [this assignment](plans/stage-6a-minigame-screens.md). How to use it is in the [kit guide](game-kit.md#play-it). Steve's test with a real phone is in the [play guide](greybox-guide.md#try-one-minigame).
 
@@ -74,7 +90,7 @@
 
 **Older tests that changed.** Tests that compare a whole answer or view now name `saved` and `covered`, so they also check which refusals use up a number. The simulated phones in `roundRoom.test.ts` now say that they are there, as real ones do. The step after a restart in the browser tests waits as described. No expected result was relaxed.
 
-**Next.** Astra reviews this, and Steve merges. PR 3, the first real game, needs its own go-ahead.
+**Next.** Merged in [PR #23](https://github.com/skotevski/secret-santa-game/pull/23). The first game made with it, [Parcel Recall](../src/minigames/parcel-recall/README.md), was merged as a draft in [PR #24](https://github.com/skotevski/secret-santa-game/pull/24).
 
 ## Stage 6A · Round engine · Merged
 

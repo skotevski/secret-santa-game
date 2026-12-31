@@ -364,9 +364,38 @@ About 40 minutes. Skip any you have already verified. Steps 1 to 6 and 17 to 20 
 
 Also note how long a round takes, and any moment when people were bored or lost.
 
+## Try a whole match
+
+**You, one phone and seven computer players, from the opening dice to the final standings.** It has its own server and saves, so your other matches stay as they are. Run `npm ci` once first.
+
+```sh
+npm run board:play -- --players 8 --bots 7 --rounds 10 --speed fast --port 4201
+```
+
+1. Open the TV link from the terminal on the laptop. That link is only for you. If macOS asks about incoming connections, allow it.
+2. Scan the code on the screen with your phone. Enter a name and tap a seat. The colour is your team, so this is also how you choose a teammate. Computer players are called **Bot 1**, **Bot 2** and so on, and take the seats that are left.
+3. Press **Start** on the laptop, then **I'm ready** on the phone, and roll for turn order. There is no team wheel here, because the seats already make the teams.
+4. Play. The laptop shows the results of a round and goes on by itself, or at once with **Start round …**. You never need a second phone.
+5. To stop, press Ctrl+C in the terminal. To go on later, use the same command and press **Continue** on the laptop. To start over, add `--fresh`.
+
+| You want | Change |
+| --- | --- |
+| A friend as teammate or rival | `--bots 6`. Both scan, and seats of the same colour are one team. At four players: `--players 4 --bots 2` |
+| Only people | `--bots 0` |
+| A team of three at seven or nine players | `--trio` |
+| A longer match | `--rounds 40`, up to 100 |
+| Computer players that take their time, or none at all | `--speed realistic` or `--speed instant`. Animations, timers and minigames stay as they are |
+| Parcel Recall, which is still a draft | `--game parcel-recall`. It comes in every round for everyone, in this test only. The TV lists those rounds |
+| The same dice again | `--seed 7`. It repeats exactly only if everybody presses the same at the same moment |
+| Two matches at once | Another `--port` for each |
+
+Eight players take about 10 minutes for 10 rounds and 40 minutes for 40, if you press quickly. In ten rounds the whole table buys only about one star, so take 20 or more to see the race. Without `--game`, every round's game has a made-up result, because no minigame is approved yet.
+
+**What to watch for:** how long you wait between your turns, whether you can follow what the others did, which of your decisions felt interesting, and whether you'd play another round. If the TV says that a computer player is stuck, note which step it names.
+
 ## Try one minigame
 
-No minigame is finished yet, so this makes a small practice one with three doors. You need the laptop, one phone and about ten minutes. Nothing here touches your saved matches.
+This makes a small practice game with three doors. You need the laptop, one phone and about ten minutes. Nothing here touches your saved matches.
 
 Run this once in the project folder:
 

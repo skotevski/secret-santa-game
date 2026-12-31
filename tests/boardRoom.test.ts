@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { io as ioc, type Socket } from 'socket.io-client';
@@ -11,7 +11,7 @@ import { startGameServer } from '../src/server/app';
 import { GREYBOX_EV, type MatchSnapshot } from '../src/shared/match';
 import type { PlaytestSetup } from '../src/shared/playtest';
 import { EV, type CommandResult, type JoinResult } from '../src/shared/types';
-import { boardSetup } from './boardTable';
+import { boardSetup, openBoard, playBoard } from './boardTable';
 
 /** Computer players over real connections: what they may do, and what happens when connections, saves or the server fail. */
 
@@ -298,6 +298,58 @@ describe.concurrent('failures of the server', () => {
     expect(answers.length).toBeGreaterThan(0);
     expect(new Set(answers).size).toBe(answers.length);
   }, 120_000);
+
+  it.each([
+    ['a shop', 17, 'shop', /^buy/],
+    ['a star', 1, 'star', /^buy/],
+  ])('goes on after a restart while a computer player is paying at %s: it pays once', async (_, seed, kind, option) => {
+    const dir = tmp();
+    const setup = boardSetup({ players: 4, bots: 3, rounds: 6 });
+    const first = await serve(dir, setup);
+    const { token } = await personIn(first);
+    const [file] = readdirSync(path.join(dir, 'journals'));
+    await first.close();
+    servers.splice(servers.indexOf(first), 1);
+    // The same match a few turns later: played in memory up to a computer player's question about money, and saved like that.
+    const m = openBoard({ players: 4, bots: 3, rounds: 6, seed });
+    let asked = null as { id: string; price: Decision } | null;
+    playBoard(m, { seed: 's', until: () => !!asked, onDecision: (_match, id, d) => {
+      if (id !== 'p1' && m.publicState().choice?.kind === kind && d.command.type === 'answer' && option.test(d.command.option)) asked = { id, price: d };
+      return !asked;
+    } });
+    const state = { ...m.checkpoint(), roomCode: 'ROOM' };
+    const at = path.join(dir, 'journals', file);
+    const [header] = readFileSync(at, 'utf8').split('\n');
+    writeFileSync(at, [header, JSON.stringify({ kind: 'join', now: 1, name: 'Person 1', token }), JSON.stringify({ kind: 'checkpoint', state })].join('\n') + '\n');
+
+    const { id, price } = asked!;
+    const { choiceId } = price.command as { choiceId: string };
+    const { team } = m.privateState(id)!;
+    const coins = (srv: Srv) => engineOf(srv).publicState().teams[team!].coins;
+    const had = m.publicState().teams[team!].coins;
+    const paid = () => readFileSync(at, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.kind === 'playerCommand' && l.command.choiceId === choiceId);
+    let port = 0;
+    for (const time of ['before it answered', 'after it paid']) {
+      const srv = await serve(dir, setup, port);
+      port = srv.port;
+      expect(engineOf(srv).publicState(), time).toMatchObject({ roomCode: 'ROOM', paused: true, pauseReason: 'recovered' });
+      const players = bots(srv, 3, { speed: 'fast' });
+      const tv = await tvOf(srv);
+      await Device.open(srv, { role: 'player', room: 'ROOM', token });
+      await vi.waitFor(() => expect(engineOf(srv).publicState().players.every((p) => p.connected)).toBe(true), settled);
+      const before = coins(srv);
+      if (time === 'before it answered') expect([before, paid().length]).toEqual([had, 0]);
+      expect(await tv.command({ type: 'resume' })).toEqual({ ok: true });
+      await vi.waitFor(() => expect(paid()).toHaveLength(1), settled);
+      await new Promise((r) => setTimeout(r, 1_000));
+      expect(players.of('refused')).toEqual([]);
+      if (time === 'before it answered') expect(coins(srv)).toBeLessThan(had);
+      players.list.forEach((b) => b.stop());
+      await srv.close();
+      servers.splice(servers.indexOf(srv), 1);
+    }
+    expect(paid()).toHaveLength(1);
+  }, 60_000);
 
   it('a new room starts clean, though its turns have the same numbers', async () => {
     const srv = await serve(tmp());

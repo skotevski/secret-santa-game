@@ -29,8 +29,8 @@ export function openBoard({ seed = 1, games = [], ...more }: Partial<PlaytestSet
   return m;
 }
 
-/** Plays on until `until` says so, or the match is over. */
-export function playBoard(m: MatchEngine, { seed = '1', until = () => false, onDecision }: { seed?: string; until?: (m: MatchEngine) => boolean; onDecision?: (m: MatchEngine, player: string, d: Decision) => void } = {}): Played {
+/** Plays on until `until` says so, or the match is over. `onDecision` comes before each press. If it says false, it stops there with the question still open. */
+export function playBoard(m: MatchEngine, { seed = '1', until = () => false, onDecision }: { seed?: string; until?: (m: MatchEngine) => boolean; onDecision?: (m: MatchEngine, player: string, d: Decision) => boolean | void } = {}): Played {
   const played: Played = { m, made: [], refused: [], ticks: 0 };
   const seats = m.publicState().players.map(({ id }, i) => ({ id, done: new Set<string>(), chance: seatChance(seed, i + 1) }));
   let quiet = 0;
@@ -48,7 +48,7 @@ export function playBoard(m: MatchEngine, { seed = '1', until = () => false, onD
         next = Math.min(next, d.at!);
         continue;
       }
-      onDecision?.(m, id, d);
+      if (onDecision?.(m, id, d) === false) return played;
       const what = d.command.type === 'answer' ? me.choice!.kind : d.command.type;
       const result = m.playerCommand(id, { commandId: `${id}/${d.key}`, command: d.command }, m.clock);
       if (result.ok) {
