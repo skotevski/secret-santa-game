@@ -1,17 +1,13 @@
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { connect } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { build as bundle } from 'esbuild';
-import { build } from 'vite';
 import { fits } from '../src/engine/playtest';
 import type { Format } from '../src/minigame-kit/contract';
 import { FORMAT_SIZES } from '../src/minigame-kit/checks';
 import { MATCH_RULES, teamSizes } from '../src/shared/match';
 import type { PlaytestSetup } from '../src/shared/playtest';
+import { buildApp, portInUse, runApp } from './gameApp';
 import { startBot } from './gameBots';
 import { GAMES_DIR, writeGameLists, type FoundGame } from './games';
 
@@ -78,49 +74,19 @@ const wish = values.format;
 if (wish !== undefined && !possible.includes(wish as Format)) stop(`"${id}" can't be played as "${wish}" by ${players} people in teams of ${sizes.join('+')}. ${possible.length ? `Possible: ${possible.join(', ')}.` : 'No format fits. Try another number of players.'}`);
 if (!possible.length) stop(`"${id}" has no format for ${players} people in teams of ${sizes.join('+')}. It has: ${card.formats.join(', ')}${card.players ? `, for ${card.players.join(' to ')} people` : ''}.`);
 
-/** Whether some program answers there, on either of the laptop's own addresses. */
-const answers = (host: string) =>
-  new Promise<boolean>((resolve) => {
-    const socket = connect({ host, port });
-    const done = (is: boolean) => {
-      socket.destroy();
-      resolve(is);
-    };
-    socket.once('connect', () => done(true)).once('error', () => done(false)).setTimeout(1_000, () => done(false));
-  });
 // Before anything is built or opened, because the folder could belong to a game that is still running.
-if ((await Promise.all(['127.0.0.1', '::1'].map(answers))).some(Boolean)) stop(`Port ${port} is already in use, so nothing was started and that game goes on. Choose another one, such as  --port ${port + 1}`);
+if (await portInUse(port)) stop(`Port ${port} is already in use, so nothing was started and that game goes on. Choose another one, such as  --port ${port + 1}`);
 
 const setup: PlaytestSetup = { mode: values['in-match'] ? 'match' : 'direct', game: id, players, bots, trio, format: (wish as Format | undefined) ?? null };
 const dir = path.join(root, '.data-minigame', `${id}-${port}`);
-const app = path.join(dir, 'app');
-mkdirSync(app, { recursive: true });
 console.log(`Building ${card.title}…`);
 try {
-  await build({ root, logLevel: 'warn', build: { outDir: path.join(app, 'public'), emptyOutDir: true } });
-  await bundle({ absWorkingDir: root, entryPoints: ['src/server/playtest.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', outfile: path.join(app, 'server.js'), logLevel: 'warning' });
+  await buildApp(root, dir);
 } catch (err) {
   stop(`The game can't be built:\n${(err as Error).message}`);
 }
 
-const botKey = randomBytes(24).toString('base64url');
-const server = spawn(process.execPath, [path.join(app, 'server.js')], {
-  cwd: root,
-  stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-  env: { ...process.env, PLAYTEST: JSON.stringify(setup), PLAYTEST_BOT_KEY: botKey, PLAYTEST_DIR: dir, PLAYTEST_PORT: String(port), PLAYTEST_ADDRESS: values.address ?? '', FRESH: values.fresh ? '1' : '', GAME_SEED: seed === undefined ? '' : String(seed) },
-});
-let stopping = false;
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
-  process.on(signal, () => {
-    stopping = true;
-    server.kill();
-  });
-server.on('exit', (code) => {
-  if (!stopping && code === null) console.error('The game server stopped. Everything so far is saved: start it again with the same command.');
-  process.exit(stopping ? 0 : (code ?? 1));
-});
-
-const { tv, join, resumed } = await new Promise<{ tv: string; join: string; resumed: boolean }>((resolve) => server.once('message', (m) => resolve(m as never)));
+const { tv, join, resumed, botKey } = await runApp({ root, dir, setup, port, address: values.address, fresh: !!values.fresh, seed });
 const { default: bot } = await import(pathToFileURL(path.join(root, GAMES_DIR, id, 'bots.ts')).href);
 const botSeed = seed === undefined ? randomBytes(8).toString('hex') : String(seed);
 for (let n = 1; n <= bots; n++) startBot({ url: `http://127.0.0.1:${port}`, key: botKey, n, seed: botSeed, bot });

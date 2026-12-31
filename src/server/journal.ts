@@ -248,6 +248,17 @@ export function repairTail(filePath: string): void {
   }
 }
 
+/** The first line of the current save, or null if there is none that can be read. It never changes a file. */
+export function currentHeader(dataDir: string): JournalHeader | null {
+  try {
+    const { file } = JSON.parse(readFileSync(currentPointerPath(dataDir), 'utf8')) as { file: string };
+    const header = JSON.parse(readFileSync(path.join(journalsDir(dataDir), file), 'utf8').split('\n', 1)[0]) as JournalHeader;
+    return header.kind === 'header' ? header : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Reads the "current" pointer and loads that room's journal, or returns null if there is none it can use. */
 export function loadCurrentJournal(dataDir: string): { file: string; loaded: LoadedJournal } | null {
   const pointer = currentPointerPath(dataDir);

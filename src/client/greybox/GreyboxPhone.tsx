@@ -74,7 +74,7 @@ export function GreyboxPhone({ room }: { room: string }) {
     const chosen = playtest && (seat !== null && playtest.seats[seat - 1] === null ? seat : playtest.seats.indexOf(null) + 1);
     return (
       <NameForm
-        title={playtest ? playtest.title : 'Join the game'}
+        title={playtest?.title && playtest.mode !== 'board' ? playtest.title : 'Join the game'}
         button="Join"
         max={MATCH_RULES.maxNameLength}
         disabled={status !== 'connected'}

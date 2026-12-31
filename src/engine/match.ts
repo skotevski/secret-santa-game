@@ -34,7 +34,7 @@ import { spinFortune } from './fortune';
 import { RuleError, rule } from './foundation/errors';
 import { holds, openInventory, restock, takeOut, uniform } from './foundation/inventory';
 import { available, closeRound, openLedger, post } from './foundation/ledger';
-import { gameStream, planGames, settleGame } from './foundation/games';
+import { gameStream, planGames, settleGame, type GameSlot } from './foundation/games';
 import {
   answerNow,
   backInMinigame,
@@ -59,11 +59,12 @@ import {
   skipReveal,
   tvMinigame,
   voidMinigame,
+  type GamePick,
   type MatchGame,
 } from './minigames';
 import { atStar, canPull, openRace, sellStar, setEffects, step, stepBack, stepInto, takeEarlyArrival, unlockLevers, waysBack } from './foundation/race';
 import { moveAt, pawnControllers, rollOpening } from './foundation/schedule';
-import { stream } from './foundation/streams';
+import { namedStream, stream } from './foundation/streams';
 import {
   ask,
   askingPrice,
@@ -89,7 +90,7 @@ import {
   type Todo,
 } from './play';
 import { block, counterfeitCaught, drainOf, mayUseAfterRoll, movementDraw, openCapsules, pull, showRoll, strike, usableNow, useItem } from './powers';
-import { forceFirstRound, NO_LAST_ROUND, openPlaytest, publicPlaytest, seatComputers, seated, takeSeat, TEST_ROUNDS, type Playtest } from './playtest';
+import { forceFirstRound, gameTried, NO_LAST_ROUND, openPlaytest, publicPlaytest, seatComputers, seated, takeSeat, TEST_ROUNDS, useOnBoard, type Playtest } from './playtest';
 import { decisionOf, offerQuestion, questionOf } from './questions';
 import { endEvents, payOnTheWay, startEvent } from './regions';
 import { applyScenario } from './scenarios';
@@ -185,7 +186,7 @@ export class MatchEngine {
       roomCode,
       seed,
       scenario: scenario ?? null,
-      ...(playtest && { playtest: openPlaytest(playtest, gameOf(games, playtest).card) }),
+      ...(playtest && { playtest: openPlaytest(playtest, cardOf(games, playtest)) }),
       version: 0,
       quiet: 0,
       now: 0,
@@ -585,7 +586,7 @@ export class MatchEngine {
       shops: play ? SHOPS.map((shop) => ({ shop, items: play.inv.shelves[shop].map(({ id, left }) => ({ item: id, left })) })) : [],
       newStock: play && known ? newStock(play) : null,
       scenario: s.scenario,
-      playtest: s.playtest ? publicPlaytest(s.playtest, gameOf(this.games, s.playtest).card) : null,
+      playtest: s.playtest ? publicPlaytest(s.playtest, cardOf(this.games, s.playtest), play) : null,
       minigame: publicMinigame(s, this.games),
       game: play && structuredClone(play.game),
       waitingFor: waitingFor(s),
@@ -939,7 +940,7 @@ function hostCommand(s: MatchState, cmd: MatchHostCommand, games: readonly Match
     case 'playtestFormat': {
       const { playtest } = s;
       rule(playtest && (s.phase === 'lobby' || (playtest.mode === 'direct' && s.phase === 'scheduledGame')), 'wrong_phase');
-      rule(publicPlaytest(playtest, gameOf(games, playtest).card).formats.includes(cmd.format), 'format_not_available');
+      rule(publicPlaytest(playtest, cardOf(games, playtest), null).formats.includes(cmd.format), 'format_not_available');
       playtest.format = cmd.format;
       return;
     }
@@ -1090,7 +1091,13 @@ function spin(s: MatchState, draw: Draw): void {
   draw.picks.push({ playerId: candidates[Math.floor(next() * candidates.length)], team, candidates });
 }
 
-/** Puts everyone in the seats they chose, and goes to the minigame without a wheel, an introduction or any dice. */
+/** The game a playtest is about, if it is about one. */
+const cardOf = (games: readonly MatchGame[], { game }: PlaytestSetup) => (game === null ? null : gameOf(games, { game }).card);
+
+/**
+ * Puts everyone in the seats they chose, without a wheel. A board test then begins like any match, with getting ready and
+ * the opening dice. Otherwise it goes straight to the minigame.
+ */
 function startPlaytest(s: MatchState, games: readonly MatchGame[]): void {
   const { playtest } = s;
   rule(playtest, 'wrong_phase');
@@ -1099,18 +1106,18 @@ function startPlaytest(s: MatchState, games: readonly MatchGame[]): void {
   rule(s.players.every((p) => p.connected), 'players_disconnected');
   seatComputers(s, playtest);
   const sizes = teamSizes(playtest.players, playtest.trio);
-  s.settings = { trio: playtest.trio, length: 'custom', customRounds: TEST_ROUNDS };
+  s.settings = { trio: playtest.trio, length: 'custom', customRounds: playtest.rounds ?? TEST_ROUNDS };
   s.draw = { number: ++s.draws, sizes, picks: seated(playtest), names: sizes.map((_, i) => teamDef(i).name) };
   startIntro(s, s.draw, games);
+  if (playtest.mode === 'board') return;
   const play = s.play!;
   play.rolled = play.seats.map((_, i) => openingDice(play, i + 1).length);
-  const { game, format, mode } = playtest;
-  if (mode === 'direct') {
+  if (playtest.mode === 'direct') {
     play.totalRounds = NO_LAST_ROUND;
     beginTurn(s, play, 1);
-    return openMinigame(s, play, { game, format });
+    return openMinigame(s, play, gameTried(playtest));
   }
-  forceFirstRound(play, { game, format });
+  forceFirstRound(play, gameTried(playtest));
   beginTurn(s, play, 1);
   // Nobody has moved in round 1. Its last turn is over in a moment, and then the match goes on in its usual way.
   beginTurn(s, play, play.opening.order.length);
@@ -1149,7 +1156,7 @@ function startIntro(s: MatchState, draw: Draw, games: readonly MatchGame[]): voi
     inv: openInventory(pawns),
     turn: newTurn(1, sceneNow({ race, price, surge, bounty, ledger, stars })),
     games: slots,
-    picks: chooseGames(slots, draw.sizes, games.map((g) => g.card), choiceStream(s)),
+    picks: picksFor(s, slots, draw.sizes, games),
     minigame: null,
     records: [],
     attendance: s.players.map(() => ({ games: 0, last: 0 })),
@@ -1171,6 +1178,14 @@ function startIntro(s: MatchState, draw: Draw, games: readonly MatchGame[]): voi
     bagLogs: opening.teams.map(() => []),
   };
   s.phase = 'intro';
+}
+
+/** What each round is played with. A game that a board test was given is only used where that test puts it, unless it is ready anyway. */
+function picksFor(s: MatchState, slots: GameSlot[], sizes: number[], games: readonly MatchGame[]): (GamePick | null)[] {
+  const { playtest } = s;
+  const card = playtest?.mode === 'board' ? cardOf(games, playtest) : null;
+  const picks = chooseGames(slots, sizes, games.map((g) => g.card).filter((c) => c !== card || c.status === 'ready'), choiceStream(s));
+  return card ? useOnBoard(slots, picks, card, sizes, namedStream(s.streams, 'boardTest', s.seed)) : picks;
 }
 
 /** Turns over a player's next opening die. The last one settles the order. */
@@ -1643,7 +1658,7 @@ function finishRound(s: MatchState, play: Play): void {
     // The turns of the next round are skipped as well.
     play.turn = newTurn(play.turn.turnId + play.opening.order.length, sceneNow(play));
     play.ledger.turn = play.turn.turnId;
-    openMinigame(s, play, s.playtest);
+    openMinigame(s, play, gameTried(s.playtest));
   } else if (round === play.totalRounds) s.phase = 'finished';
   else beginTurn(s, play, play.turn.turnId + 1);
 }

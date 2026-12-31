@@ -47,7 +47,7 @@ export interface Minigame extends Attempt {
 
 export const sortGames = <T extends { id: string }>(games: readonly T[]): T[] => [...games].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
-const FOR_EVERYONE: Format[] = ['individual', 'team', 'alliance', 'asymmetric'];
+export const FOR_EVERYONE: Format[] = ['individual', 'team', 'alliance', 'asymmetric'];
 
 /**
  * Picks a game and a format for every round: one that fits and wasn't used yet if possible, otherwise the one used longest

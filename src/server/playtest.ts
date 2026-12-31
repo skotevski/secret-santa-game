@@ -8,14 +8,15 @@ import { resolveHostKey } from './journal';
 import { pickLanAddress } from './lan';
 
 /**
- * The server for trying one minigame. Only `scripts/game-play.ts` starts it, and it is a program of its own so that the
+ * The server for trying one minigame or a whole match with computer players. Only `scripts/game-play.ts` and
+ * `scripts/board-play.ts` start it, and it is a program of its own so that the
  * ordinary server has no way to force a game or a seat. It gets everything through its environment: the bot key would show
  * in the list of running programs otherwise.
  */
 const need = (name: string): string => {
   const value = process.env[name];
   if (!value || !process.send) {
-    console.error('Start this with:  npm run game:play -- <id>');
+    console.error('Start this with:  npm run game:play -- <id>  or  npm run board:play');
     process.exit(1);
   }
   return value;
