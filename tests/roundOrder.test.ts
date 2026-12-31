@@ -5,6 +5,8 @@ import { Table } from './table';
 
 const ok = (n: number) => ({ ok: true, n });
 const no = (n: number, error: string, more = {}) => ({ ok: false, n, error, ...more });
+/** A refusal that is saved, and so uses up the number. */
+const saidNo = (n: number, error: string) => no(n, error, { saved: true });
 const live = (game = gates(), players = 4, seed = 1) => Round.live(Table.open(players, { games: [game], rounds: 10, seed }));
 
 describe('the order of moves and deadlines', () => {
@@ -102,7 +104,7 @@ describe('the order of moves and deadlines', () => {
   it('refuses it a hundredth of a second later, when the gate has closed', () => {
     const { r, cy, x, passed, far } = atGate4();
     r.move(cy, { x: far }, 7_950);
-    expect(r.move(cy, { x }, 9_010, { at: 8_000 })).toEqual(no(3, 'too_late'));
+    expect(r.move(cy, { x }, 9_010, { at: 8_000 })).toEqual(saidNo(3, 'too_late'));
     expect(passed()[3]).toBe(false);
   });
 
@@ -129,7 +131,7 @@ it('judges a move that is sent again by its own time, whether or not the first o
     r.t.m.tick(r.server(5_021));
     return [first.answer, missing.answer, again.answer];
   });
-  expect(saved).toEqual([no(2, 'gap', { send: 1 }), no(1, 'no_answer'), ok(2)]);
+  expect(saved).toEqual([no(2, 'gap', { send: 1 }), saidNo(1, 'no_answer'), ok(2)]);
   expect(waiting).toEqual(saved);
 });
 
@@ -151,12 +153,12 @@ describe('what is refused', () => {
   ])('a move %s', (_, got, at, answer) => {
     const { r, p } = at20();
     const heard = r.move(p, { points: 1 }, got, { at });
-    expect(heard).toEqual(answer === 'ok' ? ok(1) : no(1, answer));
+    expect(heard).toEqual(answer === 'ok' ? ok(1) : saidNo(1, answer));
     // Such a refusal is saved, so sending it again gets the same answer and the number is used up.
     if (answer !== 'ok') {
       expect(r.t.restarted().play.minigame!.refused).toEqual({});
       expect(r.secret.refused[p]).toEqual({ 1: answer });
-      expect(r.move(p, { points: 1 }, got + 5, { n: 1 })).toEqual(no(1, answer));
+      expect(r.move(p, { points: 1 }, got + 5, { n: 1 })).toEqual(saidNo(1, answer));
     }
   });
 
@@ -176,16 +178,16 @@ describe('what is refused', () => {
 
   it('refuses the game’s own refusals the same way every time', () => {
     const { r, p } = at20();
-    expect(r.move(p, { points: 'many' }, 5_100)).toEqual(no(1, 'no_answer'));
+    expect(r.move(p, { points: 'many' }, 5_100)).toEqual(saidNo(1, 'no_answer'));
     expect(r.move(p, { points: 3 }, 5_200)).toEqual(ok(2));
-    expect(r.move(p, { points: 9 }, 5_300)).toEqual(no(3, 'already_sent'));
-    for (const [n, answer] of [[1, no(1, 'no_answer')], [2, ok(2)], [3, no(3, 'already_sent')]] as const) expect(r.move(p, { points: 9 }, 5_400 + n, { n })).toEqual(answer);
+    expect(r.move(p, { points: 9 }, 5_300)).toEqual(saidNo(3, 'already_sent'));
+    for (const [n, answer] of [[1, saidNo(1, 'no_answer')], [2, ok(2)], [3, saidNo(3, 'already_sent')]] as const) expect(r.move(p, { points: 9 }, 5_400 + n, { n })).toEqual(answer);
     expect((r.secret.state as { points: object }).points).toEqual({ [p]: 3 });
   });
 
   it('says which number is missing, and keeps the skipped one free', () => {
     const { r, p } = at20();
-    expect(r.move(p, { points: 'x' }, 5_100)).toEqual(no(1, 'no_answer'));
+    expect(r.move(p, { points: 'x' }, 5_100)).toEqual(saidNo(1, 'no_answer'));
     const before = r.secret.last;
     expect(r.move(p, { points: 3 }, 5_200, { n: 3 })).toEqual(no(3, 'gap', { send: 2 }));
     expect(r.secret.last).toEqual(before);
@@ -196,11 +198,11 @@ describe('what is refused', () => {
     const { r, p } = at20();
     const text = (length: number) => 'x'.repeat(length - 2);
     expect(r.move(p, text(501), 5_100, { n: 1 })).toEqual(no(1, 'too_long'));
-    expect(r.move(p, text(500), 5_101, { n: 1 })).toEqual(no(1, 'no_answer'));
-    for (let n = 2; n <= 20; n++) expect(r.move(p, 0, 5_101 + n, { n })).toEqual(no(n, 'no_answer'));
+    expect(r.move(p, text(500), 5_101, { n: 1 })).toEqual(saidNo(1, 'no_answer'));
+    for (let n = 2; n <= 20; n++) expect(r.move(p, 0, 5_101 + n, { n })).toEqual(saidNo(n, 'no_answer'));
     expect(r.move(p, 0, 6_100, { n: 21 })).toEqual(no(21, 'slow_down'));
     expect(r.secret.last[p]).toBe(20);
-    expect(r.move(p, 0, 6_101, { n: 21 })).toEqual(no(21, 'no_answer'));
+    expect(r.move(p, 0, 6_101, { n: 21 })).toEqual(saidNo(21, 'no_answer'));
     // Another phone isn't slowed down by it.
     expect(r.move(r.players[1], { points: 1 }, 6_102)).toEqual(ok(1));
   });

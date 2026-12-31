@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { CODE_VERSION } from '../../.generated/code-version';
 import { SERVER_GAMES } from '../../.generated/server-games';
 import { SCENARIOS } from '../engine/scenarios';
-import { startGameServer } from './app';
+import { portTaken, startGameServer } from './app';
 import { localCertificate } from './cert';
 import { resolveHostKey } from './journal';
 import { listLanAddresses, pickLanAddress } from './lan';
@@ -51,7 +51,7 @@ const server = await startGameServer({
   minigames: SERVER_GAMES,
   codeVersion: CODE_VERSION,
   tls,
-});
+}).catch(portTaken(port));
 
 const others = listLanAddresses();
 console.log(`

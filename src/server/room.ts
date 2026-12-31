@@ -9,8 +9,10 @@ import { RULES, type MatchSettings, type Rules } from '../shared/config';
 import { validateCameraMessage } from '../shared/camera';
 import { GREYBOX_EV, MATCH_RULES, MOTION_RESULTS, type MatchSnapshot, type MotionResult } from '../shared/match';
 import type { MoveAnswer } from '../shared/minigame';
+import type { PlaytestSetup } from '../shared/playtest';
 import { findRemembered, rememberGames } from './catalogue';
 import { HealthMonitor } from './health';
+import { SignsOfLife } from './signs';
 import {
   Journal,
   keepAside,
@@ -44,8 +46,15 @@ const CAMERA_MIN_INTERVAL_MS = 60;
 
 type Session =
   | { role: 'host' }
-  | { role: 'player'; playerId: PlayerId }
+  /** `bot`: a computer player, which also gets to see what the TV shows of a minigame. */
+  | { role: 'player'; playerId: PlayerId; bot?: true }
   | { role: 'guest' };
+
+export interface PlaytestOptions {
+  setup: PlaytestSetup;
+  /** What a program has to know to play for the computer. It opens nothing else. */
+  botKey: string;
+}
 
 export interface RoomManagerOptions {
   hostKey: string;
@@ -67,6 +76,8 @@ export interface RoomManagerOptions {
   greybox?: boolean;
   /** Open every greybox match as this test scenario. Never set for ordinary play. */
   scenario?: string;
+  /** Open every greybox match to try one minigame. Never set for ordinary play. */
+  playtest?: PlaytestOptions;
   /** Every minigame there is. A new greybox room remembers the ones that are ready, and uses no others. */
   minigames?: readonly MatchGame[];
   /** Ids of ready minigames that new rooms leave out. */
@@ -114,6 +125,7 @@ export class RoomManager {
   /** Recent new-room requests, so a repeat doesn't open another room. Saved in each journal's header. */
   private openedBy: string[] = [];
   private health = new HealthMonitor();
+  private signs = new SignsOfLife();
   private prober: ReturnType<typeof setInterval> | null = null;
 
   private ticker: ReturnType<typeof setInterval>;
@@ -132,6 +144,7 @@ export class RoomManager {
   private tick(): void {
     if (!this.engine) return;
     const now = Date.now();
+    this.listenForSilence(now);
     const before = this.engine.version;
     let changed: boolean;
     try {
@@ -170,8 +183,23 @@ export class RoomManager {
   }
 
   /**
-   * One move of this player in the live minigame. `reply` hears of it once it is saved. PR 2B gives phones a way to call
-   * this. The player is always the one whose seat it is, never one that the message names.
+   * A phone that somebody locked can stay connected for ten seconds or more. In a running minigame its silence counts as
+   * gone long before that, and the first sign of life as back.
+   */
+  private listenForSilence(now: number): void {
+    const needed = this.engine instanceof MatchEngine ? this.engine.minigameNeeds : null;
+    const { gone, back } = this.signs.look(now, needed && needed.filter((id) => this.seatSockets.has(id)));
+    for (const id of gone) this.setPresent(id, false);
+    for (const id of back) if (this.seatSockets.has(id)) this.setPresent(id, true);
+  }
+
+  private heard(playerId: PlayerId): void {
+    if (this.signs.hear(playerId, Date.now())) this.setPresent(playerId, true);
+  }
+
+  /**
+   * One move of this player in the live minigame. `reply` hears of it once it is saved. The player is always the one whose
+   * seat it is, never one that the message names.
    */
   play(playerId: PlayerId, message: unknown, reply: (answer: MoveAnswer) => void): void {
     const now = Date.now();
@@ -180,7 +208,7 @@ export class RoomManager {
     this.tickSoon();
   }
 
-  /** Whether this player's phone is there, as far as the room can tell. PR 2B calls it when a phone goes silent. */
+  /** Whether this player's phone is there, as far as the room can tell. */
   setPresent(playerId: PlayerId, present: boolean): void {
     const now = Date.now();
     this.engine.setPlayerConnected(playerId, present, now);
@@ -243,11 +271,13 @@ export class RoomManager {
     }
     this.tokens.clear();
     this.health.clear();
+    this.signs = new SignsOfLife();
     this.seatSockets.clear();
+    const playtest = this.opts.playtest?.setup;
     if (this.opts.greybox && scripted) throw new Error('the greybox match does not support scripted dice');
-    const minigames = this.opts.greybox ? rememberGames(this.opts.minigames ?? [], { code: this.opts.codeVersion, exclude: this.opts.excludeMinigames }) : undefined;
+    const minigames = this.opts.greybox ? rememberGames(this.opts.minigames ?? [], { code: this.opts.codeVersion, exclude: this.opts.excludeMinigames, only: playtest?.game }) : undefined;
     this.engine = minigames
-      ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario, games: findRemembered(minigames, this.opts.minigames ?? []).games })
+      ? new MatchEngine({ roomCode: code, seed: seed!, scenario: this.opts.scenario, playtest, games: findRemembered(minigames, this.opts.minigames ?? []).games })
       : new GameEngine({ roomCode: code, rng, debug: this.opts.debug, rules });
     const createdAt = Date.now();
     const openedBy = overrides.commandId ? [...this.openedBy, overrides.commandId].slice(-REMEMBERED_ROOM_REQUESTS) : this.openedBy;
@@ -260,6 +290,7 @@ export class RoomManager {
       matchVersion: this.opts.greybox ? MATCH_RULES.version : undefined,
       minigames,
       scenario: this.opts.scenario,
+      playtest,
       openedBy,
       createdAt,
     }, this.opts.greybox ? (header) => this.incompatible(header) === null : undefined);
@@ -391,6 +422,10 @@ export class RoomManager {
         console.log(`Skipping restore of room ${loaded.header.roomCode}: it was opened ${loaded.header.scenario ? `as the test scenario "${loaded.header.scenario}"` : 'as an ordinary match'}. Its journal is kept.`);
         return false;
       }
+      if (JSON.stringify(loaded.header.playtest) !== JSON.stringify(this.opts.playtest?.setup)) {
+        console.log(`Skipping restore of room ${loaded.header.roomCode}: it was opened ${loaded.header.playtest ? 'to try a minigame with other settings' : 'as an ordinary match'}. Its journal is kept.`);
+        return false;
+      }
       if (this.opts.greybox) this.replayMatch(loaded.header, loaded.entries as MatchJournalEntry[]);
       else this.replay(loaded.header, loaded.entries);
     } catch (err) {
@@ -483,6 +518,7 @@ export class RoomManager {
       roomCode: header.roomCode,
       seed: header.seed!,
       scenario: header.scenario,
+      playtest: header.playtest,
       games: findRemembered(header.minigames!, this.opts.minigames ?? []).games,
       state: checkpoint?.kind === 'checkpoint' ? checkpoint.state : undefined,
     });
@@ -536,12 +572,23 @@ export class RoomManager {
       }
       this.bindHost(socket);
     } else {
-      if (auth.room !== this.engine.roomCode) {
+      const computer = this.opts.playtest && auth.bot;
+      if (computer && computer.key !== this.opts.playtest!.botKey) {
+        socket.emit(EV.authError, { reason: 'bad_bot_key' });
+        socket.disconnect(true);
+        return;
+      }
+      // Computer players come along into every room that this server opens.
+      if (!computer && auth.room !== this.engine.roomCode) {
         socket.emit(EV.sessionEnded);
         socket.disconnect(true);
         return;
       }
-      if (auth.token) {
+      // It watches like a guest until the match has a seat for it.
+      const seat = computer && this.engine instanceof MatchEngine && this.engine.computerPlayer(computer.n);
+      if (seat) {
+        this.bindPlayer(socket, seat, true);
+      } else if (auth.token) {
         const playerId = this.tokens.get(auth.token);
         if (!playerId || !this.engine.hasPlayer(playerId)) {
           socket.emit(EV.authError, { reason: 'unknown_seat' });
@@ -555,14 +602,14 @@ export class RoomManager {
       }
     }
 
-    socket.on(EV.join, (payload: { name?: unknown }, ack?: (r: JoinResult) => void) => {
+    socket.on(EV.join, (payload: { name?: unknown; seat?: number }, ack?: (r: JoinResult) => void) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       const session = this.sessions.get(socket.id);
       if (session?.role !== 'guest') return reply({ ok: false, error: 'already_seated' });
       const name = String(payload?.name ?? '');
       const now = Date.now();
       const token = randomBytes(24).toString('base64url');
-      const res = this.engine instanceof MatchEngine ? this.engine.addPlayer(name, now, token) : this.engine.addPlayer(name, now);
+      const res = this.engine instanceof MatchEngine ? this.engine.addPlayer(name, now, token, payload?.seat) : this.engine.addPlayer(name, now);
       if (!res.ok) return reply(res);
       this.tokens.set(token, res.playerId);
       this.record({ kind: 'join', now, name, token });
@@ -608,6 +655,7 @@ export class RoomManager {
           if (result.ok && !result.duplicate && hostCmd.command.type === 'removePlayer') this.kickPlayer(hostCmd.command.playerId);
         }
       } else if (session?.role === 'player') {
+        this.heard(session.playerId);
         const now = Date.now();
         const given = this.command('player command', (reply) => this.engine.playerCommand(session.playerId, env as CommandEnvelope<PlayerCommand>, now, reply));
         if (given instanceof Promise) {
@@ -639,6 +687,17 @@ export class RoomManager {
     socket.on(EV.sync, () => this.sendSnapshot(socket));
 
     if (this.opts.greybox) {
+      // Both only ever count for the seat of this connection. One that was replaced has none any more.
+      socket.on(GREYBOX_EV.move, (message: unknown, ack?: (answer: MoveAnswer) => void) => {
+        const session = this.sessions.get(socket.id);
+        if (session?.role !== 'player' || typeof ack !== 'function') return;
+        this.heard(session.playerId);
+        this.play(session.playerId, message, ack);
+      });
+      socket.on(GREYBOX_EV.alive, () => {
+        const session = this.sessions.get(socket.id);
+        if (session?.role === 'player') this.heard(session.playerId);
+      });
       socket.on(GREYBOX_EV.startCheck, () => {
         if (this.sessions.get(socket.id)?.role === 'host') void this.checkConnections();
       });
@@ -694,6 +753,7 @@ export class RoomManager {
         this.broadcast();
       } else if (session?.role === 'player' && this.seatSockets.get(session.playerId) === socket.id) {
         this.seatSockets.delete(session.playerId);
+        this.signs.forget(session.playerId);
         this.health.dropped(session.playerId);
         this.sendHealth();
         const now = Date.now();
@@ -726,11 +786,12 @@ export class RoomManager {
     this.sendHealth();
   }
 
-  private bindPlayer(socket: Socket, playerId: PlayerId): void {
+  private bindPlayer(socket: Socket, playerId: PlayerId, bot = false): void {
     this.replaceOld(this.seatSockets.get(playerId) ?? null);
     this.seatSockets.set(playerId, socket.id);
-    this.sessions.set(socket.id, { role: 'player', playerId });
+    this.sessions.set(socket.id, { role: 'player', playerId, ...(bot && { bot }) });
     const now = Date.now();
+    this.signs.hear(playerId, now);
     this.engine.setPlayerConnected(playerId, true, now);
     this.record({ kind: 'playerConnected', now, playerId, connected: true });
     this.tickSoon();
@@ -754,7 +815,7 @@ export class RoomManager {
       if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId, minigame: this.engine.tvMinigame() }) } };
       if (session.role === 'player') {
         const me = this.engine.privateState(session.playerId);
-        return me ? { kind: 'player', public: pub, me } : null;
+        return me ? { kind: 'player', public: pub, me, ...(session.bot && this.engine instanceof MatchEngine && { tv: this.hostSocketId === null ? { covered: true, view: null } : this.engine.tvCue }) } : null;
       }
       return { kind: 'guest', public: pub };
     };

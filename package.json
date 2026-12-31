@@ -16,6 +16,7 @@
     "game:new": "tsx scripts/game-new.ts",
     "game:check": "tsx scripts/game-check.ts",
     "game:list": "tsx scripts/game-list.ts",
+    "game:play": "tsx scripts/game-play.ts",
     "typecheck": "tsx scripts/games.ts && tsc",
     "test": "vitest run",
     "test:e2e": "playwright test"

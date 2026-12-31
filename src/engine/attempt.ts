@@ -95,7 +95,7 @@ const inOrder = (a: SavedMove, b: SavedMove) => a.got - b.got || (a.player < b.p
 export function savedAnswer(a: Attempt, player: PlayerId, n: number): MoveAnswer | null {
   if (n > (a.last[player] ?? 0)) return null;
   const error = a.refused[player]?.[n];
-  return error === undefined ? { ok: true, n } : { ok: false, n, error };
+  return error === undefined ? { ok: true, n } : { ok: false, n, error, saved: true };
 }
 
 /** What the time of a move alone rules out. `t` is when it arrived, on the game's clock. */

@@ -1,12 +1,84 @@
 # Party board handoff · Q1–403
 
-**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) is merged. The [round engine](#stage-6a--round-engine--built-awaiting-review) is built and awaits independent review. No real minigame exists yet, so nothing changes in play. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
+**Milestone 2 Stages 1 to 5E are merged, and all 84 spaces do what the rules say.** For Stage 6A, the [minigame kit](#stage-6a--minigame-kit--merged) and the [round engine](#stage-6a--round-engine--merged) are merged. The [screens and `game:play`](#stage-6a--minigame-screens-and-gameplay--built-awaiting-review) are built and await independent review. No real minigame exists yet, so nothing changes in an ordinary match. Physical testing of [Stage 3](greybox-guide.md#stage-3-checks), [Stage 4](greybox-guide.md#stage-4-checks), [Stage 5A](greybox-guide.md#stage-5a-checks), [Stage 5B](greybox-guide.md#stage-5b-checks), [Stage 5C](greybox-guide.md#stage-5c-checks), [Stage 5D](greybox-guide.md#stage-5d-checks) and [Stage 5E](greybox-guide.md#stage-5e-checks) is still outstanding. Steve handles it separately. Every further part of Stage 6 needs Steve's approval first. Read the [approved sequence](roadmap.md#approved-greybox-stages) before starting work. To play it, follow the [greybox guide](greybox-guide.md).
 
 **Workspace** — Use the repository root and start new work from updated `main`. Preserve unrelated changes. The root `HANDOFF.md` describes the older production game.
 
-## Stage 6A · Round engine · Built, awaiting review
+## Stage 6A · Minigame screens and `game:play` · Built, awaiting review
 
-A real minigame can now end a round. The match picks it, runs it, saves it, recovers it after a crash and pays it once. **Nothing changes in play yet,** because no game exists and there are no screens for one. Every round result is still made up, and the TV says so.
+**One person can now try a minigame alone:** one command, one scan, one phone, against computer players that try to win. Then play again without scanning. This is PR 2B of the [plan](plans/stage-6a-minigame-architecture.md#the-pull-requests), built to [this assignment](plans/stage-6a-minigame-screens.md). How to use it is in the [kit guide](game-kit.md#play-it). Steve's test with a real phone is in the [play guide](greybox-guide.md#try-one-minigame).
+
+| Part | Where |
+| --- | --- |
+| Phone and TV screens of a minigame | [`Minigame.tsx`](../src/client/greybox/Minigame.tsx) |
+| Seats, start and result when trying one game | [`Playtest.tsx`](../src/client/greybox/Playtest.tsx) |
+| Numbering moves and sending them again | [`moves.ts`](../src/shared/moves.ts) |
+| Noticing a phone that goes quiet | [`signs.ts`](../src/server/signs.ts) |
+| Prepared teams, who plays, one round in a match | [`engine/playtest.ts`](../src/engine/playtest.ts) |
+| The command | [`game-play.ts`](../scripts/game-play.ts), with its own small server in [`server/playtest.ts`](../src/server/playtest.ts) |
+| Computer players over the network | [`gameBots.ts`](../scripts/gameBots.ts) |
+
+**What the screens do**
+
+- **Getting ready.** The TV shows how to play, who plays with whom and who isn't ready. A phone can only press Ready once the game has loaded on it. If it doesn't load, there is **Try again**, and the host can go on without that phone once somebody is ready.
+- **Moves.** The phone says **Sending…**, then **✓ Counted** once the move is saved, or why it didn't count.
+- **Pauses.** Every pause covers the game on all screens. The TV says what it waits for and offers only what the host can do now. Then it counts down again.
+- **A phone that goes quiet.** Phones say four times a second that they are there. After one second without that, the game stops, although the connection still looks open. It goes on when the phone is back. Someone who only watches never stops it.
+- **A TV that can't show the game** pauses the match. The host can open the page again or go on without a picture.
+
+**Settled as engineering**
+
+- **Forcing a game or a seat isn't possible in an ordinary match.** Only `game:play` can, and it runs a server program of its own.
+- **Computer players are outside programs with a key.** They get their own phone's screen and what the TV shows during the game. They never get the result early.
+- **One per team.** A person always plays before a computer player. Two people in one team take turns.
+- **A game on its own pays coins as well,** so that the result looks as it will in a match. They mean nothing.
+- **At least one seat is for a person.** The checks already play games with computer players only.
+
+**Saves.** The rules version stays `greybox-19`, and ordinary saves look the same as before. Saves of `game:play` are in `.data-minigame/`, one folder for each game and port, and say what they were opened with.
+
+**A mistake that this found, now fixed.** Starting a second server on a port in use wrote into the save of the first one before it failed. This held for ordinary matches too. Now it stops with a message and changes nothing.
+
+**Limits**
+
+- **Nothing here was tested on a real phone, a TV or real Wi-Fi.** One second may be too strict there. It is `silentMs` in `MINIGAME_RULES`.
+- Only single answers. Dragging and other fast moves come in PR 4.
+- Computer players can't talk. A game that needs that also needs a second person.
+- After a restart in the middle of a game, computer players have forgotten what they saw.
+- On the board, computer players do as little as possible and never bet.
+
+### Evidence for the screens
+
+| Kind | Result |
+| --- | --- |
+| **All unit and network tests** | 2,127 of 2,127, of which 111 are new. Two runs just before had one and two tests over their limit of 5 seconds, while other programs kept the laptop very busy. The 83 Round 39 tests, typecheck, build and foundation demo pass too. |
+| **Browser** | 120 of 121 on `4ca6e18`, in one run, one test at a time with no other test running (44.4 minutes). All 10 new tests pass. Only Tap Frenzy failed. Later commits change only older unit tests and documents. |
+| **Physical** | Nothing has been tested on real phones, a TV or real Wi-Fi. |
+
+- **In browsers,** each with its own TV and phones: one person and three computer players, two and two, only people, one player per team with others watching, ten seats with long names, two different games at once, and one game inside a match.
+- **Silence.** Ten simulated phones on this laptop, 36 tries. The game stopped 1,008 to 1,103 ms after the last sign, half of them within 1,059 ms. With signs delayed at random by up to 0, 500 and 700 ms, there was no false stop in 50 seconds each. Real Wi-Fi can be worse.
+- **Stopping the laptop program** during a game, in the reveal and after paying: it comes back paused, with every confirmed move and one prize.
+- **Secrets.** Two matches that differ only in the hidden answer send every phone exactly the same, to the byte, until the TV shows it. What the TV shows differs for exactly that second. The files that phones can load contain none of the rules' words.
+- **Computer players.** One that sees another answer on the TV makes another move, and up to then does the same. Without seeing the TV, the starter's strategy is right about one time in three, and more than three in four with it. In 24 whole matches they never got stuck.
+
+**Browser failures**
+
+- **The Boss, after a restart,** failed once in the run on `8072cdd`, before the review. This was the test, not the game. While a match is paused, a banner on the phone moves the buttons 89 pixels down. The test tapped just as the banner went, so the tap came too early and nothing was taken. `main` behaves the same. The test then passed 10 of 10 on `main` and here, before any change. It now waits for the banner to go, and every test that uses that step was run again: 9 of 9.
+- **Tap Frenzy** of the original game: Blue gets 0 coins instead of 4. Known, and it comes and goes on `main` as well.
+
+**After Astra's review of `7853144`.** Each case was reproduced first, with a test that failed.
+
+- **A phone could say "Sending…" for ever** if a game refused a move with one of the match's own words, such as `slow_down`. The answer now says whether the refusal is saved, also when it is asked again.
+- **A game with nothing to show (`null`) stopped every computer player,** and hid the buttons on phones. Screens now hear whether they are covered, so empty is something else.
+- **Computer players never got ready in a new room.** They forget everything when their room closes, and still remember through a pause.
+- **A test counted the repeats** of a computer player that hadn't yet seen its own answer. It now looks at what each one says.
+
+**Older tests that changed.** Tests that compare a whole answer or view now name `saved` and `covered`, so they also check which refusals use up a number. The simulated phones in `roundRoom.test.ts` now say that they are there, as real ones do. The step after a restart in the browser tests waits as described. No expected result was relaxed.
+
+**Next.** Astra reviews this, and Steve merges. PR 3, the first real game, needs its own go-ahead.
+
+## Stage 6A · Round engine · Merged
+
+A real minigame can now end a round. The match picks it, runs it, saves it, recovers it after a crash and pays it once. Steve merged this in [PR 22](https://github.com/skotevski/secret-santa-game/pull/22). It changed nothing in play, because no game existed and there were no screens for one.
 
 This is PR 2A of the [plan](plans/stage-6a-minigame-architecture.md#the-pull-requests), built to [this assignment](plans/stage-6a-round-engine.md). Steve authorised it after merging the kit.
 
@@ -66,9 +138,7 @@ It uses the same code as the match. Add `--trio` for the layout with a team of t
 
 **Limits**
 
-- **Keep every game on `draft` until PR 2B.** A `ready` game would be picked, and the match would wait for a Ready button that doesn't exist yet.
 - Only single answers. Dragging and other fast moves come in PR 4.
-- Phones can't send moves yet. The tests hand them to the room directly.
 
 ### Evidence for the round engine
 
@@ -100,8 +170,6 @@ It uses the same code as the match. Add `--trio` for the layout with a team of t
 
 **Older tests that changed.** `odds.test.ts` hands over a list of winners instead of one. `table.ts` can open a match with games. The test that `game:list --seed` was refused now tests what it lists. No expected result was relaxed.
 
-**Next.** Astra reviews this, and Steve merges. PR 2B, the screens and `game:play`, needs its own go-ahead.
-
 ## Stage 6A · Minigame kit · Merged
 
 Anyone can now make a minigame in a folder of its own, without editing a shared file. The [guide](game-kit.md) is all an author needs. The [plan](plans/stage-6a-minigame-architecture.md) has the design, the reasons and the next parts.
@@ -121,19 +189,19 @@ Anyone can now make a minigame in a folder of its own, without editing a shared 
 | Commands | `game:new`, `game:check`, `game:list` |
 | Tests | [`gameKit.test.ts`](../tests/gameKit.test.ts) |
 
-**Computer players.** Steve wants to try each game alone with one phone against them. Astra passed this on. Every game now needs a strategy that tries to win with only what a person could see, and a test that shows it. This runs in the checks today. Playing against them on a phone comes with `game:play` in PR 2B.
+**Computer players.** Steve wants to try each game alone with one phone against them. Astra passed this on. Every game now needs a strategy that tries to win with only what a person could see, and a test that shows it. This runs in the checks, and `game:play` lets people play against them.
 
 **Decisions**
 
 - **Q399 A** is Steve's: [touch first, motion tested separately](board-design.md#stage-6a--q399-to-q403).
-- **Q400 to Q403** came into use with the [round engine](#stage-6a--round-engine--built-awaiting-review).
+- **Q400 to Q403** came into use with the [round engine](#stage-6a--round-engine--merged).
 
 **Also changed**
 
 - **Every build, test run and development server** looks for games first and stops if one has a mistake. So does `npm run typecheck`.
 - **The build stops** if any file from the laptop's side ends up in the files for phones. This covers the whole app, not only minigames.
 
-**Temporary.** A game can take 3 minutes at most. What the two screens are given may change in PR 2B.
+**Temporary.** A game can take 3 minutes at most.
 
 **Not tested.** Real phones, a TV, and two agents working at the same time.
 

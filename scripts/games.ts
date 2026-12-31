@@ -154,8 +154,8 @@ ${games.map(({ fingerprint }, i) => `  { card: card${i}, rules: rules${i}, finge
   put(path.join(out, 'code-version.ts'), `${note.replace('from the folders in src/minigames', 'as the code is built')}export const CODE_VERSION = '${codeVersion(root)}';\n`);
   put(
     path.join(out, 'screen-games.ts'),
-    `${note}import type { ComponentType } from 'react';\nimport type { GameCard, PhoneProps, TvProps } from '../src/minigame-kit/contract';\n${imports('game', 'card')}
-type Load<Props> = () => Promise<{ default: ComponentType<Props> }>;
+    `${note}import type { ComponentType } from 'react';\nimport type { GameCard, PhoneProps, TvProps, WatchProps } from '../src/minigame-kit/contract';\n${imports('game', 'card')}
+type Load<Props> = () => Promise<{ default: ComponentType<Props>; Watch?: ComponentType<WatchProps<any>> }>;
 export const SCREEN_GAMES: { card: GameCard; Phone: Load<PhoneProps<any, any>>; Tv: Load<TvProps<any, any>> }[] = [
 ${games.map(({ card }, i) => `  { card: card${i}, Phone: () => import(${from(card.id, 'Phone')}), Tv: () => import(${from(card.id, 'Tv')}) },\n`).join('')}];\n`,
   );

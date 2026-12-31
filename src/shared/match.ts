@@ -5,8 +5,9 @@ import type { CasinoDoor, CasinoGame } from './casino';
 import type { ChanceDecision } from './chance';
 import type { EncounterDecision } from './encounters';
 import type { Counter, ItemId, ShopId } from './items';
-import type { Outcome as GameOutcome } from '../minigame-kit/contract';
-import type { MatchPublicMinigame, MinigamePhone, MinigameTv } from './minigame';
+import type { Format, Outcome as GameOutcome } from '../minigame-kit/contract';
+import type { MatchPublicMinigame, MinigamePhone, MinigameScreen, MinigameTv } from './minigame';
+import type { MatchPublicPlaytest } from './playtest';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
 
@@ -276,6 +277,9 @@ export type MatchPlayerCommand =
   | { type: 'stopReel'; reelId: string; at: number }
   /** The round's minigame has loaded on this phone, and its player is ready. */
   | { type: 'minigameReady'; round: number; attempt: number }
+  /** Only while trying a minigame: moves to another free seat before it starts, and plays another round after `round`. */
+  | { type: 'takeSeat'; seat: number }
+  | { type: 'playAgain'; round: number }
   | { type: 'endTurn'; turnId: number };
 
 export type MatchHostCommand =
@@ -319,8 +323,11 @@ export type MatchHostCommand =
   | { type: 'skipReveal'; round: number; attempt: number }
   /** Q403 A: ends the round without a result, once the game itself broke in two attempts. */
   | { type: 'voidMinigame'; round: number; attempt: number }
-  /** Moves on from the result of the round's scheduled game without waiting. */
-  | { type: 'finishRound'; round: number };
+  /** Moves on from the result of the round's scheduled game without waiting. While trying a minigame on its own, plays it again. */
+  | { type: 'finishRound'; round: number }
+  /** Only while trying a minigame: begins with the people who are here, and chooses the format of the next round. */
+  | { type: 'startPlaytest' }
+  | { type: 'playtestFormat'; format: Format };
 
 export interface MatchPublicPawn {
   id: number;
@@ -485,6 +492,8 @@ export interface MatchPublicState {
   newStock: number | null;
   /** Set when the match was opened as a test scenario, which ordinary play never is. */
   scenario: string | null;
+  /** Set when the match was opened to try one minigame, which ordinary play never is. */
+  playtest: MatchPublicPlaytest | null;
   /** The real minigame of this round, until it is paid. */
   minigame: MatchPublicMinigame | null;
   /** The scheduled game that ended this round, while its result is up. */
@@ -535,7 +544,8 @@ export interface MatchPrivateState {
 export type MatchSnapshot =
   /** `decisionId` names the pending decision, so the host can hand over that one only. It can't be used to answer. `minigame` is only for the TV. */
   | { kind: 'host'; public: MatchPublicState; host: HostInfo & { decisionId: string | null; minigame: MinigameTv | null } }
-  | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState }
+  /** `tv` is only for computer players: what the TV shows of the minigame right now, as anyone in the room can see. */
+  | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState; tv?: MinigameScreen }
   | { kind: 'guest'; public: MatchPublicState };
 
 // ---------- connection health (never saved, and no effect on the match) ----------
@@ -578,4 +588,8 @@ export const GREYBOX_EV = {
   startCheck: 'greybox_start_check',
   /** Phone to server: a `MotionResult`. */
   motion: 'greybox_motion',
+  /** Phone to server: a `MinigameMove`, answered with a `MoveAnswer` once it is saved. */
+  move: 'greybox_move',
+  /** Phone to server: a sign of life while a minigame runs. */
+  alive: 'greybox_alive',
 } as const;

@@ -247,6 +247,8 @@ export async function crash(game: Greybox): Promise<void> {
   await game.start();
   await expect(game.tv.getByTestId('reconnected')).toHaveText('Every phone is connected.', { timeout: 20_000 });
   await game.tv.getByTestId('resume').click();
+  // The buttons on a phone move up as its banner goes. A tap before that lands where they were.
+  for (const { page } of game.phones) await expect(page.getByTestId('paused')).toBeHidden();
 }
 
 /** Everything this page was ever sent, as text. */

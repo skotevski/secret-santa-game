@@ -1,14 +1,15 @@
-import { checkOutcome, FORMAT_SIZES } from '../minigame-kit/checks';
+import { checkOutcome } from '../minigame-kit/checks';
 import type { Format, GameCard, Outcome } from '../minigame-kit/contract';
 import { SKILLS } from '../shared/betting';
 import { MATCH_RULES, type MatchPublicGame } from '../shared/match';
-import { MINIGAME_RULES, type MatchPublicMinigame, type MinigamePhone, type MinigameStage, type MinigameTv, type MoveAnswer } from '../shared/minigame';
+import { MINIGAME_RULES, type MatchPublicMinigame, type MinigamePhone, type MinigameScreen, type MinigameStage, type MinigameTv, type MoveAnswer } from '../shared/minigame';
 import type { PlayerId } from '../shared/types';
 import { ask, become, GameFault, isDue, newAttempt, runBatch, savedAnswer, startClock, stopClock, viewMoment, type AnyRules, type Attempt, type SavedMove } from './attempt';
 import { rule } from './foundation/errors';
-import { gameStream, pick, pickRepresentative, settleGame, shuffle, type GameSlot } from './foundation/games';
+import { FINALE_PRIZE, GAME_PRIZE, gameStream, pick, pickRepresentative, settleGame, shuffle, type GameSlot } from './foundation/games';
 import { namedStream } from './foundation/streams';
 import { note, type MatchState, type Play } from './play';
+import { fits, personFor } from './playtest';
 
 /**
  * Real minigames at the end of a round: which one, who plays, one attempt from getting ready to the reveal, and paying it
@@ -57,12 +58,8 @@ export function chooseGames(slots: readonly GameSlot[], sizes: readonly number[]
   const used = new Map<string, number>();
   const any = <T>(list: readonly T[]) => pick(list, () => 1, draw);
   return slots.map(({ everyone }, i) => {
-    const people = everyone ? sizes.reduce((a, b) => a + b, 0) : sizes.length;
     const fitting = sorted
-      .map(({ id, formats, players }) => ({
-        id,
-        formats: (everyone ? FOR_EVERYONE : (['onePerTeam'] as const)).filter((f) => formats.includes(f) && [FORMAT_SIZES[f], players ?? FORMAT_SIZES[f]].every(([min, max]) => people >= min && people <= max)),
-      }))
+      .map((card) => ({ id: card.id, formats: (everyone ? FOR_EVERYONE : (['onePerTeam'] as const)).filter((f) => fits(card, f, sizes)) }))
       .filter((g) => g.formats.length);
     if (!fitting.length) return null;
     const last = (id: string) => used.get(id) ?? -1;
@@ -111,7 +108,7 @@ export function openMinigame(s: MatchState, play: Play, { game, format }: GamePi
     team: () => members,
     alliance: () => [mixed.slice(0, cut), mixed.slice(cut)],
     asymmetric: () => [mixed.slice(0, cut), mixed.slice(cut)],
-    onePerTeam: () => members.map((team) => [pickRepresentative(team, attendance, round, draw(1))]),
+    onePerTeam: () => members.map((team) => [personFor(s, team, attendance) ?? pickRepresentative(team, attendance, round, draw(1))]),
   }[format]();
   play.minigame = {
     ...newAttempt(),
@@ -318,7 +315,8 @@ export function closeGame(s: MatchState, play: Play, ended: 'won' | 'none' | 'vo
   play.records.push({ id: `scheduled/${round}`, round, ended, simulated });
   play.minigame = null;
   s.phase = 'scheduledGame';
-  s.endsAt = s.now + MATCH_RULES.gameResultMs;
+  // Trying a game on its own goes on when somebody asks for another round.
+  s.endsAt = s.playtest?.mode === 'direct' ? null : s.now + MATCH_RULES.gameResultMs;
 }
 
 function show(play: Play, mg: Minigame, card: GameCard, players: PlayerId[]): MatchPublicGame {
@@ -387,6 +385,7 @@ export function publicMinigame(s: MatchState, games: readonly MatchGame[]): Matc
     game: { id, title, howTo, seconds },
     format,
     finale: round === s.play!.totalRounds,
+    prize: round === s.play!.totalRounds ? FINALE_PRIZE : GAME_PRIZE,
     stage,
     attempt,
     stretch,
@@ -403,16 +402,16 @@ export function publicMinigame(s: MatchState, games: readonly MatchGame[]): Matc
 }
 
 /** The game's view for one screen. Null while the game stands still, so a pause never gives more time to look. */
-function viewFor(mg: Minigame, { rules }: MatchGame, now: number, covered: boolean, view: (t: number) => unknown): unknown {
-  if (mg.stage !== 'locked' && (mg.stage !== 'live' || covered)) return null;
-  return ask('view', () => structuredClone(view(viewMoment(mg, rules, now)) ?? null));
+function screenFor(mg: Minigame, { rules }: MatchGame, now: number, covered: boolean, view: (t: number) => unknown): MinigameScreen {
+  if (mg.stage !== 'locked' && (mg.stage !== 'live' || covered)) return { covered: true, view: null };
+  return { covered: false, view: ask('view', () => structuredClone(view(viewMoment(mg, rules, now)) ?? null)) };
 }
 
 export function tvMinigame(s: MatchState, games: readonly MatchGame[], now: number, notSaving: boolean): MinigameTv | null {
   const mg = s.play?.minigame;
   if (!mg) return null;
   const game = gameOf(games, mg);
-  return { view: viewFor(mg, game, now, notSaving, (t) => game.rules.tvView(mg.state, t)), result: mg.outcome && structuredClone(mg.outcome), notSaving };
+  return { ...screenFor(mg, game, now, notSaving, (t) => game.rules.tvView(mg.state, t)), result: mg.outcome && structuredClone(mg.outcome), notSaving };
 }
 
 export function phoneMinigame(s: MatchState, games: readonly MatchGame[], now: number, covered: boolean, playerId: PlayerId): MinigamePhone | null {
@@ -421,7 +420,7 @@ export function phoneMinigame(s: MatchState, games: readonly MatchGame[], now: n
   const game = gameOf(games, mg);
   const playing = playersOf(mg).includes(playerId) && !mg.out.includes(playerId);
   const view = (t: number) => (playing ? game.rules.phoneView(mg.state, playerId, t) : game.rules.watchView?.(mg.state, t));
-  return { playing, last: mg.last[playerId] ?? 0, view: viewFor(mg, game, now, covered, view) };
+  return { playing, last: mg.last[playerId] ?? 0, ...screenFor(mg, game, now, covered, view) };
 }
 
 /** Lines for the log on the laptop. An error's own message could hold an answer, so only the places in the code are named. */

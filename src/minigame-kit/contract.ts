@@ -2,7 +2,7 @@ import type { SKILLS } from '../shared/betting';
 
 /**
  * What a game and the match agree on. Types only, so any file of a game may use them. The guide is
- * docs/game-kit.md. Nothing in a match uses this yet: Stage 6A connects it in PR 2A and 2B.
+ * docs/game-kit.md.
  */
 
 /** Lives in game.ts. Phones may get all of it, so it never holds a secret. */
@@ -79,20 +79,32 @@ export interface GameRules<State, Tv, Phone, Details> {
   outcome(state: State): Outcome<Details>;
 }
 
-/** What Phone.tsx is given. PR 2B connects it to real phones and may add to it. */
-export interface PhoneProps<View, Details = unknown> {
-  view: View;
+/**
+ * What Phone.tsx is given, for somebody who plays. It is on the screen while the game is live, and again once the result is
+ * paid. In between, and in every pause, the match covers it. So check `result` first: from then on there is no `view`.
+ */
+export type PhoneProps<View, Details = unknown> = {
   me: string;
-  /** For one final answer or ten finger positions a second alike. */
+  /** Hands in a move. The match numbers it, sends it again if it gets lost, and says on the phone whether it counted. */
   send(data: unknown): void;
+  /** A move is on its way and hasn't been answered. A game with one final answer can switch its buttons off. */
+  sending: boolean;
   /** Milliseconds since GO, by the shared clock. */
   time(): number;
   name(player: string): string;
-  /** Null until the result is up. */
-  result: Outcome<Details> | null;
+} & ({ view: View; result: null } | { view: null; result: Outcome<Details> });
+
+/**
+ * Phone.tsx may also export a `Watch` screen, for everyone who doesn't play this round. It gets what `watchView` returns.
+ * Without one, their phones show who plays and how much time is left.
+ */
+export interface WatchProps<View> {
+  view: View;
+  time(): number;
+  name(player: string): string;
 }
 
-/** What Tv.tsx is given. PR 2B connects it to the real TV and may add to it. */
+/** What Tv.tsx is given. `result` is null until the reveal, and `view` is always there. */
 export interface TvProps<View, Details = unknown> {
   view: View;
   time(): number;

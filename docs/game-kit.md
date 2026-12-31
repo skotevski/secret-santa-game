@@ -2,7 +2,7 @@
 
 You make one folder. The kit finds it, tests it and keeps its secrets on the laptop. You don't edit any other file, so several people or agents can make different games at the same time.
 
-**What works today:** making a game, checking it, and listing what a match would play. The match can run a game on the laptop, but only tests use that so far. **Not yet:** playing it on phones. [What comes later](#what-comes-later) says when.
+**What works today:** making a game, checking it, and [playing it on real phones](#play-it) alone or with others, by itself or inside a match. **Not yet:** dragging and other fast moves, and practice rounds. [What comes later](#what-comes-later) says when.
 
 This is for the new board. The older [prototype kit](minigame-kit.md) is for the original game.
 
@@ -20,19 +20,59 @@ npm run game:new -- parcel-recall "Parcel Recall"
 npm run game:check -- parcel-recall
 ```
 
-The second command makes a small finished game with three doors and one prize. The third checks it, and passes straight away. Now change it into yours, one file at a time, and check again.
+```sh
+npm run game:play -- parcel-recall --players 4 --bots 3
+```
+
+The second command makes a small finished game with three doors and one prize. The third checks it, and passes straight away. The fourth lets you play it on your phone. Now change it into yours, one file at a time, and check and play it again.
 
 | Command | What it does |
 | --- | --- |
 | `npm run game:new -- <id> "<Title>"` | Makes `src/minigames/<id>/`. Refuses if the folder exists. |
 | `npm run game:check -- <id>` | Every check for one game. Without an id, for all of them. |
 | `npm run game:check -- <id> --since <commit>` | Also fails if anything outside your folder has changed since that commit |
+| `npm run game:play -- <id>` | Builds it and lets you [play it on phones](#play-it) |
 | `npm run game:list` | Every game with its status, rules number, fingerprint and formats |
 | `npm run --silent game:list -- --seed 4242 --players 4 --rounds 10` | What a match with this seed would play in each round. The same every time. |
 
 **About the last one.** Only games with `status: 'ready'` are picked. Rounds that none of them fits say `simulated`. Seven people play in teams of 2+2+2+1 and nine in 2+2+2+2+1. Add `--trio` for 3+2+2 or 3+2+2+2. Players go from 3 to 10, rounds from 1 to 100.
 
 If a development server is running, restart it after adding or deleting a game.
+
+## Play it
+
+```sh
+npm run game:play -- parcel-recall --players 4 --bots 3
+```
+
+1. Open the TV link from the terminal on the laptop.
+2. Scan the code with your phone, in the same Wi-Fi. Or type the address under it.
+3. Enter a name, pick a seat, and press **Start** on the laptop. Computer players take the other seats.
+4. Press **I'm ready**, play, and see the result. **Play again** is on the phone and on the TV. Nobody has to scan again.
+
+Ctrl+C stops it. After you change the game, stop it and run the command again.
+
+| Option | What it does |
+| --- | --- |
+| `--players 4` | Everyone, computer players included: 3 to 10 |
+| `--bots 3` | How many of them are computer players. Without it, all but one. `--bots 0` is for people only. |
+| `--format onePerTeam` | Begins with this format. You can change it on the TV, before the start and after each round. |
+| `--trio` | 7 or 9 players: one team of three instead of someone on their own |
+| `--in-match` | A short match on the board. Your game comes at the end of round 1, and then the board goes on. |
+| `--port 4102` | Another port. Give every game you play at the same time its own. |
+| `--fresh` | Starts over instead of going on with the last game on this port |
+| `--seed 7` | The same chance again, for the game and the computer players |
+| `--address <ip>` | If phones can't reach the address that was picked |
+
+- **Seats.** `--players 4 --bots 2` has seats for two people, who each scan the code. They may sit in one team or in two.
+- **One per team.** A person always plays before a computer player. Two people in one team take turns. Everyone else watches. The TV shows who plays before the start.
+- **Several at once.** Each game has its own port, saves and phones. A second start on a port in use stops with a message, and the first game goes on.
+- **Going on later.** The same command opens the last game again, paused. Press **Continue**. Phones come back by themselves if their page is still open. If you changed the rules, or use other options, it starts a new one and keeps the old save.
+- **Saves** are in `.data-minigame/<id>-<port>/`. You can delete that folder when the game isn't running.
+- **Computer players** connect like phones. They get ready, play and come along to the next round. They get their own phone's screen and what the TV shows, and nothing else. After a restart in the middle of a game, they have forgotten what they saw.
+- **It can stay a draft.** No other match picks it.
+
+**On a new laptop:** install [Node.js](https://nodejs.org) 22.12 or newer, get the project, and run `npm ci` in its folder once. That needs the internet. Playing doesn't. If macOS asks whether Node may accept incoming connections, allow it.
 
 ## What goes where
 
@@ -60,7 +100,7 @@ The rules are in `server.ts`. Every function gets the state and returns somethin
 | Function | What it does |
 | --- | --- |
 | `setup` | Gets the sides and `draw`, and returns the first state |
-| `input` | Someone did something on their phone. Return a new state, or `{ refused: 'too_early' }`. Phones can send anything, so check all of it. |
+| `input` | Someone did something on their phone. Return a new state, or `{ refused: 'too_early' }`. Phones can send anything, so check all of it. Any short code will do: the phone says that the game didn't take it. Only `too_late`, `after_end`, `invalid_time` and `was_away` have a text of their own, about time. |
 | `nextAt`, `advance` | When something happens by itself: the next moment, and what happens then. Return `null` if nothing is due. |
 | `away` | The host went on without a player, or they came back. Don't wait for them, and never take back what they did. |
 | `finished` | True once nothing more can happen |
@@ -78,6 +118,24 @@ The exact types, with a note on each, are in [`contract.ts`](../src/minigame-kit
 **Formats:** `individual`, `team`, `alliance` (two mixed sides), `asymmetric` (one against the rest) and `onePerTeam`. The first four have 3 to 10 players, the last 2 to 5. Add `players: [4, 8]` if your game needs fewer or more people than that.
 
 **After a restart,** `restart: 'same'` repeats the same conditions. Choose `'fresh'` if the first attempt gave answers away. `setup` then has to use `draw`.
+
+## How the screens work
+
+`Phone.tsx` is on the phone of everyone who plays, and `Tv.tsx` on the TV. The match does the rest: Ready, the countdown, the time left, pauses, and whether a move counted.
+
+| Phone | |
+| --- | --- |
+| `view` | What `phoneView` returned, which may be `null` if phones have nothing to show. Always `null` once there is a result. |
+| `result` | `null` until the prize is paid, then what `outcome` returned. **Check this first.** |
+| `send(data)` | Hands in a move. It is sent again if it gets lost, and counts once. |
+| `sending` | A move is on its way. With one final answer, switch the buttons off meanwhile. |
+| `me`, `name(id)`, `time()` | This player, anyone's name, and milliseconds since GO |
+
+- **The TV** gets `view`, `result`, `name` and `time`. The result comes in the five-second reveal, and `view` stays.
+- **A screen is taken away in every pause** and comes back afterwards. So keep nothing important only in React state. Whatever counts belongs into the rules.
+- **Those who watch** see who plays and how much time is left. If they should see more, also export `Watch` from `Phone.tsx`. It gets what `watchView` returns.
+- **If a screen breaks,** the match goes on around it. On a phone, the player can try again. On the TV, the match pauses, and the host decides.
+- **Phones can be 320 pixels wide.** Buttons need at least 44 by 44.
 
 ## Secrets
 
@@ -99,7 +157,7 @@ The kit can't find a secret that you don't list. Whoever reviews the game compar
 
 ## Computer players
 
-Steve wants to try every game alone, with one phone, against computer players that really try to win. So `bots.ts` holds a strategy, not random taps. The same one will play in the checks and, from PR 2B, against people.
+Steve wants to try every game alone, with one phone, against computer players that really try to win. So `bots.ts` holds a strategy, not random taps. The same one plays in the checks and against people.
 
 ```ts
 const bot: Bot<PhoneView, TvView> = ({ draw }) => {
@@ -182,18 +240,18 @@ Even tidying up the rules changes it. That is on purpose. Raise `rules` as well 
 - [ ] Every secret has a `secret` test, and the README lists them
 - [ ] The computer players try to win, and the README says what one person can try alone against them
 - [ ] It can be played by touch, without sound, without relying on colour, and with reduced motion
-- [ ] The README says what is untested. Today that includes real phones.
-- [ ] `status` stays `'draft'` until people have played it on phones. Before PR 2B, a `ready` game would leave a match waiting for screens that don't exist.
+- [ ] You have played it with `game:play`, by itself and with `--in-match`
+- [ ] The README says what is untested, and which phones you tried
+- [ ] `status` stays `'draft'` until people have played it on phones. Every new match may pick a `ready` game.
 
 ## What comes later
 
 | When | What |
 | --- | --- |
-| **PR 2B** | `npm run game:play` on real phones and a TV. One person picks a seat, scans once, plays against computer players, sees the result and plays again. Several people can play too. What `Phone.tsx` and `Tv.tsx` are given may still change then. |
 | **PR 4** | Continuous moves, such as dragging. The rules can already take them. |
 | **PR 6** | Practice rounds. `setup` already gets `practice`, but no match uses it. |
 
-- **Don't use the development server for real play.** It gives any phone the source files, rules included. The built game doesn't.
+- **Don't use the development server for real play.** It gives any phone the source files, rules included. `game:play` always builds the game first.
 - **One game can take 3 minutes at most.** That is a trial value.
 
 The reasons for all this are in the [Stage 6A plan](plans/stage-6a-minigame-architecture.md).

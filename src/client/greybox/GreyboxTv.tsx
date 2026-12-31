@@ -15,6 +15,7 @@ import {
   type MatchPublicState,
   type MotionResult,
 } from '../../shared/match';
+import type { MinigameTv } from '../../shared/minigame';
 import { LEVER_NAMES, STOP_NAMES } from '../../shared/board';
 import { ITEM_RULES } from '../../shared/items';
 import type { TurnEvent } from '../../shared/turnEvents';
@@ -33,6 +34,8 @@ import { Board } from './board/Board';
 import { sceneOf, shownItems, shownPawn, shownPrices, shownTotals, type Playback } from './board/playback';
 import { casinoHeadline } from './Casino';
 import { encounterHeadline } from './Encounters';
+import { PaidResult, TvMinigame } from './Minigame';
+import { PlaytestLobby, PlaytestResult } from './Playtest';
 import { TvMoments } from './TvMoments';
 import { chanceHeadline, useMatchClock } from './Wheels';
 import { contestText, decisionWords, itemName, leftText, liveText, pawnEffects, pawnName, signless, skillText } from './words';
@@ -89,12 +92,17 @@ export function GreyboxTv() {
         <b>Room {s.roomCode}</b>
         {s.round > 0 && (
           <span className="gb-round" data-testid="round">
-            Round {s.round} of {s.totalRounds}
+            Round {s.round}{s.playtest?.mode !== 'direct' && ` of ${s.totalRounds}`}
           </span>
         )}
         {s.scenario && (
           <span className="gb-simulated" data-testid="scenario">
             Test: {s.scenario}
+          </span>
+        )}
+        {s.playtest && (
+          <span className="gb-simulated" data-testid="playtest-label">
+            Trying out: {s.playtest.title}
           </span>
         )}
         <span className="gb-gap" />
@@ -117,15 +125,21 @@ export function GreyboxTv() {
           {error}
         </div>
       )}
-      <Phase view={view} host={host} health={health} check={() => getSocket()?.emit(GREYBOX_EV.startCheck)} />
+      <Phase view={view} online={status === 'connected'} host={host} health={health} check={() => getSocket()?.emit(GREYBOX_EV.startCheck)} />
       {s.paused && s.pauseReason !== 'hostDisconnected' && <PausedCard {...view} />}
     </div>
   );
 }
 
-function Phase({ view, host, health, check }: { view: View; host: HostInfo; health: HealthReport; check: () => void }) {
+function Phase({ view, online, host, health, check }: { view: View; online: boolean; host: HostInfo & { minigame: MinigameTv | null }; health: HealthReport; check: () => void }) {
+  const clock = useMatchClock(view.s, view.getSocket);
   switch (view.s.phase) {
+    case 'contest':
+      return <TvMinigame {...view} tv={host.minigame} online={online} clock={clock} />;
+    case 'scheduledGame':
+      return view.s.playtest?.mode === 'direct' ? <PlaytestResult {...view} /> : <Playing {...view} />;
     case 'lobby':
+      if (view.s.playtest) return <PlaytestLobby {...view} host={host} />;
       return <Lobby {...view} host={host} health={health} check={check} />;
     case 'draw':
       return <Draw {...view} />;
@@ -807,9 +821,15 @@ function headline(s: MatchPublicState, { event, progress }: Playback): string {
   return choice ? (chanceHeadline(s, choice) ?? encounterHeadline(s, choice) ?? casinoHeadline(s, choice)) : '';
 }
 
-/** The game that ended the round. A made-up result says so. The real result screen comes with PR 2B. */
+/** The game that ended the round. A made-up result says so. */
 function GameResult({ s }: { s: MatchPublicState }) {
   const game = s.game!;
+  if (!game.simulated)
+    return (
+      <section className="gb-card gb-game" data-testid="game-result">
+        <PaidResult s={s} />
+      </section>
+    );
   return (
     <section className="gb-card gb-game" data-testid="game-result">
       {game.simulated && <p className="gb-simulated">Simulated result. No minigame was played.</p>}
@@ -817,8 +837,6 @@ function GameResult({ s }: { s: MatchPublicState }) {
       <p>
         {game.everyone ? 'Everyone plays.' : `One player from each team: ${joinNames(game.players.map((id) => nameOf(s, id)))}.`} {skillText(game)}.
       </p>
-      {game.ended === 'none' && <p>Nobody won this game.</p>}
-      {game.ended === 'void' && <p>This game broke, so the round doesn’t count.</p>}
       <ul>
         {game.teams.map((t) => (
           <li key={t}>
@@ -836,8 +854,7 @@ function GameResult({ s }: { s: MatchPublicState }) {
  * would refuse, or tell the room what a team is deciding in private.
  */
 function MissingAlert({ s, run, disabled, decisionId }: View) {
-  // What the host can do while a minigame waits comes with its screens, in PR 2B.
-  if (!s.recovery.length || s.paused || s.phase === 'contest') return null;
+  if (!s.recovery.length || s.paused) return null;
   if (s.betting || s.auction) {
     const { auction } = s;
     const missing = s.recovery.map((r) => r.playerId);
@@ -900,7 +917,7 @@ function PausedCard({ s, run, disabled }: View) {
   const missing = s.players.filter((p) => !p.connected);
   const where = s.turn
     ? `Round ${s.round}, ${nameOf(s, s.turn.activePlayerId)}'s turn${s.choice ? `, ${decisionWords(s.choice).doing}` : s.betting ? (s.betting.bets ? ', bets are closed' : ', bets are open') : s.auction ? ', bids are open' : ''}`
-    : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order' }[s.phase as string] ?? `End of round ${s.round}`;
+    : { draw: `Team draw, ${s.draw?.spins} of ${s.players.length} placed`, intro: 'Introduction', opening: 'Opening rolls', order: 'Turn order', contest: `Round ${s.round}, ${s.minigame?.game.title}` }[s.phase as string] ?? `End of round ${s.round}`;
   return (
     <div className="gb-overlay" data-testid="paused">
       <div className="gb-card">
@@ -911,7 +928,7 @@ function PausedCard({ s, run, disabled }: View) {
           <b>{where}.</b>
         </p>
         <p data-testid="reconnected">
-          {missing.length ? `Still disconnected: ${joinNames(missing.map((p) => p.name))}. You can continue without them.` : 'Every phone is connected.'}
+          {missing.length ? `Still disconnected: ${joinNames(missing.map((p) => p.name))}. ${s.phase === 'contest' ? 'The game waits for whoever plays in it.' : 'You can continue without them.'}` : 'Every phone is connected.'}
         </p>
         <button className="btn primary wide" disabled={disabled} onClick={() => run({ type: 'resume' })} data-testid="resume">
           Continue

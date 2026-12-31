@@ -17,6 +17,8 @@ import { ownPart, PhoneAuction } from './Boss';
 import { shownItems, shownPrices, shownTotals, usePlayback, type Playback } from './board/playback';
 import { RunningEvents } from './Fortunes';
 import { introCards, isOnline, joinNames, matchError, nameOf, OpeningDie, TeamMark, useMatchConnection } from './parts';
+import { PhoneMinigame } from './Minigame';
+import { SeatPicker } from './Playtest';
 import { MotionCheck, QUALITY_TEXT, useProbe } from './PhoneCheck';
 import { Bags, ForMate, Sending, Shops, UsableItems, UseItem } from './PhoneItems';
 import { StopReel, useMatchClock } from './Wheels';
@@ -30,6 +32,7 @@ export function GreyboxPhone({ room }: { room: string }) {
     token: tokenRef.current ?? undefined,
   }));
   const quality = useProbe(getSocket);
+  const [seat, setSeat] = useState<number | null>(null);
 
   // The host removed this seat while the phone was away: forget it, so the person can join again.
   useEffect(() => {
@@ -64,21 +67,27 @@ export function GreyboxPhone({ room }: { room: string }) {
   const s = snapshot.public;
   if (snapshot.kind !== 'player') {
     if (s.phase === 'draw') return <EndedScreen title="Teams are being drawn">Ask the host to undo the draw if you want to play. This page will update.</EndedScreen>;
-    if (s.phase !== 'lobby') return <EndedScreen title="Match in progress">Already playing? Open the page in the same browser you joined with.</EndedScreen>;
+    if (s.phase !== 'lobby') return <EndedScreen title={s.playtest ? 'The game has started' : 'Match in progress'}>Already playing? Open the page in the same browser you joined with.</EndedScreen>;
+    const { playtest } = s;
+    if (playtest && s.players.length >= playtest.players - playtest.bots) return <EndedScreen title="Every seat is taken">The other seats are for computer players. The host can remove somebody on the TV. This page will update.</EndedScreen>;
+    // The first free one, until this person picks another. Someone else may take it in the meantime.
+    const chosen = playtest && (seat !== null && playtest.seats[seat - 1] === null ? seat : playtest.seats.indexOf(null) + 1);
     return (
       <NameForm
-        title="Join the game"
+        title={playtest ? playtest.title : 'Join the game'}
         button="Join"
         max={MATCH_RULES.maxNameLength}
         disabled={status !== 'connected'}
         onSave={async (name) => {
-          const res = await emitJoin(name);
+          const res = await emitJoin(name, chosen ?? undefined);
           if (!res.ok || !res.token) return matchError(res.error ?? 'unknown');
           tokenRef.current = res.token;
           safeSet(tokenKey(room), res.token);
           return null;
         }}
-      />
+      >
+        {playtest && <SeatPicker s={s} seat={chosen} disabled={status !== 'connected'} onPick={setSeat} />}
+      </NameForm>
     );
   }
   return <Player s={s} me={snapshot.me} status={status} quality={quality} send={send} getSocket={getSocket} />;
@@ -92,6 +101,7 @@ function NameForm({
   disabled,
   initial = '',
   onSave,
+  children,
 }: {
   title: string;
   button: string;
@@ -99,6 +109,7 @@ function NameForm({
   disabled: boolean;
   initial?: string;
   onSave: (name: string) => Promise<string | null>;
+  children?: ReactNode;
 }) {
   const [name, setName] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +128,7 @@ function NameForm({
     >
       <h1>{title}</h1>
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" aria-label="Name" maxLength={max} autoComplete="off" data-testid="name-input" />
+      {children}
       <button className="btn primary wide" disabled={busy || disabled || !name.trim()} data-testid="name-save">
         {button}
       </button>
@@ -197,7 +209,7 @@ function Player({
   const open = me.usable.some((u) => u.uid === using) ? using : null;
 
   // Sound and vibration the moment this phone is needed.
-  const needed = can('roll') ? `roll${turn!.turnId}${turn!.again ? '/extra' : ''}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
+  const needed = can('minigameReady') ? `game${s.minigame!.round}/${s.minigame!.attempt}` : can('roll') ? `roll${turn!.turnId}${turn!.again ? '/extra' : ''}` : can('openingRoll') ? `open${me.openingDie}` : can('stopReel') ? me.choice!.id : can('bid') ? me.auction!.id : can('answer') ? me.choice!.id.split('/').slice(0, 3).join('/') : can('bet') || can('cancelBet') ? me.bet!.id : null;
   const alerted = useRef(needed);
   useEffect(() => {
     if (needed && needed !== alerted.current) {
@@ -227,6 +239,8 @@ function Player({
     </button>
   );
 
+  // It stays in one place from getting ready to the result, so that its screen loads only once.
+  const realGame = s.phase === 'contest' || (s.phase === 'scheduledGame' && !!s.game && !s.game.simulated);
   const body = (): ReactNode => {
     if (me.sending && me.choice?.kind !== 'transfer') return <Sending s={s} me={me} disabled={disabled} act={act} />;
     if (me.choice?.kind === 'transfer') {
@@ -246,6 +260,15 @@ function Player({
     }
     switch (s.phase) {
       case 'lobby':
+        if (s.playtest)
+          return (
+            <>
+              <p className="big">You're in!</p>
+              <p className="muted">Press Start on the laptop once everyone is here.</p>
+              <SeatPicker s={s} mine={me.playerId} seat={s.playtest.seats.indexOf(me.playerId) + 1} disabled={disabled} onPick={(seat) => void act({ type: 'takeSeat', seat })} />
+              <Rename label="Change my name" current={me.name} disabled={disabled} onSave={(name) => save({ type: 'rename', name })} testId="rename" />
+            </>
+          );
         return (
           <>
             <p className="big">You're in!</p>
@@ -356,7 +379,10 @@ function Player({
             </>
           );
         return <Waiting s={s} me={me} text={`${nameOf(s, turn!.activePlayerId)} is done.`} />;
+      case 'contest':
+        return null;
       case 'scheduledGame':
+        if (realGame) return null;
         return <Waiting s={s} me={me} text={gameText(s, me)} />;
       case 'finished': {
         const place = 1 + s.teams.filter((x) => x.stars > team!.stars || (x.stars === team!.stars && x.coins > team!.coins)).length;
@@ -396,13 +422,13 @@ function Player({
           <StatusPill status={status} />
         )}
       </header>
-      {team && s.round > 0 && (
+      {team && s.round > 0 && !(realGame && s.phase === 'contest') && (
         <div className="phone-stats" data-testid="my-stats">
           <span>
             ★ {totals!.stars} · {signless(totals!.coins)} coins
           </span>
           <span>
-            Round {s.round}/{s.totalRounds}
+            Round {s.round}{s.playtest?.mode !== 'direct' && `/${s.totalRounds}`}
           </span>
         </div>
       )}
@@ -412,13 +438,16 @@ function Player({
           {s.pauseReason === 'hostDisconnected' ? 'Waiting for the TV to reconnect…' : s.pauseReason === 'recovered' ? 'The game was restored. Waiting for the host to continue.' : s.pauseReason === 'saveFailed' ? 'The game couldn’t be saved for a moment. Waiting for the host to continue.' : 'Paused by the host'}
         </div>
       )}
-      <main className="phone-body center">{body()}</main>
+      <main className="phone-body center">
+        {realGame && <PhoneMinigame s={s} me={me} online={online} disabled={disabled} clock={clock} getSocket={getSocket} act={act} />}
+        {body()}
+      </main>
       {error && (
         <p className="error" data-testid="error">
           {error}
         </p>
       )}
-      {s.round > 0 && s.phase !== 'finished' && (
+      {s.round > 0 && s.phase !== 'finished' && s.phase !== 'contest' && s.playtest?.mode !== 'direct' && (
         <>
           <PhoneBoard s={s} me={me} scene={play.scene} getSocket={getSocket} />
           <Bags s={s} me={me} play={play} disabled={disabled} act={act} />
@@ -442,11 +471,11 @@ const spaceName = (space: SpaceId, board: BoardState) => {
   return space === START ? 'Start' : `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name} space`;
 };
 
+/** Only for a made-up result. A real one has its own screen. */
 function gameText(s: MatchPublicState, me: MatchPrivateState): string {
   const game = s.game!;
-  if (!game.teams.length) return game.ended === 'void' ? 'This game broke, so the round doesn’t count.' : 'Nobody won this game.';
   const won = game.teams.includes(me.team!);
-  return won ? `Your team won ${game.coins} coins!${game.simulated ? ' (Simulated game)' : ''}` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the ${game.simulated ? 'simulated ' : ''}game.`;
+  return won ? `Your team won ${game.coins} coins! (Simulated game)` : `${joinNames(game.teams.map((t) => s.teams[t].name))} won the simulated game.`;
 }
 
 function Waiting({ s, me, text, more = [] }: { s: MatchPublicState; me: MatchPrivateState; text: string; more?: (string | null)[] }) {

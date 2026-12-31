@@ -20,8 +20,8 @@ export interface RememberedGames {
 
 const KIT = 1;
 
-export function rememberGames(all: readonly MatchGame[], { code = 'unknown', exclude = [] }: { code?: string; exclude?: readonly string[] } = {}): RememberedGames {
-  const usable = all.filter(({ card }) => card.status === 'ready' && card.kit === KIT && card.controls.every((c) => c === 'touch'));
+export function rememberGames(all: readonly MatchGame[], { code = 'unknown', exclude = [], only }: { code?: string; exclude?: readonly string[]; /** Trying this one game, which may be a draft. */ only?: string } = {}): RememberedGames {
+  const usable = all.filter(({ card }) => (only === undefined ? card.status === 'ready' : card.id === only) && card.kit === KIT && card.controls.every((c) => c === 'touch'));
   return {
     code,
     games: sortGames(usable.filter(({ card }) => !exclude.includes(card.id)).map(({ card, fingerprint }) => {

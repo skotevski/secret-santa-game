@@ -21,6 +21,9 @@ export const MINIGAME_RULES = {
   saveMs: 1_000,
   /** The host may end the round without a result after this many attempts in which the game itself broke (Q403 A). */
   failuresToVoid: 2,
+  /** How often a phone in a running minigame says that it is still there, and how long without that counts as gone. */
+  aliveMs: 250,
+  silentMs: 1_000,
 };
 
 /**
@@ -37,10 +40,11 @@ export interface MinigameMove {
 }
 
 /**
- * What a phone hears once its move is saved, or at once if it can't count. `send` is the number that is missing. The
- * refusals `too_late`, `invalid_time`, `after_end`, `was_away` and the game's own use up the number. Every other one leaves it free.
+ * What a phone hears once its move is saved, or at once if it can't count. `send` is the number that is missing.
+ * With `saved`, the refusal itself is saved: it uses up the number and never changes. Those are `too_late`, `invalid_time`,
+ * `after_end`, `was_away` and the game's own, which can be any word. Without it, the number is still free.
  */
-export type MoveAnswer = { ok: true; n: number } | { ok: false; n: number; error: string; send?: number };
+export type MoveAnswer = { ok: true; n: number } | { ok: false; n: number; error: string; send?: number; saved?: true };
 
 export type MinigameStage =
   /** Everyone who plays gets ready. No clock runs. */
@@ -59,6 +63,8 @@ export interface MatchPublicMinigame {
   game: { id: string; title: string; howTo: string[]; seconds: number };
   format: Format;
   finale: boolean;
+  /** What each winning team gets, once however many of its players won. */
+  prize: number;
   stage: MinigameStage;
   attempt: number;
   stretch: number;
@@ -78,8 +84,10 @@ export interface MatchPublicMinigame {
   mayVoid: boolean;
 }
 
-/** What the game shows on one screen. Null while it is covered. */
+/** What the game shows on one screen. */
 export interface MinigameScreen {
+  /** Nobody may see anything of the game now, so `view` is null. A game can also have nothing to say, which is null as well. */
+  covered: boolean;
   view: unknown;
 }
 export interface MinigamePhone extends MinigameScreen {

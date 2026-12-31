@@ -88,11 +88,17 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 > - Dragging, as in Ribbon Run, needs PR 4. Until then `game:play` can only run games with single answers.
 > - Computer players can't talk. Games that need it still need a second person.
 
-> **Update: PR 2A, the round engine, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/22), to [this assignment](stage-6a-round-engine.md). Steve approved Q402 A with it. The [handoff](../handoff.md#stage-6a--round-engine--built-awaiting-review) has the outcome. Built differently from the plan:
+> **Update: PR 2A, the round engine, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/22), to [this assignment](stage-6a-round-engine.md). Steve approved Q402 A with it. The [handoff](../handoff.md#stage-6a--round-engine--merged) has the outcome. Built differently from the plan:
 >
 > - **A move that is sent again** also waits for the end of its millisecond. Otherwise its answer could depend on when the first one was saved.
 > - **Left-out players stay in `sides`,** and the game hears of them through `away` at GO. The match removes their score.
 > - **Saves that can't be opened** move to a folder of their own, so older versions of the game leave them alone too.
+
+> **Update: PR 2B, the screens and `game:play`, is built** in [its own pull request](https://github.com/skotevski/secret-santa-game/pull/23), to [this assignment](stage-6a-minigame-screens.md). The [handoff](../handoff.md#stage-6a--minigame-screens-and-gameplay--built-awaiting-review) has the outcome. Built differently from the plan:
+>
+> - **`game:play` starts a small server program of its own,** so the ordinary one has no way to force a game or a seat.
+> - **Two people in one team take turns** in a game with one player per team. The plan only covered one person.
+> - **Phones also hear whether a move is still on its way** (`sending`), and `view` is null once there is a result.
 
 ## The short version
 
@@ -109,7 +115,7 @@ Post fresh top-level comments with the full head SHA and triggering link in para
 1. **Create it.** `npm run game:new -- parcel-recall "Parcel Recall"` makes a small working game in its own folder. It starts as a draft, so it can't turn up in a match.
 2. **Change it.** Write what happens in `server.ts`, and the two screens in `Phone.tsx` and `Tv.tsx`.
 3. **Check it.** `npm run game:check -- parcel-recall` plays it hundreds of times with pretend players and lists what is wrong.
-4. **Play it** (from PR 2B). `npm run game:play -- parcel-recall --players 4 --bots 3` opens the TV page with a QR code. Scan it with one phone, and bots fill the other seats. There is no board round to play first.
+4. **Play it.** `npm run game:play -- parcel-recall --players 4 --bots 3` opens the TV page with a QR code. Scan it with one phone, and bots fill the other seats. There is no board round to play first.
 5. **Hand it in.** Set `status: 'ready'` and open a PR that contains only that folder. Once merged, new matches can pick it.
 
 ## What a game author writes
@@ -523,7 +529,7 @@ If you need something the kit doesn't have, stop and write down what and why.
 | `npm run game:new -- parcel-recall "Parcel Recall"` | Lists the new files, all in one folder |
 | `npm run game:check -- parcel-recall` | Imports, types, your tests, the shared tests and secrets each say `ok` with a count |
 | `npm run game:list` | Your game, its formats and its fingerprint |
-| `npm run game:play -- parcel-recall --players 4 --bots 3 --port 4101` | TV link, QR code, and a game with one real phone (from PR 2B) |
+| `npm run game:play -- parcel-recall --players 4 --bots 3 --port 4101` | TV link, QR code, and a game with one real phone |
 | `git diff --name-only <kit commit>...HEAD` | Only `src/minigames/parcel-recall/` |
 
 **Before handing in**
