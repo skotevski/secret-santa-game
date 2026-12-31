@@ -385,7 +385,7 @@ npm run board:play -- --players 8 --bots 7 --rounds 10 --speed fast --port 4201
 | A team of three at seven or nine players | `--trio` |
 | A longer match | `--rounds 40`, up to 100 |
 | Computer players that take their time, or none at all | `--speed realistic` or `--speed instant`. Animations, timers and minigames stay as they are |
-| Parcel Recall, which is still a draft | `--game parcel-recall`. It comes in every round for everyone, in this test only. The TV lists those rounds |
+| Parcel Recall, which is still a draft | `--game parcel-recall`. It comes in every round for everyone, in this test only. The TV lists those rounds before the opening dice, and then says when the next one is |
 | The same dice again | `--seed 7`. It repeats exactly only if everybody presses the same at the same moment |
 | Two matches at once | Another `--port` for each |
 

@@ -102,7 +102,7 @@ export function GreyboxTv() {
         )}
         {s.playtest && (
           <span className="gb-simulated" data-testid="playtest-label">
-            {playtestLabel(s.playtest)}
+            {playtestLabel(s.playtest, s.round)}
           </span>
         )}
         <span className="gb-gap" />
@@ -527,14 +527,9 @@ function Intro({ s, run, disabled }: View) {
     <main className="gb-intro">
       <section className="gb-card">
         <Board scene={sceneOf(s)} teams={s.teams} doubled={s.doubled} active={null} />
+        {s.playtest?.board && <p data-testid="board-text">{boardText(s.playtest)}</p>}
       </section>
       <section className="gb-intro-cards">
-        {s.playtest?.board && (
-          <div className="gb-card" data-testid="board-text">
-            <h3>Board test</h3>
-            <p>{boardText(s.playtest)}</p>
-          </div>
-        )}
         {introCards(s).map((c) => (
           <div key={c.title} className="gb-card" data-testid="intro-card">
             <h3>{c.title}</h3>

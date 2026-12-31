@@ -75,6 +75,18 @@ async function playUntil(tv: Page, phones: Page[], until: () => Promise<boolean>
 const textOf = (tv: Page, id: string) => tv.evaluate((x) => document.querySelector(`[data-testid="${x}"]`)?.textContent ?? '', id);
 const phase = (tv: Page, is: string) => async () => (await tv.getByTestId('tv').getAttribute('data-phase')) === is;
 
+/** Every card is on the screen, clear of the bars above and below, and the board is big enough to follow. */
+async function introFits(tv: Page): Promise<void> {
+  const box = async (what: string) => (await tv.locator(what).first().boundingBox())!;
+  const [top, bottom, board] = [await box('.gb-tv > header'), await box('.gb-intro > footer'), await box('.gb-intro svg')];
+  for (const card of [...(await tv.getByTestId('intro-card').all()), tv.getByTestId('board-text')]) {
+    const { y, height } = (await card.boundingBox())!;
+    expect(y).toBeGreaterThanOrEqual(top.y + top.height);
+    expect(y + height).toBeLessThanOrEqual(bottom.y);
+  }
+  expect(Math.min(board.width, board.height)).toBeGreaterThan(200);
+}
+
 test(`one phone and seven computer players: from the code on the TV to the standings, ${ROUNDS} rounds`, async ({ launch }) => {
   test.setTimeout(LONG);
   await launch.start('--players', '8', '--bots', '7', '--rounds', String(ROUNDS), '--speed', 'fast', '--seed', '11', '--fresh');
@@ -101,6 +113,7 @@ test(`one phone and seven computer players: from the code on the TV to the stand
   await expect(tv.getByTestId('tv')).toHaveAttribute('data-phase', 'intro');
   await expect(tv.getByTestId('board-text')).toBeVisible();
   await expect(me.getByTestId('ready')).toBeVisible();
+  await introFits(tv);
   await tv.screenshot({ path: test.info().outputPath('intro.png') });
   const pressed = await playUntil(tv, [me], phase(tv, 'finished'), LONG - 60_000);
   expect(pressed.ready).toBe(1);
@@ -122,6 +135,9 @@ test('two people in one team and a draft that this test was given: it is played,
   const [ann, ben] = [await launch.person('Ann', 1), await launch.person('Ben', 2)];
   await tv.getByTestId('start-playtest').click();
   await expect(tv.getByTestId('board-text')).toContainText(/[Rr]ounds? \d/);
+  await introFits(tv);
+  await expect(tv.getByTestId('playtest-label')).toHaveText(/^Board test: draft game in round \d+$/);
+  await tv.screenshot({ path: test.info().outputPath('intro.png') });
   await playUntil(tv, [ann, ben], async () => (await tv.locator('[data-testid=minigame][data-stage=live]').count()) > 0, 300_000);
   const round = await tv.getByTestId('round').textContent();
   await expect(tv.locator('.gb-mg-head h2')).toHaveText('Parcel Recall');

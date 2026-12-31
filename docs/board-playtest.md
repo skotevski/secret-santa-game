@@ -88,6 +88,6 @@ It is one balanced player. It isn't tuned to win, and its results say nothing ab
 - **The setup is part of the save.** The rules version stays `greybox-19`, and ordinary saves and those of `game:play` look the same as before.
 - **A saved match is never replaced silently.** With other settings, another seed or another version, the command stops and says which settings the match has. `--speed` may change.
 - **Seats replace the wheel.** Everything after it is an ordinary match.
-- **The draft is used in every round for everyone,** including the last. Rounds with one player from each team, their players and the order stay as drawn. The TV lists the rounds from the start of the match, so people can see them early.
+- **The draft is used in every round for everyone,** including the last. Rounds with one player from each team, their players and the order stay as drawn. The TV lists the rounds in the introduction, so people can see them early, and then always says when it comes next.
 - **Who plays for a team is the ordinary draw,** so a person isn't preferred as in `game:play`.
 - **`--seed` repeats the match's chance and the computer players' decisions,** as long as people press the same. A reel depends on the exact moment, and so may what follows. Real matches with the same seed can therefore differ.

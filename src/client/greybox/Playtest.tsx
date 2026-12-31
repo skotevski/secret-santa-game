@@ -28,11 +28,12 @@ export function roundsText(rounds: readonly number[]): string {
   return joinNames(runs.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`)));
 }
 
-/** What the top of the TV says all the time. */
-export function playtestLabel({ mode, title, draft, board }: MatchPublicPlaytest): string {
+/** What the top of the TV says all the time. It has room for little: the introduction names the game and lists every round. */
+export function playtestLabel({ mode, title, draft, board }: MatchPublicPlaytest, round: number): string {
   if (mode !== 'board') return `Trying out: ${title}`;
   if (!title) return 'Board test';
-  return `Board test: ${title}${draft ? ' (draft)' : ''}${board!.gameRounds ? ` in round${board!.gameRounds.length === 1 ? '' : 's'} ${roundsText(board!.gameRounds)}` : ''}`;
+  const next = board!.gameRounds?.find((r) => r >= round);
+  return next ? `Board test: ${draft ? 'draft' : 'chosen'} game ${next === round ? 'this round' : `in round ${next}`}` : `Board test: ${title}`;
 }
 
 /** What a board test does differently from an ordinary match, and exactly where. */
