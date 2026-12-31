@@ -69,7 +69,7 @@ In 1,000 repeatable games between four of them, they had 4.4 of 5 points on aver
 ## Limits
 
 - **An entry that isn't sent survives a pause, but not reloading the page.** The laptop never gets it, and doesn't send it for anybody when the time is up.
-- **After a restart by the host,** there is a new order, and every entry is empty.
+- **After a restart by the host,** there is a new order, and every entry is empty. One exception: a phone that was away for the restart and for all five new parcels still shows what it had entered before. Nothing is sent until its player presses Send.
 - **Someone who comes back** can still answer, but parcels they missed aren't shown again.
 - **No sound of its own.**
 
