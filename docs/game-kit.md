@@ -100,7 +100,7 @@ The rules are in `server.ts`. Every function gets the state and returns somethin
 | Function | What it does |
 | --- | --- |
 | `setup` | Gets the sides and `draw`, and returns the first state |
-| `input` | Someone did something on their phone. Return a new state, or `{ refused: 'too_early' }`. Phones can send anything, so check all of it. |
+| `input` | Someone did something on their phone. Return a new state, or `{ refused: 'too_early' }`. Phones can send anything, so check all of it. Any short code will do: the phone says that the game didn't take it. Only `too_late`, `after_end`, `invalid_time` and `was_away` have a text of their own, about time. |
 | `nextAt`, `advance` | When something happens by itself: the next moment, and what happens then. Return `null` if nothing is due. |
 | `away` | The host went on without a player, or they came back. Don't wait for them, and never take back what they did. |
 | `finished` | True once nothing more can happen |
@@ -125,7 +125,7 @@ The exact types, with a note on each, are in [`contract.ts`](../src/minigame-kit
 
 | Phone | |
 | --- | --- |
-| `view` | What `phoneView` returned. `null` once there is a result. |
+| `view` | What `phoneView` returned, which may be `null` if phones have nothing to show. Always `null` once there is a result. |
 | `result` | `null` until the prize is paid, then what `outcome` returned. **Check this first.** |
 | `send(data)` | Hands in a move. It is sent again if it gets lost, and counts once. |
 | `sending` | A move is on its way. With one final answer, switch the buttons off meanwhile. |

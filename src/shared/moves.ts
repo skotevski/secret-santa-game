@@ -13,9 +13,10 @@ export type MoveStatus =
   | { state: 'none' }
   | { state: 'sending' }
   | { state: 'saved' }
-  /** `error` is the match's reason or the game's own, and `stopped` that a pause came first. */
-  | { state: 'refused'; error: string };
+  /** `error` is the match's reason, or `stopped` if a pause came first. With `saved` it can also be any word of the game's own. */
+  | { state: 'refused'; error: string; saved?: true };
 
+// These are the match's own words. A game may use the same ones, and then the answer says that it is saved.
 /** The match didn't use up the number, and the same move can still count. */
 const LATER = ['slow_down', 'save_failed'];
 /** The match didn't use up the number, and this move never counts. */
@@ -103,6 +104,7 @@ export class MoveSender {
     };
     if (answer.ok) return settled({ state: 'saved' });
     const { error } = answer;
+    if (answer.saved) return settled({ state: 'refused', error, saved: true });
     if (LATER.includes(error)) return;
     if (error === 'gap') return this.renumber(answer.send ?? 1);
     if (NEVER.includes(error)) {

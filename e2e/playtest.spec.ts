@@ -332,6 +332,37 @@ test('a phone that goes quiet stops the game, covers it and brings it back', asy
   await expect(tv.locator('[data-attempt="2"]')).toBeVisible();
 });
 
+test('a game with nothing to say to its screens, and a refusal in a word that the match uses too', async ({ launch }) => {
+  const folder = (file: string) => path.join(root, 'src/minigames/other-game', file);
+  const good = ['server.ts', 'Phone.tsx', 'Tv.tsx', 'bots.ts'].map((file) => [file, readFileSync(folder(file), 'utf8')]);
+  // Its screens get null. The first door is refused with the word for a phone that sends too much.
+  writeFileSync(folder('server.ts'), good[0][1].replace("step: 'wait', picks", "step: 'pick', picks").replace(/tvView: .*/, 'tvView: () => null as never,').replace(/phoneView: .*/, 'phoneView: () => null as never,').replace("if (state.step !== 'pick') return { refused: 'not_open' };", "if ((data as { door?: unknown } | null)?.door === 1) return { refused: 'slow_down' };"));
+  writeFileSync(folder('Phone.tsx'), "import type { PhoneProps } from '../../minigame-kit/contract';\nexport default ({ send, sending, result }: PhoneProps<null, any>) => result ? <p>Over</p> : <>{[1, 2].map((door) => <button key={door} disabled={sending} onClick={() => send({ door })}>Door {door}</button>)}</>;\n");
+  writeFileSync(folder('Tv.tsx'), "import type { TvProps } from '../../minigame-kit/contract';\nexport default ({ result }: TvProps<null, any>) => <p>{result ? 'Over' : 'Any door'}</p>;\n");
+  writeFileSync(folder('bots.ts'), 'export default () => () => ({ door: 3 });\n');
+  try {
+    await launch.start('other-game', '--players', '4', '--bots', '3', '--fresh');
+  } finally {
+    for (const [file, text] of good) writeFileSync(folder(file), text);
+  }
+  const tv = await launch.openTv();
+  const phone = await launch.person('Ann', 1);
+  await tv.getByTestId('start-playtest').click();
+  await phone.getByTestId('game-ready').click();
+  await stage(phone, 'live');
+  await expect(tv.getByTestId('game-tv')).toHaveText('Any door');
+  await phone.getByRole('button', { name: 'Door 1' }).click();
+  await expect(phone.getByTestId('move-status')).toHaveText('The game didn’t take that. If you still can, try again.');
+  // Covered is still covered.
+  await tv.getByTestId('pause').click();
+  await expect(phone.getByRole('button', { name: 'Door 2' })).toBeHidden();
+  await expect(tv.getByTestId('game-tv')).toBeHidden();
+  await tv.getByTestId('resume').click();
+  await stage(phone, 'live');
+  await phone.getByRole('button', { name: 'Door 2' }).click();
+  await expect(phone.getByTestId('phone-result')).toContainText('Over', { timeout: 15_000 });
+});
+
 test('ten people with long names on a small TV and small phones', async ({ launch }) => {
   await launch.start('door-test', '--players', '10', '--bots', '7', '--fresh');
   const tv = await launch.openTv();

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { botDraw, startBot } from '../scripts/gameBots';
 import { MatchEngine } from '../src/engine/match';
 import type { MatchGame } from '../src/engine/minigames';
-import type { Bot } from '../src/minigame-kit/contract';
+import type { Bot, GameRules } from '../src/minigame-kit/contract';
 import { computerPlayer } from '../src/minigame-kit/players';
 import starterBot from '../src/minigame-kit/template/bots';
 import type { PhoneView, TvView } from '../src/minigame-kit/template/shared';
@@ -106,7 +106,7 @@ const now = (srv: Srv) => Date.now() - engineOf(srv).publicState().minigame!.zer
 describe.concurrent('computer players over the network', () => {
   it('get ready, watch the TV, answer, and come along when it is played again', async () => {
     const srv = await serve(tmp());
-    const made: { t: number; data: { points: number }; tv: { shown: number | null } }[] = [];
+    const made: { n: number; data: { points: number } }[] = [];
     botsFor(srv, 3, reader, (m) => made.push(m as never));
     const { people, pub } = await toLive(srv);
     const [{ phone, id }] = people;
@@ -122,7 +122,9 @@ describe.concurrent('computer players over the network', () => {
       // All three saw the number on the TV, and it was accepted.
       const { scores } = pub().game!.outcome!;
       expect(Object.values(scores).sort()).toEqual([1, secret, secret, secret].sort());
-      expect(made.splice(0).map((m) => m.data.points)).toEqual([secret, secret, secret]);
+      // One may repeat its answer before its own screen shows that it was taken. That never counts twice.
+      const said = made.splice(0);
+      for (const n of [1, 2, 3]) expect(new Set(said.filter((m) => m.n === n).map((m) => m.data.points)), `bot ${n}`).toEqual(new Set([secret]));
       expect(pub().game).toMatchObject({ round, teams: [0, 1], coins: 4 });
       if (round === 2) break;
       expect(await phone.command({ type: 'playAgain', round })).toEqual({ ok: true });
@@ -130,6 +132,83 @@ describe.concurrent('computer players over the network', () => {
       await vi.waitFor(() => expect(pub().minigame?.stage).toBe('live'), { timeout: 12_000 });
     }
     expect(pub().players.find((p) => p.id === id)!.connected).toBe(true);
+  }, 60_000);
+
+  it.each<[string, Partial<GameRules<any, any, any, any>>]>([
+    ['the TV', { tvView: () => null }],
+    ['their phones', { phoneView: () => null }],
+    ['the TV or their phones', { tvView: () => null, phoneView: () => null }],
+  ])('play a game that has nothing to show on %s, and stop while it is covered', async (_, change) => {
+    const srv = await serve(tmp(), setup({ game: 'broken' }), [broken(change)]);
+    const sees: unknown[] = [];
+    botsFor(srv, 3, () => ({ phone, tv }) => (sees.push([phone, tv]), { points: 5 }));
+    const { people: [{ phone, id }], pub, tv } = await toLive(srv);
+    const scores = () => (engineOf(srv).checkpoint().play!.minigame!.state as { points: Record<string, number> }).points;
+    await vi.waitFor(() => expect(Object.values(scores())).toEqual([5, 5, 5]), { timeout: 3_000 });
+    // Every screen can tell an empty view from a covered one.
+    expect(phone.snap).toMatchObject({ me: { minigame: { covered: false } } });
+    expect(tv.snap).toMatchObject({ host: { minigame: { covered: false } } });
+    const before = sees.length;
+    await tv.command({ type: 'pause' });
+    await vi.waitFor(() => expect(tv.snap).toMatchObject({ host: { minigame: { covered: true, view: null } } }));
+    await vi.waitFor(() => expect(phone.snap).toMatchObject({ me: { minigame: { covered: true, view: null } } }));
+    expect(engineOf(srv).tvCue).toEqual({ covered: true, view: null });
+    const paused = sees.length;
+    expect(paused).toBeGreaterThanOrEqual(before);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(sees).toHaveLength(paused);
+    expect(id in scores()).toBe(false);
+  }, 30_000);
+
+  it('come along into a new room with nothing left from the old one, and remember through a pause', async () => {
+    const srv = await serve(tmp());
+    /** Each has a memory, and says how often it has looked so far. */
+    const minds: { looks: number; first: number }[] = [];
+    const counting: Bot<any, any> = () => {
+      const mind = { looks: 0, first: -1 };
+      minds.push(mind);
+      return ({ t, phone }) => {
+        if (!mind.looks++) mind.first = t;
+        return phone.mine === null && mind.looks > 5 ? { points: mind.looks } : null;
+      };
+    };
+    const started = botsFor(srv, 3, counting);
+    // The answers of the first room never arrive, so every bot still has a move under way when that room closes.
+    let deaf = true;
+    for (const { socket } of started) {
+      const emit = socket.emit.bind(socket);
+      socket.emit = ((event: string, ...args: unknown[]) => (deaf && event === GREYBOX_EV.move ? socket : emit(event, ...args))) as never;
+    }
+    const first = await toLive(srv);
+    await vi.waitFor(() => expect(minds.map((m) => m.looks > 6)).toEqual([true, true, true]), { timeout: 3_000 });
+    await first.tv.command({ type: 'pause' });
+    const kept = minds.map((m) => m.looks);
+    await first.tv.command({ type: 'resume' });
+    await vi.waitFor(() => expect(first.pub().minigame?.stage).toBe('live'), { timeout: 8_000 });
+    await vi.waitFor(() => expect(minds.every((m, i) => m.looks > kept[i] + 5)).toBe(true), { timeout: 3_000 });
+    expect(minds).toHaveLength(3);
+    const old = engineOf(srv);
+
+    for (const room of [1, 2]) {
+      expect(await first.tv.command({ type: 'newRoom' })).toEqual({ ok: true });
+      deaf = false;
+      expect(engineOf(srv)).not.toBe(old);
+      const ann = await personIn(srv, 'Ann again', 1);
+      // Nothing from before is pressed or handed in while the seats are still being taken.
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(await first.tv.command({ type: 'startPlaytest' })).toEqual({ ok: true });
+      const pub = () => engineOf(srv).publicState();
+      expect(await ann.phone.command({ type: 'minigameReady', round: 1, attempt: 1 })).toEqual({ ok: true });
+      await vi.waitFor(() => expect(pub().minigame?.stage).toBe('live'), { timeout: 8_000 });
+      const { zeroAt } = pub().minigame!;
+      expect((engineOf(srv).checkpoint().play!.minigame!.state as { points: object }).points).toEqual({});
+      const points = () => Object.values((engineOf(srv).checkpoint().play!.minigame!.state as { points: Record<string, number> }).points);
+      await vi.waitFor(() => expect(points()).toHaveLength(3), { timeout: 4_000 });
+      // A memory that had gone on would have counted on from the old room.
+      expect(points()).toEqual([6, 6, 6]);
+      expect(minds).toHaveLength(3 + 3 * room);
+      expect(zeroAt).not.toBeNull();
+    }
   }, 60_000);
 
   it('only get in with the key, and only into their own seats', async () => {
@@ -343,7 +422,7 @@ describe.concurrent('who hears what', () => {
         m.tick(zeroAt! + t + 1);
         phones.push(JSON.stringify([m.publicState(), ...ids.map((id) => m.privateState(id))]));
         tv.push(JSON.stringify(m.tvCue));
-        draws.push(mind.call(null, t, m.privateState(ids[1])!.minigame!.view as never, m.tvCue as never));
+        draws.push(mind.call(null, t, m.privateState(ids[1])!.minigame!.view as never, m.tvCue.view as never));
       }
       return { phones, tv, draws };
     };

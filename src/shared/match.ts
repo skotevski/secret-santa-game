@@ -6,7 +6,7 @@ import type { ChanceDecision } from './chance';
 import type { EncounterDecision } from './encounters';
 import type { Counter, ItemId, ShopId } from './items';
 import type { Format, Outcome as GameOutcome } from '../minigame-kit/contract';
-import type { MatchPublicMinigame, MinigamePhone, MinigameTv } from './minigame';
+import type { MatchPublicMinigame, MinigamePhone, MinigameScreen, MinigameTv } from './minigame';
 import type { MatchPublicPlaytest } from './playtest';
 import type { TurnEvent } from './turnEvents';
 import type { HostInfo, PlayerId } from './types';
@@ -545,7 +545,7 @@ export type MatchSnapshot =
   /** `decisionId` names the pending decision, so the host can hand over that one only. It can't be used to answer. `minigame` is only for the TV. */
   | { kind: 'host'; public: MatchPublicState; host: HostInfo & { decisionId: string | null; minigame: MinigameTv | null } }
   /** `tv` is only for computer players: what the TV shows of the minigame right now, as anyone in the room can see. */
-  | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState; tv?: { view: unknown } }
+  | { kind: 'player'; public: MatchPublicState; me: MatchPrivateState; tv?: MinigameScreen }
   | { kind: 'guest'; public: MatchPublicState };
 
 // ---------- connection health (never saved, and no effect on the match) ----------

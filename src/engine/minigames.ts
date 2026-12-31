@@ -2,7 +2,7 @@ import { checkOutcome } from '../minigame-kit/checks';
 import type { Format, GameCard, Outcome } from '../minigame-kit/contract';
 import { SKILLS } from '../shared/betting';
 import { MATCH_RULES, type MatchPublicGame } from '../shared/match';
-import { MINIGAME_RULES, type MatchPublicMinigame, type MinigamePhone, type MinigameStage, type MinigameTv, type MoveAnswer } from '../shared/minigame';
+import { MINIGAME_RULES, type MatchPublicMinigame, type MinigamePhone, type MinigameScreen, type MinigameStage, type MinigameTv, type MoveAnswer } from '../shared/minigame';
 import type { PlayerId } from '../shared/types';
 import { ask, become, GameFault, isDue, newAttempt, runBatch, savedAnswer, startClock, stopClock, viewMoment, type AnyRules, type Attempt, type SavedMove } from './attempt';
 import { rule } from './foundation/errors';
@@ -402,16 +402,16 @@ export function publicMinigame(s: MatchState, games: readonly MatchGame[]): Matc
 }
 
 /** The game's view for one screen. Null while the game stands still, so a pause never gives more time to look. */
-function viewFor(mg: Minigame, { rules }: MatchGame, now: number, covered: boolean, view: (t: number) => unknown): unknown {
-  if (mg.stage !== 'locked' && (mg.stage !== 'live' || covered)) return null;
-  return ask('view', () => structuredClone(view(viewMoment(mg, rules, now)) ?? null));
+function screenFor(mg: Minigame, { rules }: MatchGame, now: number, covered: boolean, view: (t: number) => unknown): MinigameScreen {
+  if (mg.stage !== 'locked' && (mg.stage !== 'live' || covered)) return { covered: true, view: null };
+  return { covered: false, view: ask('view', () => structuredClone(view(viewMoment(mg, rules, now)) ?? null)) };
 }
 
 export function tvMinigame(s: MatchState, games: readonly MatchGame[], now: number, notSaving: boolean): MinigameTv | null {
   const mg = s.play?.minigame;
   if (!mg) return null;
   const game = gameOf(games, mg);
-  return { view: viewFor(mg, game, now, notSaving, (t) => game.rules.tvView(mg.state, t)), result: mg.outcome && structuredClone(mg.outcome), notSaving };
+  return { ...screenFor(mg, game, now, notSaving, (t) => game.rules.tvView(mg.state, t)), result: mg.outcome && structuredClone(mg.outcome), notSaving };
 }
 
 export function phoneMinigame(s: MatchState, games: readonly MatchGame[], now: number, covered: boolean, playerId: PlayerId): MinigamePhone | null {
@@ -420,7 +420,7 @@ export function phoneMinigame(s: MatchState, games: readonly MatchGame[], now: n
   const game = gameOf(games, mg);
   const playing = playersOf(mg).includes(playerId) && !mg.out.includes(playerId);
   const view = (t: number) => (playing ? game.rules.phoneView(mg.state, playerId, t) : game.rules.watchView?.(mg.state, t));
-  return { playing, last: mg.last[playerId] ?? 0, view: viewFor(mg, game, now, covered, view) };
+  return { playing, last: mg.last[playerId] ?? 0, ...screenFor(mg, game, now, covered, view) };
 }
 
 /** Lines for the log on the laptop. An error's own message could hold an answer, so only the places in the code are named. */

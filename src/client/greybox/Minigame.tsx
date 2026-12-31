@@ -100,11 +100,14 @@ function CountIn({ endsAt, clock }: { endsAt: number; clock: () => number }) {
 
 // ---------- phone ----------
 
-const MOVE_TEXT: Record<string, string> = {
+/** Saved refusals of the match. Every other saved one is the game's own, whatever word it uses. */
+const SAVED_TEXT: Record<string, string> = {
   too_late: 'That took too long to arrive, so it didn’t count.',
   after_end: 'Time was already up, so that didn’t count.',
   invalid_time: 'That didn’t count, because this phone’s clock was off. Try again.',
   was_away: 'That was from while you were away, so it didn’t count.',
+};
+const MOVE_TEXT: Record<string, string> = {
   away: 'The game had gone on without you. Do it again.',
   stopped: 'The game stopped just then. If your screen doesn’t show what you did, do it again.',
   stale: 'The game stopped just then. If your screen doesn’t show what you did, do it again.',
@@ -113,7 +116,7 @@ const MOVE_TEXT: Record<string, string> = {
   already_settled: 'The game was already over, so that didn’t count.',
 };
 const moveText = (status: MoveStatus) =>
-  ({ none: '', sending: 'Sending…', saved: '✓ Counted', refused: status.state === 'refused' ? (MOVE_TEXT[status.error] ?? 'The game didn’t take that. If you still can, try again.') : '' })[status.state];
+  ({ none: '', sending: 'Sending…', saved: '✓ Counted', refused: status.state === 'refused' ? ((status.saved ? SAVED_TEXT : MOVE_TEXT)[status.error] ?? 'The game didn’t take that. If you still can, try again.') : '' })[status.state];
 
 /** Says four times a second that this phone is still in somebody's hands. A page in the background says nothing. */
 function useSignsOfLife(on: boolean, getSocket: () => Socket | null): void {
@@ -234,7 +237,7 @@ export function PhoneMinigame({ s, me, online, disabled, clock, getSocket, act }
         }
         if (loaded === 'failed') return <Reload>The game didn’t load on this phone.</Reload>;
         if (loaded === 'loading') return <p className="big">Loading the game…</p>;
-        if (own.view === null) return <p className="big">The game stands still for a moment. Look at the TV.</p>;
+        if (own.covered) return <p className="big">The game stands still for a moment. Look at the TV.</p>;
         const { status } = moves;
         const send = (data: unknown) => {
           sfx.buttonTap();
@@ -339,7 +342,7 @@ export function TvMinigame({ s, tv, online, disabled, run, clock }: TvGameProps)
       if (loaded === 'loading') return <Notice title="Loading the game…" />;
       const otherwise = tv?.result ? <PlainResult s={s} mg={mg} outcome={tv.result} /> : <Notice title="This screen can’t show the game">It goes on by itself, on the phones only.</Notice>;
       if (loaded === 'failed') return otherwise;
-      if (!tv || tv.view === null) return tv?.result ? otherwise : <Notice title="One moment…" />;
+      if (!tv || tv.covered) return tv?.result ? otherwise : <Notice title="One moment…" />;
       return (
         <div className="gb-mg-game" data-testid="game-tv">
           <Safely key={`${round}/${attempt}`} otherwise={otherwise} onBreak={() => setBroke(true)}>

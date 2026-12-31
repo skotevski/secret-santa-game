@@ -815,7 +815,7 @@ export class RoomManager {
       if (session.role === 'host') return { kind: 'host', public: pub, host: { joinUrl: this.joinUrl, qrDataUrl: this.qrDataUrl, ...(this.engine instanceof MatchEngine && { decisionId: this.engine.decisionId, minigame: this.engine.tvMinigame() }) } };
       if (session.role === 'player') {
         const me = this.engine.privateState(session.playerId);
-        return me ? { kind: 'player', public: pub, me, ...(session.bot && this.engine instanceof MatchEngine && { tv: { view: this.hostSocketId === null ? null : this.engine.tvCue } }) } : null;
+        return me ? { kind: 'player', public: pub, me, ...(session.bot && this.engine instanceof MatchEngine && { tv: this.hostSocketId === null ? { covered: true, view: null } : this.engine.tvCue }) } : null;
       }
       return { kind: 'guest', public: pub };
     };

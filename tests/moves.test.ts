@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MinigameMove, MoveAnswer } from '../src/shared/minigame';
+import { MINIGAME_RULES, type MinigameMove, type MoveAnswer } from '../src/shared/minigame';
 import { MoveSender, RESEND_MS } from '../src/shared/moves';
 import { SignsOfLife } from '../src/server/signs';
 import { asGame, quiz, quizRules, Round } from './roundGames';
@@ -60,7 +60,7 @@ describe('handing in moves', () => {
     expect(p.sender.status).toEqual({ state: 'saved' });
     p.press({ points: 6 });
     p.run(100);
-    expect(p.sender.status).toEqual({ state: 'refused', error: 'already_sent' });
+    expect(p.sender.status).toEqual({ state: 'refused', error: 'already_sent', saved: true });
     expect(p.digits()).toBe(5);
   });
 
@@ -92,6 +92,49 @@ describe('handing in moves', () => {
     expect(p.digits()).toBe(12);
   });
 
+  /** Every reason that the match itself has for not using up a number. A game may use the same word for a refusal of its own. */
+  const WORDS = ['slow_down', 'save_failed', 'gap', 'too_long', 'malformed', 'stale', 'locked', 'away', 'not_playing', 'already_settled'];
+  const picky = asGame('picky', { ...many.rules, input: (state, player, data, at) => ((data as { no?: string }).no ? { refused: (data as { no: string }).no } : many.rules.input(state, player, data, at)) });
+
+  it.each(WORDS)('takes "%s" from the game itself as its last word on that move, also when the answer got lost', (no) => {
+    for (const lost of [0, 1, 2]) {
+      const r = live(picky);
+      const [id] = r.players;
+      const p = wired(r, id, (what, m, n) => what === 'answer' && n <= lost);
+      p.press({ no });
+      p.run(100 + lost * (RESEND_MS + 100));
+      expect(p.sender.status).toEqual({ state: 'refused', error: no, saved: true });
+      expect(p.sent).toHaveLength(1 + lost);
+      expect(r.t.me(id).minigame!.last).toBe(1);
+      // The number is used up, so the next move gets the next one.
+      p.press({ digit: 4 });
+      p.press({ no });
+      p.press({ digit: 2 });
+      p.run(1_000);
+      expect(p.digits()).toBe(42);
+      expect(p.sender.status).toEqual({ state: 'saved' });
+      expect(p.sent.slice(1 + lost).map((m) => m.n)).toEqual([2, 3, 4]);
+    }
+  });
+
+  it('sends again what came too fast, until all of it counts', () => {
+    const r = live();
+    const heard: string[] = [];
+    const [id] = r.players;
+    const p = wired(r, id);
+    // This phone has already sent all that it may in a second.
+    for (let i = 0; i <= MINIGAME_RULES.perSecond; i++) r.t.m.receive(id, { round: 1, attempt: 1, stretch: 99, n: 1, at: 0 }, r.t.m.clock, (a) => void heard.push(a.ok ? 'ok' : a.error));
+    expect(heard.at(-1)).toBe('slow_down');
+    p.run(500);
+    p.press({ digit: 7 });
+    p.press({ digit: 8 });
+    p.run(100);
+    expect(p.sender.status).toEqual({ state: 'sending' });
+    p.run(1_500);
+    expect(p.digits()).toBe(78);
+    expect(p.sender.status).toEqual({ state: 'saved' });
+  });
+
   it('drops what a pause made old, says so, and starts at 1 again', () => {
     const r = live();
     const [id] = r.players;
@@ -121,6 +164,24 @@ describe('handing in moves', () => {
     after.press({ digit: 2 });
     after.run(100);
     expect(after.digits()).toBe(12);
+  });
+
+  it('keeps nothing for another room, although its first round has the same numbers', () => {
+    const old = live();
+    const p = wired(old, old.players[0], (what, m) => what === 'move' && m.n === 2);
+    p.press({ digit: 1 });
+    p.run(100);
+    p.press({ digit: 2 });
+    expect(p.sender.status).toEqual({ state: 'sending' });
+    const tries = p.sent.length;
+    p.sender.update(null, null);
+    expect(p.sender.status).toEqual({ state: 'none' });
+    const next = live();
+    p.sender.update(next.t.pub.minigame, next.t.me(next.players[0]).minigame);
+    p.sender.tick(old.t.m.clock + 10 * RESEND_MS);
+    expect(p.sent).toHaveLength(tries);
+    p.press({ digit: 3 });
+    expect(p.sent.at(-1)).toMatchObject({ round: 1, attempt: 1, stretch: 1, n: 1, data: { digit: 3 } });
   });
 
   it('keeps nothing for the next attempt', () => {

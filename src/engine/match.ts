@@ -2,7 +2,7 @@ import { exitsFrom, kindNow, LEVER_NAMES, leverAt, routeName, STAR_SITES, START,
 import { teamDef } from '../shared/config';
 import { ITEM, ITEM_RULES, SHOPS, type Counter } from '../shared/items';
 import { isEncounterStep } from '../shared/encounters';
-import { MINIGAME_RULES, type MinigameMove, type MinigameTv, type MoveAnswer } from '../shared/minigame';
+import { MINIGAME_RULES, type MinigameMove, type MinigameScreen, type MinigameTv, type MoveAnswer } from '../shared/minigame';
 import type { Luck } from '../shared/fortune';
 import { checkName } from '../shared/lobby';
 import {
@@ -601,8 +601,9 @@ export class MatchEngine {
   }
 
   /** The cue on the TV that everyone in the room can see right now. Never the result. */
-  get tvCue(): unknown {
-    return isLive(this.state) ? (this.tvMinigame()?.view ?? null) : null;
+  get tvCue(): MinigameScreen {
+    const tv = isLive(this.state) ? this.tvMinigame() : null;
+    return tv ? { covered: tv.covered, view: tv.view } : { covered: true, view: null };
   }
 
   /** What the round's minigame shows on the TV. For nobody else: during the reveal it holds the result. */
